@@ -20,10 +20,15 @@ export function readTargetState(repo: Repo): string {
       .find((l) => l.endsWith(` ${ref}`))
       ?.split(" ")[0];
   }
-  return sha ? `branch ${branch} @ ${sha.slice(0, 7)}` : `branch ${branch}（コミット未作成）`;
+  return sha
+    ? `branch ${branch} @ ${sha.slice(0, 7)}`
+    : `branch ${branch}（コミット未作成）`;
 }
 
-export function runDiagnosis(rootPath: string, now: Date = new Date()): DiagnosisResult {
+export function runDiagnosis(
+  rootPath: string,
+  now: Date = new Date(),
+): DiagnosisResult {
   const repo = openRepo(rootPath);
   return {
     repoPath: repo.root,

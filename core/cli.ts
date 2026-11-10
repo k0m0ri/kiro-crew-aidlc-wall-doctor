@@ -1,10 +1,16 @@
 import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { axisVerdict, countBySeverity, renderReport, topDeathCauseAxes } from "./report.ts";
+import {
+  axisVerdict,
+  countBySeverity,
+  renderReport,
+  topDeathCauseAxes,
+} from "./report.ts";
 import { runDiagnosis } from "./run.ts";
 import { AXES, AXIS_LABEL, SEVERITY_LABEL, SEVERITY_ORDER } from "./types.ts";
 
-export const USAGE = "Usage: npm run diagnose -- <targetRepoPath> [--out <reportPath>]";
+export const USAGE =
+  "Usage: npm run diagnose -- <targetRepoPath> [--out <reportPath>]";
 
 export interface CliIO {
   out: (s: string) => void;
@@ -80,7 +86,9 @@ export function main(argv: string[], io: CliIO): number {
     return 1;
   }
   if (args.out !== undefined && isInside(target, args.out)) {
-    io.err(`error: --out must be outside the target repo (read-only guarantee): ${resolve(args.out)}`);
+    io.err(
+      `error: --out must be outside the target repo (read-only guarantee): ${resolve(args.out)}`,
+    );
     return 2;
   }
 
@@ -88,7 +96,9 @@ export function main(argv: string[], io: CliIO): number {
   try {
     result = runDiagnosis(target, io.now?.() ?? new Date());
   } catch (e) {
-    io.err(`error: diagnosis failed: ${e instanceof Error ? e.message : String(e)}`);
+    io.err(
+      `error: diagnosis failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return 1;
   }
 
@@ -104,7 +114,10 @@ export function main(argv: string[], io: CliIO): number {
     `  死因候補: ${top.length === 0 ? "なし" : top.map((t) => `${AXIS_LABEL[t.axis]}(${t.count})`).join(", ")}`,
   );
   for (const axis of AXES) {
-    lines.push("", `[${AXIS_LABEL[axis]}] ${axisVerdict(result.findings, axis)}`);
+    lines.push(
+      "",
+      `[${AXIS_LABEL[axis]}] ${axisVerdict(result.findings, axis)}`,
+    );
     for (const f of result.findings.filter((x) => x.axis === axis)) {
       lines.push(`  - ${f.id} [${SEVERITY_LABEL[f.severity]}] ${f.title}`);
     }
@@ -117,7 +130,9 @@ export function main(argv: string[], io: CliIO): number {
       mkdirSync(dirname(outPath), { recursive: true });
       writeFileSync(outPath, renderReport(result), "utf8");
     } catch (e) {
-      io.err(`error: cannot write report: ${e instanceof Error ? e.message : String(e)}`);
+      io.err(
+        `error: cannot write report: ${e instanceof Error ? e.message : String(e)}`,
+      );
       return 1;
     }
     io.out(`\nreport written: ${outPath}`);

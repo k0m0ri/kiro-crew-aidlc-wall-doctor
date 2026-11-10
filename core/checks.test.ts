@@ -1,19 +1,37 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { checkC1, checkC2, checkC3, checkC4, extractPathRefs } from "./checks/conventions.ts";
 import {
-  checkH1, checkH2, checkH3, checkH4, checkH5,
+  checkC1,
+  checkC2,
+  checkC3,
+  checkC4,
+  extractPathRefs,
+} from "./checks/conventions.ts";
+import {
+  checkH1,
+  checkH2,
+  checkH3,
+  checkH4,
+  checkH5,
 } from "./checks/harness.ts";
-import { checkR1, checkR2, checkR3, checkR4, checkR5 } from "./checks/requirements.ts";
+import {
+  checkR1,
+  checkR2,
+  checkR3,
+  checkR4,
+  checkR5,
+} from "./checks/requirements.ts";
 import { withRepo } from "./test-helpers.ts";
 
-const lines = (n: number): string => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
+const lines = (n: number): string =>
+  Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
 
 describe("R3 TBD count", () => {
   test("counts TBD / 未定 / 要確認 with file and line numbers", () => {
     withRepo(
       {
-        ".kiro/specs/a/requirements.md": "# R\nTBD: 閾値\nok\n要確認 と 未定 が同じ行\n",
+        ".kiro/specs/a/requirements.md":
+          "# R\nTBD: 閾値\nok\n要確認 と 未定 が同じ行\n",
         ".kiro/steering/tech.md": "# T\nnothing\n",
       },
       (repo) => {
@@ -29,14 +47,11 @@ describe("R3 TBD count", () => {
 
   test("does not count 未定義 and caps the line list at 10", () => {
     const many = Array.from({ length: 15 }, () => "TBD").join("\n");
-    withRepo(
-      { ".kiro/specs/a/design.md": `未定義の値\n${many}\n` },
-      (repo) => {
-        const [f] = checkR3(repo);
-        assert.equal(f?.evidence[0]?.lines?.length, 10);
-        assert.match(f?.evidence[0]?.value ?? "", /^15件/);
-      },
-    );
+    withRepo({ ".kiro/specs/a/design.md": `未定義の値\n${many}\n` }, (repo) => {
+      const [f] = checkR3(repo);
+      assert.equal(f?.evidence[0]?.lines?.length, 10);
+      assert.match(f?.evidence[0]?.value ?? "", /^15件/);
+    });
   });
 
   test("no material when there are no specs or steering", () => {
@@ -50,7 +65,8 @@ describe("C3 referenced paths", () => {
   test("reports a missing referenced path and accepts an existing one", () => {
     withRepo(
       {
-        ".kiro/steering/structure.md": "# S\n共通処理は `src/utils/` に置く。\nエントリは `src/index.ts`。\n",
+        ".kiro/steering/structure.md":
+          "# S\n共通処理は `src/utils/` に置く。\nエントリは `src/index.ts`。\n",
         "src/index.ts": "export {};\n",
       },
       (repo) => {
@@ -65,10 +81,18 @@ describe("C3 referenced paths", () => {
   });
 
   test("extractPathRefs ignores URLs, tree lines and prose like and/or", () => {
-    assert.deepEqual(extractPathRefs("see https://example.com/a/b and/or CI/CD"), []);
+    assert.deepEqual(
+      extractPathRefs("see https://example.com/a/b and/or CI/CD"),
+      [],
+    );
     assert.deepEqual(extractPathRefs("├── src/utils/   # helpers"), []);
-    assert.deepEqual(extractPathRefs("use `src/utils/` and docs/guide.md"), ["src/utils", "docs/guide.md"]);
-    assert.deepEqual(extractPathRefs('"file://.kiro/steering/**/*.md"'), [".kiro/steering"]);
+    assert.deepEqual(extractPathRefs("use `src/utils/` and docs/guide.md"), [
+      "src/utils",
+      "docs/guide.md",
+    ]);
+    assert.deepEqual(extractPathRefs('"file://.kiro/steering/**/*.md"'), [
+      ".kiro/steering",
+    ]);
   });
 
   test("no material without steering", () => {
@@ -96,8 +120,14 @@ describe("H2 auto-conversion patterns", () => {
           web?.evidence.map((e) => e.value),
           ['allowedTools: "web_search"', 'allowedTools: "web_fetch"'],
         );
-        assert.ok(fs.some((f) => /useLegacyMcpJson/.test(f.title) && f.severity === "sign"));
-        const v2 = fs.find((f) => /自動変換で警告が出る可能性が高い/.test(f.title));
+        assert.ok(
+          fs.some(
+            (f) => /useLegacyMcpJson/.test(f.title) && f.severity === "sign",
+          ),
+        );
+        const v2 = fs.find((f) =>
+          /自動変換で警告が出る可能性が高い/.test(f.title),
+        );
         assert.equal(v2?.severity, "info");
         assert.match(v2?.detail ?? "", /欠陥と断定するものではなく/);
       },
@@ -133,16 +163,27 @@ describe("H5 deny rules", () => {
 
   test("a non-empty deny key anywhere counts; an empty one does not", () => {
     withRepo(
-      { ".kiro/agents/a.json": JSON.stringify({ name: "a", toolsSettings: { shell: { deniedCommands: ["rm -rf"] } } }) },
+      {
+        ".kiro/agents/a.json": JSON.stringify({
+          name: "a",
+          toolsSettings: { shell: { deniedCommands: ["rm -rf"] } },
+        }),
+      },
       (repo) => {
         const [f] = checkH5(repo);
         assert.equal(f?.severity, "info");
-        assert.equal(f?.evidence[0]?.value, "toolsSettings.shell.deniedCommands");
+        assert.equal(
+          f?.evidence[0]?.value,
+          "toolsSettings.shell.deniedCommands",
+        );
       },
     );
-    withRepo({ ".kiro/agents/a.json": JSON.stringify({ name: "a", deny: [] }) }, (repo) => {
-      assert.equal(checkH5(repo)[0]?.severity, "sign");
-    });
+    withRepo(
+      { ".kiro/agents/a.json": JSON.stringify({ name: "a", deny: [] }) },
+      (repo) => {
+        assert.equal(checkH5(repo)[0]?.severity, "sign");
+      },
+    );
   });
 
   test("no material when there are no agents or settings", () => {
@@ -169,7 +210,10 @@ describe("requirements axis", () => {
 
   test("R2 missing acceptance criteria is death-cause-likely", () => {
     withRepo(
-      { ".kiro/specs/a/requirements.md": "# R\n## 例外系\nx\n## 非機能要件\ny\n" },
+      {
+        ".kiro/specs/a/requirements.md":
+          "# R\n## 例外系\nx\n## 非機能要件\ny\n",
+      },
       (repo) => {
         const [f] = checkR2(repo);
         assert.equal(f?.severity, "death-cause-likely");
@@ -187,11 +231,17 @@ describe("requirements axis", () => {
 
   test("R4 counts checked/unchecked and notes unchecked final task", () => {
     withRepo(
-      { ".kiro/specs/a/tasks.md": "- [x] 1. one\n- [ ] 2. two\n  - [ ] 2.1 sub\n- [ ] 3. final check\n" },
+      {
+        ".kiro/specs/a/tasks.md":
+          "- [x] 1. one\n- [ ] 2. two\n  - [ ] 2.1 sub\n- [ ] 3. final check\n",
+      },
       (repo) => {
         const [f] = checkR4(repo);
         assert.equal(f?.severity, "sign");
-        assert.match(f?.evidence[0]?.value ?? "", /checked=1 \/ unchecked=3 \/ total=4/);
+        assert.match(
+          f?.evidence[0]?.value ?? "",
+          /checked=1 \/ unchecked=3 \/ total=4/,
+        );
         assert.deepEqual(
           f?.evidence.slice(1).map((e) => e.value),
           ["2. two", "2.1 sub", "3. final check"],
@@ -250,7 +300,10 @@ describe("conventions axis", () => {
   test("C2(a) Node 16 vs engines >=22", () => {
     withRepo(
       {
-        "package.json": JSON.stringify({ type: "module", engines: { node: ">=22" } }),
+        "package.json": JSON.stringify({
+          type: "module",
+          engines: { node: ">=22" },
+        }),
         ".kiro/steering/tech.md": "# T\nRuntime: Node 16\n",
       },
       (repo) => {
@@ -268,10 +321,18 @@ describe("conventions axis", () => {
         "package.json": JSON.stringify({ type: "module" }),
         ".kiro/steering/tech.md": "- Modules: CommonJS (require)\n",
       },
-      (repo) => assert.ok(checkC2(repo).some((f) => /\(b\)/.test(f.title) && f.severity === "death-cause-likely")),
+      (repo) =>
+        assert.ok(
+          checkC2(repo).some(
+            (f) => /\(b\)/.test(f.title) && f.severity === "death-cause-likely",
+          ),
+        ),
     );
     withRepo(
-      { "package.json": JSON.stringify({}), ".kiro/steering/tech.md": "- ESM only\n" },
+      {
+        "package.json": JSON.stringify({}),
+        ".kiro/steering/tech.md": "- ESM only\n",
+      },
       (repo) => assert.ok(checkC2(repo).some((f) => /\(b\)/.test(f.title))),
     );
   });
@@ -279,7 +340,10 @@ describe("conventions axis", () => {
   test("C2(c) Jest in steering vs Vitest in devDependencies", () => {
     withRepo(
       {
-        "package.json": JSON.stringify({ type: "module", devDependencies: { vitest: "4.1.12" } }),
+        "package.json": JSON.stringify({
+          type: "module",
+          devDependencies: { vitest: "4.1.12" },
+        }),
         ".kiro/steering/tech.md": "- Tests: Jest\n",
       },
       (repo) => {
@@ -302,7 +366,10 @@ describe("conventions axis", () => {
       (repo) => {
         const [f] = checkC4(repo);
         assert.equal(f?.severity, "sign");
-        assert.deepEqual(f?.evidence.map((e) => e.file), [".kiro/steering/a.md"]);
+        assert.deepEqual(
+          f?.evidence.map((e) => e.file),
+          [".kiro/steering/a.md"],
+        );
       },
     );
   });
@@ -322,37 +389,75 @@ describe("harness axis", () => {
       {
         ".kiro/hooks/alias.json": JSON.stringify({
           version: "v1",
-          hooks: [{ name: "a", trigger: "preToolUse", action: { type: "command", command: "x" } }],
+          hooks: [
+            {
+              name: "a",
+              trigger: "preToolUse",
+              action: { type: "command", command: "x" },
+            },
+          ],
         }),
         ".kiro/hooks/legacy.json": JSON.stringify({
           name: "check",
           when: { type: "fileEdited", patterns: ["*.ts"] },
           then: { type: "askAgent", prompt: "x" },
         }),
-        ".kiro/hooks/manual.json": JSON.stringify({ name: "m", when: { type: "userTriggered" }, then: {} }),
+        ".kiro/hooks/manual.json": JSON.stringify({
+          name: "m",
+          when: { type: "userTriggered" },
+          then: {},
+        }),
         ".kiro/hooks/unknown.json": JSON.stringify({
           version: "v1",
-          hooks: [{ name: "u", trigger: "OnSaveish", action: { type: "command", command: "x" } }],
+          hooks: [
+            {
+              name: "u",
+              trigger: "OnSaveish",
+              action: { type: "command", command: "x" },
+            },
+          ],
         }),
         ".kiro/hooks/good.json": JSON.stringify({
           version: "v1",
-          hooks: [{ name: "g", trigger: "PostFileSave", action: { type: "command", command: "x" } }],
+          hooks: [
+            {
+              name: "g",
+              trigger: "PostFileSave",
+              action: { type: "command", command: "x" },
+            },
+          ],
         }),
       },
       (repo) => {
         const fs = checkH3(repo);
-        const by = (re: RegExp) => fs.find((f) => re.test(f.title) || f.evidence.some((e) => re.test(e.value ?? "")));
+        const by = (re: RegExp) =>
+          fs.find(
+            (f) =>
+              re.test(f.title) ||
+              f.evidence.some((e) => re.test(e.value ?? "")),
+          );
         const alias = by(/legacy alias — migration recommended/);
         assert.equal(alias?.severity, "info");
-        assert.equal(alias?.evidence[0]?.value, 'hooks[0].trigger = "preToolUse"');
-        const legacy = fs.find((f) => f.evidence.some((e) => e.value === 'when.type = "fileEdited"'));
+        assert.equal(
+          alias?.evidence[0]?.value,
+          'hooks[0].trigger = "preToolUse"',
+        );
+        const legacy = fs.find((f) =>
+          f.evidence.some((e) => e.value === 'when.type = "fileEdited"'),
+        );
         assert.equal(legacy?.severity, "sign");
         assert.match(legacy?.title ?? "", /legacy format \/ likely non-firing/);
         const manual = by(/legacy, no v1 equivalent/);
         assert.equal(manual?.severity, "info");
-        const unknown = fs.find((f) => f.evidence.some((e) => e.value === 'hooks[0].trigger = "OnSaveish"'));
+        const unknown = fs.find((f) =>
+          f.evidence.some((e) => e.value === 'hooks[0].trigger = "OnSaveish"'),
+        );
         assert.equal(unknown?.severity, "sign");
-        assert.ok(!fs.some((f) => f.evidence.some((e) => e.file === ".kiro/hooks/good.json")));
+        assert.ok(
+          !fs.some((f) =>
+            f.evidence.some((e) => e.file === ".kiro/hooks/good.json"),
+          ),
+        );
       },
     );
   });
@@ -364,22 +469,41 @@ describe("harness axis", () => {
       action: { type: "command", command: "npm test" },
     });
     withRepo(
-      { ".kiro/hooks/legacy-in-v1.json": JSON.stringify({ version: "v1", hooks: [hook("fileEdited")] }) },
+      {
+        ".kiro/hooks/legacy-in-v1.json": JSON.stringify({
+          version: "v1",
+          hooks: [hook("fileEdited")],
+        }),
+      },
       (repo) => {
         const fs = checkH3(repo);
         assert.equal(fs.length, 1);
         assert.equal(fs[0]?.severity, "sign");
-        assert.match(fs[0]?.title ?? "", /legacy format \/ likely non-firing in the current schema/);
-        assert.equal(fs[0]?.evidence[0]?.value, 'hooks[0].trigger = "fileEdited"');
+        assert.match(
+          fs[0]?.title ?? "",
+          /legacy format \/ likely non-firing in the current schema/,
+        );
+        assert.equal(
+          fs[0]?.evidence[0]?.value,
+          'hooks[0].trigger = "fileEdited"',
+        );
       },
     );
     withRepo(
-      { ".kiro/hooks/ok.json": JSON.stringify({ version: "v1", hooks: [hook("PostFileSave")] }) },
+      {
+        ".kiro/hooks/ok.json": JSON.stringify({
+          version: "v1",
+          hooks: [hook("PostFileSave")],
+        }),
+      },
       (repo) => {
         const fs = checkH3(repo);
         assert.equal(fs.length, 1);
         assert.equal(fs[0]?.severity, "info");
-        assert.match(fs[0]?.title ?? "", /v1スキーマ\+標準トリガーに沿っている/);
+        assert.match(
+          fs[0]?.title ?? "",
+          /v1スキーマ\+標準トリガーに沿っている/,
+        );
       },
     );
   });
@@ -397,13 +521,24 @@ describe("harness axis", () => {
         {
           ".kiro/hooks/a.json": JSON.stringify({
             version: "v1",
-            hooks: [{ name: "h", trigger: alias, action: { type: "command", command: "x" } }],
+            hooks: [
+              {
+                name: "h",
+                trigger: alias,
+                action: { type: "command", command: "x" },
+              },
+            ],
           }),
         },
         (repo) => {
           const [f] = checkH3(repo);
           assert.equal(f?.severity, "info");
-          assert.match(f?.title ?? "", new RegExp(`legacy alias — migration recommended（${alias} → ${target}）`));
+          assert.match(
+            f?.title ?? "",
+            new RegExp(
+              `legacy alias — migration recommended（${alias} → ${target}）`,
+            ),
+          );
         },
       );
     }
@@ -427,7 +562,10 @@ describe("harness axis", () => {
         assert.equal(fs.length, 2);
         const gone = fs.find((f) => /gone/.test(f.title));
         assert.equal(gone?.severity, "death-cause-likely");
-        assert.equal(gone?.evidence[0]?.value, 'mcpServers.gone.command = "./tools/missing-server.sh"');
+        assert.equal(
+          gone?.evidence[0]?.value,
+          'mcpServers.gone.command = "./tools/missing-server.sh"',
+        );
         assert.equal(fs.find((f) => /bare/.test(f.title))?.severity, "sign");
       },
     );
@@ -436,7 +574,9 @@ describe("harness axis", () => {
   test("H4 accepts a command that exists in the repo", () => {
     withRepo(
       {
-        ".kiro/settings/mcp.json": JSON.stringify({ mcpServers: { s: { command: "./bin/server.sh" } } }),
+        ".kiro/settings/mcp.json": JSON.stringify({
+          mcpServers: { s: { command: "./bin/server.sh" } },
+        }),
         "bin/server.sh": "#!/bin/sh\n",
       },
       (repo) => assert.equal(checkH4(repo)[0]?.severity, "info"),

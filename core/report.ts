@@ -1,5 +1,11 @@
 import { AXES, AXIS_LABEL, SEVERITY_LABEL, SEVERITY_ORDER } from "./types.ts";
-import type { Axis, DiagnosisResult, Evidence, Finding, Severity } from "./types.ts";
+import type {
+  Axis,
+  DiagnosisResult,
+  Evidence,
+  Finding,
+  Severity,
+} from "./types.ts";
 
 export function countBySeverity(findings: Finding[]): Record<Severity, number> {
   const c: Record<Severity, number> = {
@@ -18,15 +24,20 @@ export function axisVerdict(findings: Finding[], axis: Axis): AxisVerdict {
   const fs = findings.filter((f) => f.axis === axis);
   if (fs.some((f) => f.severity === "death-cause-likely")) return "該当あり";
   if (fs.some((f) => f.severity === "sign")) return "兆候あり";
-  if (fs.length === 0 || fs.every((f) => f.severity === "no-material")) return "材料なし";
+  if (fs.length === 0 || fs.every((f) => f.severity === "no-material"))
+    return "材料なし";
   return "異常なし";
 }
 
 /** Axes that have death-cause-likely findings, most findings first. */
-export function topDeathCauseAxes(findings: Finding[]): { axis: Axis; count: number }[] {
+export function topDeathCauseAxes(
+  findings: Finding[],
+): { axis: Axis; count: number }[] {
   return AXES.map((axis) => ({
     axis,
-    count: findings.filter((f) => f.axis === axis && f.severity === "death-cause-likely").length,
+    count: findings.filter(
+      (f) => f.axis === axis && f.severity === "death-cause-likely",
+    ).length,
   }))
     .filter((a) => a.count > 0)
     .sort((a, b) => b.count - a.count);
@@ -45,7 +56,9 @@ const TREATMENT: Record<Axis, string> = {
 export function pickPlanFindings(findings: Finding[]): Finding[] {
   const actionable = findings
     .map((f, i) => ({ f, i }))
-    .filter(({ f }) => f.severity === "death-cause-likely" || f.severity === "sign")
+    .filter(
+      ({ f }) => f.severity === "death-cause-likely" || f.severity === "sign",
+    )
     .sort((a, b) => {
       const rank = (s: Severity): number => SEVERITY_ORDER.indexOf(s);
       return rank(a.f.severity) - rank(b.f.severity) || a.i - b.i;
@@ -54,13 +67,17 @@ export function pickPlanFindings(findings: Finding[]): Finding[] {
   const first = actionable[0];
   if (!first) return [];
   const second =
-    actionable.find((f) => f !== first && f.axis !== first.axis && f.severity === first.severity) ??
+    actionable.find(
+      (f) =>
+        f !== first && f.axis !== first.axis && f.severity === first.severity,
+    ) ??
     actionable.find((f) => f !== first && f.axis !== first.axis) ??
     actionable.find((f) => f !== first);
   return second ? [first, second] : [first];
 }
 
-const code = (s: string): string => `\`${s.replace(/`/g, "´").replace(/\r?\n/g, " ")}\``;
+const code = (s: string): string =>
+  `\`${s.replace(/`/g, "´").replace(/\r?\n/g, " ")}\``;
 
 function renderEvidence(e: Evidence): string {
   const parts: string[] = [];
@@ -105,11 +122,16 @@ export function renderReport(r: DiagnosisResult): string {
     "",
     "| 重大度 | 件数 |",
     "| --- | ---: |",
-    ...SEVERITY_ORDER.map((s) => `| ${SEVERITY_LABEL[s]}（${s}） | ${counts[s]} |`),
+    ...SEVERITY_ORDER.map(
+      (s) => `| ${SEVERITY_LABEL[s]}（${s}） | ${counts[s]} |`,
+    ),
     "",
   ];
   if (top.length === 0) {
-    lines.push("死因の最有力候補: **なし**（死因濃厚の所見は検出されなかった）。", "");
+    lines.push(
+      "死因の最有力候補: **なし**（死因濃厚の所見は検出されなかった）。",
+      "",
+    );
   } else {
     lines.push("死因の最有力候補（死因濃厚の所見がある軸）:", "");
     top.forEach((t, i) =>
@@ -118,16 +140,24 @@ export function renderReport(r: DiagnosisResult): string {
     lines.push("");
   }
   lines.push("軸別の判定:", "");
-  for (const axis of AXES) lines.push(`- ${AXIS_LABEL[axis]}: **${axisVerdict(r.findings, axis)}**`);
+  for (const axis of AXES)
+    lines.push(`- ${AXIS_LABEL[axis]}: **${axisVerdict(r.findings, axis)}**`);
   lines.push("", "## 軸別の診断結果", "");
   for (const axis of AXES) {
-    lines.push(`### ${AXIS_LABEL[axis]} — ${axisVerdict(r.findings, axis)}`, "");
+    lines.push(
+      `### ${AXIS_LABEL[axis]} — ${axisVerdict(r.findings, axis)}`,
+      "",
+    );
     const fs = r.findings.filter((f) => f.axis === axis);
     const rank = (s: Severity): number => SEVERITY_ORDER.indexOf(s);
-    const shown = fs.filter((f) => f.severity !== "no-material").sort((a, b) => rank(a.severity) - rank(b.severity));
+    const shown = fs
+      .filter((f) => f.severity !== "no-material")
+      .sort((a, b) => rank(a.severity) - rank(b.severity));
     for (const f of shown) lines.push(...renderFinding(f));
     for (const f of fs.filter((x) => x.severity === "no-material")) {
-      lines.push(`- [${f.id}] 判定材料なし（判定できなかった項目へ記載）: ${f.title}`);
+      lines.push(
+        `- [${f.id}] 判定材料なし（判定できなかった項目へ記載）: ${f.title}`,
+      );
     }
     lines.push("");
   }
@@ -138,7 +168,8 @@ export function renderReport(r: DiagnosisResult): string {
     for (const f of nm) {
       lines.push(`- **[${f.id}]**（${AXIS_LABEL[f.axis]}）${f.title}`);
       lines.push(`  - 意味: ${f.meaning}`);
-      for (const e of f.evidence) lines.push(`  - 確認した場所: ${renderEvidence(e)}`);
+      for (const e of f.evidence)
+        lines.push(`  - 確認した場所: ${renderEvidence(e)}`);
     }
     lines.push("");
   }
