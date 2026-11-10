@@ -357,6 +357,58 @@ describe("harness axis", () => {
     );
   });
 
+  test("H3 v1-shaped file with legacy trigger 'fileEdited' in hooks[] is a sign; canonical PostFileSave yields none", () => {
+    const hook = (trigger: string) => ({
+      name: "h",
+      trigger,
+      action: { type: "command", command: "npm test" },
+    });
+    withRepo(
+      { ".kiro/hooks/legacy-in-v1.json": JSON.stringify({ version: "v1", hooks: [hook("fileEdited")] }) },
+      (repo) => {
+        const fs = checkH3(repo);
+        assert.equal(fs.length, 1);
+        assert.equal(fs[0]?.severity, "sign");
+        assert.match(fs[0]?.title ?? "", /legacy format \/ likely non-firing in the current schema/);
+        assert.equal(fs[0]?.evidence[0]?.value, 'hooks[0].trigger = "fileEdited"');
+      },
+    );
+    withRepo(
+      { ".kiro/hooks/ok.json": JSON.stringify({ version: "v1", hooks: [hook("PostFileSave")] }) },
+      (repo) => {
+        const fs = checkH3(repo);
+        assert.equal(fs.length, 1);
+        assert.equal(fs[0]?.severity, "info");
+        assert.match(fs[0]?.title ?? "", /v1スキーマ\+標準トリガーに沿っている/);
+      },
+    );
+  });
+
+  test("H3 alias recommendations map to the right v1 triggers", () => {
+    const expected: Record<string, string> = {
+      agentSpawn: "SessionStart",
+      userPromptSubmit: "UserPromptSubmit",
+      preToolUse: "PreToolUse",
+      postToolUse: "PostToolUse",
+      stop: "Stop",
+    };
+    for (const [alias, target] of Object.entries(expected)) {
+      withRepo(
+        {
+          ".kiro/hooks/a.json": JSON.stringify({
+            version: "v1",
+            hooks: [{ name: "h", trigger: alias, action: { type: "command", command: "x" } }],
+          }),
+        },
+        (repo) => {
+          const [f] = checkH3(repo);
+          assert.equal(f?.severity, "info");
+          assert.match(f?.title ?? "", new RegExp(`legacy alias — migration recommended（${alias} → ${target}）`));
+        },
+      );
+    }
+  });
+
   test("H4 flags a non-existent relative command, ignores well-known runtimes", () => {
     withRepo(
       {
