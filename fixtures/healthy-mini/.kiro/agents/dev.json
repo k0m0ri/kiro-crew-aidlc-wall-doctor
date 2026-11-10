@@ -1,0 +1,7 @@
+{
+  "name": "dev",
+  "description": "Implements memo-search tasks following the steering files.",
+  "prompt": "You implement the tasks in .kiro/specs/memo-search/tasks.md. Follow the steering files.",
+  "tools": ["read", "write", "shell"],
+  "resources": ["file://.kiro/steering/**/*.md"]
+}
