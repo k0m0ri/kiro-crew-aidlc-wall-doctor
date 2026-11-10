@@ -77,7 +77,9 @@ export function checkH2(repo: Repo): Finding[] {
   const meaning =
     "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。";
   const files = jsonFiles(repo, AGENTS_DIR);
-  const agents = parseAll(repo, files).filter((p) => p.error === undefined && isRecord(p.value));
+  const agents = parseAll(repo, files).filter(
+    (p) => p.error === undefined && isRecord(p.value),
+  );
   if (agents.length === 0) {
     return [
       {
@@ -103,7 +105,10 @@ export function checkH2(repo: Repo): Finding[] {
       }
     }
     if ("useLegacyMcpJson" in obj) {
-      legacyEv.push({ file: a.file, value: `useLegacyMcpJson: ${JSON.stringify(obj.useLegacyMcpJson)}` });
+      legacyEv.push({
+        file: a.file,
+        value: `useLegacyMcpJson: ${JSON.stringify(obj.useLegacyMcpJson)}`,
+      });
     }
     for (const k of ["allowedTools", "toolsSettings"]) {
       if (k in obj) v2Ev.push({ file: a.file, value: `top-level key "${k}"` });
@@ -137,7 +142,8 @@ export function checkH2(repo: Repo): Finding[] {
       axis: AXIS,
       id: "H2",
       severity: "info",
-      title: "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
+      title:
+        "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
       meaning,
       evidence: v2Ev,
       detail: `欠陥と断定するものではなく、${AUTO_CONV_NOTE}。`,
@@ -157,9 +163,20 @@ export function checkH2(repo: Repo): Finding[] {
 }
 
 const CANONICAL_TRIGGERS = new Set([
-  "SessionStart", "SessionEnd", "Stop", "UserPromptSubmit", "PreToolUse", "PostToolUse",
-  "PostFileCreate", "PostFileSave", "PostFileDelete", "PreTaskExec", "PostTaskExec",
-  "PreCompact", "PostCompact", "Manual",
+  "SessionStart",
+  "SessionEnd",
+  "Stop",
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "PostFileCreate",
+  "PostFileSave",
+  "PostFileDelete",
+  "PreTaskExec",
+  "PostTaskExec",
+  "PreCompact",
+  "PostCompact",
+  "Manual",
 ]);
 const ALIAS_TRIGGERS: Record<string, string> = {
   agentSpawn: "SessionStart",
@@ -179,14 +196,15 @@ const LEGACY_IDE_TYPES: Record<string, string> = {
 };
 
 export type TriggerClass =
-  | "canonical"
-  | "alias"
-  | "legacy-user-triggered"
-  | "legacy-or-unknown";
+  "canonical" | "alias" | "legacy-user-triggered" | "legacy-or-unknown";
 
-export function classifyTrigger(value: string): { cls: TriggerClass; suggestion?: string } {
+export function classifyTrigger(value: string): {
+  cls: TriggerClass;
+  suggestion?: string;
+} {
   if (CANONICAL_TRIGGERS.has(value)) return { cls: "canonical" };
-  if (value in ALIAS_TRIGGERS) return { cls: "alias", suggestion: ALIAS_TRIGGERS[value] };
+  if (value in ALIAS_TRIGGERS)
+    return { cls: "alias", suggestion: ALIAS_TRIGGERS[value] };
   if (value === "userTriggered") return { cls: "legacy-user-triggered" };
   return { cls: "legacy-or-unknown", suggestion: LEGACY_IDE_TYPES[value] };
 }
@@ -211,7 +229,8 @@ function triggerFinding(
       title: `legacy alias — migration recommended（${value} → ${suggestion}）`,
       meaning: H3_MEANING,
       evidence: [ev],
-      detail: "camelCase の CLI 2.x 名は CLI V3 が互換エイリアスとして受理するため、非発火とは判定しない。",
+      detail:
+        "camelCase の CLI 2.x 名は CLI V3 が互換エイリアスとして受理するため、非発火とは判定しない。",
     };
   }
   if (cls === "legacy-user-triggered") {
@@ -222,7 +241,8 @@ function triggerFinding(
       title: "legacy, no v1 equivalent（userTriggered）",
       meaning: H3_MEANING,
       evidence: [ev],
-      detail: "旧IDEフックとしては手動実行が可能で、v1 に対応するトリガーは無い。",
+      detail:
+        "旧IDEフックとしては手動実行が可能で、v1 に対応するトリガーは無い。",
     };
   }
   return {
@@ -270,21 +290,33 @@ export function checkH3(repo: Repo): Finding[] {
     if (!isRecord(obj) || !Array.isArray(obj.hooks)) {
       const when = isRecord(obj) && isRecord(obj.when) ? obj.when : undefined;
       const whenType = typeof when?.type === "string" ? when.type : undefined;
-      if (whenType !== undefined && classifyTrigger(whenType).cls === "legacy-user-triggered") {
+      if (
+        whenType !== undefined &&
+        classifyTrigger(whenType).cls === "legacy-user-triggered"
+      ) {
         const f = triggerFinding(p.file, "when.type", whenType, "when.type");
         if (f) out.push(f);
         continue;
       }
-      const f = whenType !== undefined ? triggerFinding(p.file, "when.type", whenType, "when.type") : undefined;
+      const f =
+        whenType !== undefined
+          ? triggerFinding(p.file, "when.type", whenType, "when.type")
+          : undefined;
       out.push({
         axis: AXIS,
         id: "H3",
         severity: "sign",
-        title: "legacy format / likely non-firing in the current schema（トップレベルに hooks 配列が無い）",
+        title:
+          "legacy format / likely non-firing in the current schema（トップレベルに hooks 配列が無い）",
         meaning: H3_MEANING,
         evidence: [
-          { file: p.file, note: "v1スキーマ { version: \"v1\", hooks: [...] } の形ではない" },
-          ...(whenType !== undefined ? [{ file: p.file, value: `when.type = "${whenType}"` }] : []),
+          {
+            file: p.file,
+            note: 'v1スキーマ { version: "v1", hooks: [...] } の形ではない',
+          },
+          ...(whenType !== undefined
+            ? [{ file: p.file, value: `when.type = "${whenType}"` }]
+            : []),
         ],
         detail: f?.detail,
       });
@@ -297,14 +329,18 @@ export function checkH3(repo: Repo): Finding[] {
         severity: "info",
         title: `version が "v1" ではない`,
         meaning: H3_MEANING,
-        evidence: [{ file: p.file, value: `version = ${JSON.stringify(obj.version)}` }],
+        evidence: [
+          { file: p.file, value: `version = ${JSON.stringify(obj.version)}` },
+        ],
       });
     }
     obj.hooks.forEach((h: unknown, i: number) => {
       const label = `hooks[${i}]`;
       if (!isRecord(h)) {
         out.push({
-          axis: AXIS, id: "H3", severity: "sign",
+          axis: AXIS,
+          id: "H3",
+          severity: "sign",
           title: `${label} がオブジェクトではない`,
           meaning: H3_MEANING,
           evidence: [{ file: p.file, value: clip(JSON.stringify(h) ?? "") }],
@@ -312,7 +348,12 @@ export function checkH3(repo: Repo): Finding[] {
         return;
       }
       if (isRecord(h.when) && typeof h.when.type === "string") {
-        const f = triggerFinding(p.file, `${label}.when.type`, h.when.type, "when.type");
+        const f = triggerFinding(
+          p.file,
+          `${label}.when.type`,
+          h.when.type,
+          "when.type",
+        );
         if (f) out.push(f);
       }
       if (typeof h.trigger === "string") {
@@ -320,7 +361,9 @@ export function checkH3(repo: Repo): Finding[] {
         if (f) out.push(f);
       } else if (!isRecord(h.when)) {
         out.push({
-          axis: AXIS, id: "H3", severity: "sign",
+          axis: AXIS,
+          id: "H3",
+          severity: "sign",
           title: `${label} に trigger が無い（v1スキーマ外）`,
           meaning: H3_MEANING,
           evidence: [{ file: p.file, note: "trigger 欠落" }],
@@ -328,7 +371,9 @@ export function checkH3(repo: Repo): Finding[] {
       }
       if (h.action === undefined) {
         out.push({
-          axis: AXIS, id: "H3", severity: "sign",
+          axis: AXIS,
+          id: "H3",
+          severity: "sign",
           title: `${label} に action が無い（v1スキーマ外）`,
           meaning: H3_MEANING,
           evidence: [{ file: p.file, note: "action 欠落" }],
@@ -350,8 +395,20 @@ export function checkH3(repo: Repo): Finding[] {
 }
 
 const WELL_KNOWN_RUNTIMES = new Set([
-  "node", "npx", "npm", "pnpm", "yarn", "bun", "bunx", "deno",
-  "python", "python3", "uv", "uvx", "pipx", "docker",
+  "node",
+  "npx",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "bunx",
+  "deno",
+  "python",
+  "python3",
+  "uv",
+  "uvx",
+  "pipx",
+  "docker",
 ]);
 
 function commandLooksLikePath(cmd: string): boolean {
@@ -380,7 +437,9 @@ export function checkH4(repo: Repo): Finding[] {
   for (const p of parseAll(repo, files)) {
     if (p.error !== undefined) {
       out.push({
-        axis: AXIS, id: "H4", severity: "sign",
+        axis: AXIS,
+        id: "H4",
+        severity: "sign",
         title: `${p.file} がJSONとしてparseできない`,
         meaning,
         evidence: [{ file: p.file, value: clip(p.error) }],
@@ -393,7 +452,9 @@ export function checkH4(repo: Repo): Finding[] {
       if (!isRecord(def) || typeof def.command !== "string") continue; // url-based etc.
       if (def.disabled === true) continue;
       const cmd = def.command.trim();
-      const bare = basename(cmd).replace(/\.(exe|cmd|bat)$/i, "").toLowerCase();
+      const bare = basename(cmd)
+        .replace(/\.(exe|cmd|bat)$/i, "")
+        .toLowerCase();
       if (WELL_KNOWN_RUNTIMES.has(bare) && !commandLooksLikePath(cmd)) continue;
       const rel = cmd.replace(/^\.\//, "");
       const isAbs = cmd.startsWith("/");
@@ -408,7 +469,9 @@ export function checkH4(repo: Repo): Finding[] {
         severity: pathLike && !isAbs ? "death-cause-likely" : "sign",
         title: `MCP server「${name}」の command が対象リポジトリに見つからない`,
         meaning,
-        evidence: [{ file: p.file, value: `mcpServers.${name}.command = "${cmd}"` }],
+        evidence: [
+          { file: p.file, value: `mcpServers.${name}.command = "${cmd}"` },
+        ],
         detail: pathLike
           ? isAbs
             ? "絶対パスのため対象リポジトリ内では検証できない（実行環境に存在するかは未確認）。"
@@ -419,8 +482,13 @@ export function checkH4(repo: Repo): Finding[] {
   }
   if (out.length === 0) {
     out.push({
-      axis: AXIS, id: "H4", severity: "info",
-      title: servers > 0 ? `MCP server ${servers} 件の command に問題は検出されなかった` : "MCP server の定義が無い",
+      axis: AXIS,
+      id: "H4",
+      severity: "info",
+      title:
+        servers > 0
+          ? `MCP server ${servers} 件の command に問題は検出されなかった`
+          : "MCP server の定義が無い",
       meaning,
       evidence: files.map((file) => ({ file, note: "OK" })),
     });
@@ -455,7 +523,10 @@ function findDeny(v: unknown, path: string, out: DenyHit[]): void {
 export function checkH5(repo: Repo): Finding[] {
   const meaning =
     "denyルールが無いと、エージェントに危険な操作を禁じる防波堤が無く、暴走時の被害を止められない。";
-  const files = [...jsonFiles(repo, AGENTS_DIR), ...jsonFiles(repo, SETTINGS_DIR)];
+  const files = [
+    ...jsonFiles(repo, AGENTS_DIR),
+    ...jsonFiles(repo, SETTINGS_DIR),
+  ];
   const parsed = parseAll(repo, files).filter((p) => p.error === undefined);
   if (parsed.length === 0) {
     return [
@@ -480,7 +551,9 @@ export function checkH5(repo: Repo): Finding[] {
   if (hits.length > 0) {
     return [
       {
-        axis: AXIS, id: "H5", severity: "info",
+        axis: AXIS,
+        id: "H5",
+        severity: "info",
         title: `denyルールが定義されている（${hits.length} 箇所）`,
         meaning,
         evidence: hits,
@@ -494,7 +567,10 @@ export function checkH5(repo: Repo): Finding[] {
       severity: "sign",
       title: "denyルールがどこにも定義されていない",
       meaning,
-      evidence: parsed.map((p) => ({ file: p.file, note: "deny キーなし（または空）" })),
+      evidence: parsed.map((p) => ({
+        file: p.file,
+        note: "deny キーなし（または空）",
+      })),
       detail: "空の deny 配列/オブジェクトは未定義として扱う。",
     },
   ];

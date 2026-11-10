@@ -11,7 +11,8 @@ import type { Evidence, Finding, Severity } from "./types.ts";
 
 export type EvalFinding = Omit<Finding, "axis">;
 
-export type AxisKey = "conventions" | "requirements" | "harness" | "tests" | "review";
+export type AxisKey =
+  "conventions" | "requirements" | "harness" | "tests" | "review";
 
 export const EVAL_AXES: readonly { key: AxisKey; label: string }[] = [
   { key: "conventions", label: "規約の整備度" },
@@ -40,7 +41,9 @@ export function scoreFindings(findings: readonly EvalFinding[]): number | null {
 export function projectScore(findings: readonly EvalFinding[]): number | null {
   if (scoreFindings(findings) === null) return null;
   let s = 100;
-  for (const f of findings) if (f.severity !== "death-cause-likely" && f.severity !== "sign") s -= DEDUCTION[f.severity];
+  for (const f of findings)
+    if (f.severity !== "death-cause-likely" && f.severity !== "sign")
+      s -= DEDUCTION[f.severity];
   return Math.max(0, s);
 }
 
@@ -48,11 +51,22 @@ export function projectScore(findings: readonly EvalFinding[]): number | null {
 
 const TEST_FILE_RE = /\.(test|spec)\.[^/]+$/;
 const CI_FILES = [
-  ".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml",
-  "Jenkinsfile", ".circleci/config.yml", ".drone.yml",
+  ".gitlab-ci.yml",
+  ".travis.yml",
+  "azure-pipelines.yml",
+  "bitbucket-pipelines.yml",
+  "Jenkinsfile",
+  ".circleci/config.yml",
+  ".drone.yml",
 ];
 
-function mk(id: string, severity: Severity, title: string, meaning: string, evidence: Evidence[]): EvalFinding {
+function mk(
+  id: string,
+  severity: Severity,
+  title: string,
+  meaning: string,
+  evidence: Evidence[],
+): EvalFinding {
   return { id, severity, title, meaning, evidence };
 }
 
@@ -62,31 +76,85 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
     (f) => TEST_FILE_RE.test(f) || /(^|\/)(tests|__tests__)\//.test(f),
   );
   const hasFiles = testFiles.length > 0;
-  const filesEv: Evidence[] = hasFiles ? testFiles.slice(0, 3).map((file) => ({ file })) : [];
+  const filesEv: Evidence[] = hasFiles
+    ? testFiles.slice(0, 3).map((file) => ({ file }))
+    : [];
 
   const pkgText = repo.read("package.json");
   const pkg = pkgText === undefined ? undefined : parseJson(pkgText);
   const scripts =
-    pkg?.ok === true && isRecord(pkg.value) && isRecord(pkg.value.scripts) ? pkg.value.scripts : undefined;
+    pkg?.ok === true && isRecord(pkg.value) && isRecord(pkg.value.scripts)
+      ? pkg.value.scripts
+      : undefined;
   if (pkg?.ok !== true || !isRecord(pkg.value)) {
     // No usable package.json: only (b) from file presence.
     if (!hasFiles) {
-      return [mk("T2", "no-material", "package.json もテストファイルも無くテスト基盤を判定できない", "テスト基盤の判定材料が無い。", [{ file: "package.json" }])];
+      return [
+        mk(
+          "T2",
+          "no-material",
+          "package.json もテストファイルも無くテスト基盤を判定できない",
+          "テスト基盤の判定材料が無い。",
+          [{ file: "package.json" }],
+        ),
+      ];
     }
-    return [mk("T2", "info", `テストファイルが存在する（${testFiles.length}件）`, "テストファイルがある。", filesEv)];
+    return [
+      mk(
+        "T2",
+        "info",
+        `テストファイルが存在する（${testFiles.length}件）`,
+        "テストファイルがある。",
+        filesEv,
+      ),
+    ];
   }
-  const hasTest = typeof scripts?.test === "string" && scripts.test.trim() !== "";
-  const hasBuild = typeof scripts?.build === "string" && scripts.build.trim() !== "";
+  const hasTest =
+    typeof scripts?.test === "string" && scripts.test.trim() !== "";
+  const hasBuild =
+    typeof scripts?.build === "string" && scripts.build.trim() !== "";
   const out: EvalFinding[] = [];
-  const m1 = "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。";
+  const m1 =
+    "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。";
   if (!hasTest && !hasFiles) {
-    out.push(mk("T1", "death-cause-likely", "test スクリプトもテストファイルも無い", m1, [{ file: "package.json", note: 'scripts.test なし' }]));
+    out.push(
+      mk(
+        "T1",
+        "death-cause-likely",
+        "test スクリプトもテストファイルも無い",
+        m1,
+        [{ file: "package.json", note: "scripts.test なし" }],
+      ),
+    );
   } else if (!hasTest) {
-    out.push(mk("T1", "death-cause-likely", "package.json に test スクリプトが無い", m1, [{ file: "package.json", note: "scripts.test なし" }, ...filesEv]));
+    out.push(
+      mk(
+        "T1",
+        "death-cause-likely",
+        "package.json に test スクリプトが無い",
+        m1,
+        [{ file: "package.json", note: "scripts.test なし" }, ...filesEv],
+      ),
+    );
   } else if (!hasFiles) {
-    out.push(mk("T2", "sign", "test スクリプトはあるがテストファイルが無い", m1, [{ file: "package.json", value: `scripts.test = "${String(scripts?.test)}"` }]));
+    out.push(
+      mk("T2", "sign", "test スクリプトはあるがテストファイルが無い", m1, [
+        {
+          file: "package.json",
+          value: `scripts.test = "${String(scripts?.test)}"`,
+        },
+      ]),
+    );
   } else {
-    out.push(mk("T1", "info", "test スクリプトとテストファイルがある", m1, [{ file: "package.json", value: `scripts.test = "${String(scripts?.test)}"` }, ...filesEv]));
+    out.push(
+      mk("T1", "info", "test スクリプトとテストファイルがある", m1, [
+        {
+          file: "package.json",
+          value: `scripts.test = "${String(scripts?.test)}"`,
+        },
+        ...filesEv,
+      ]),
+    );
   }
   const ci = [
     ...files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)),
@@ -95,50 +163,115 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
   const m3 = "CIが無いと、テストがあっても自動では回らない。";
   out.push(
     ci.length > 0
-      ? mk("T3", "info", `CI設定がある（${ci.length}件）`, m3, ci.slice(0, 3).map((file) => ({ file })))
-      : mk("T3", "sign", "CI設定が見つからない（テストは自動実行されない）", m3, [{ note: ".github/workflows, .gitlab-ci.yml 等なし" }]),
+      ? mk(
+          "T3",
+          "info",
+          `CI設定がある（${ci.length}件）`,
+          m3,
+          ci.slice(0, 3).map((file) => ({ file })),
+        )
+      : mk(
+          "T3",
+          "sign",
+          "CI設定が見つからない（テストは自動実行されない）",
+          m3,
+          [{ note: ".github/workflows, .gitlab-ci.yml 等なし" }],
+        ),
   );
   const m4 = "build スクリプトが無いと、ビルド成功を機械的に確認できない。";
   out.push(
     hasBuild
-      ? mk("T4", "info", "build スクリプトがある", m4, [{ file: "package.json", value: `scripts.build = "${String(scripts?.build)}"` }])
-      : mk("T4", "sign", "package.json に build スクリプトが無い", m4, [{ file: "package.json", note: "scripts.build なし" }]),
+      ? mk("T4", "info", "build スクリプトがある", m4, [
+          {
+            file: "package.json",
+            value: `scripts.build = "${String(scripts?.build)}"`,
+          },
+        ])
+      : mk("T4", "sign", "package.json に build スクリプトが無い", m4, [
+          { file: "package.json", note: "scripts.build なし" },
+        ]),
   );
   return out;
 }
 
 export function checkReviewSystem(repo: Repo): EvalFinding[] {
-  const m = "レビュー/承認の記録が薄いと、AI生成物の人間チェックが形骸化している可能性がある。";
+  const m =
+    "レビュー/承認の記録が薄いと、AI生成物の人間チェックが形骸化している可能性がある。";
   if (!repo.isDir(".kiro/steering")) {
-    return [mk("V1", "no-material", ".kiro/steering が無くレビュー体制を判定できない", m, [{ file: ".kiro/steering" }])];
+    return [
+      mk(
+        "V1",
+        "no-material",
+        ".kiro/steering が無くレビュー体制を判定できない",
+        m,
+        [{ file: ".kiro/steering" }],
+      ),
+    ];
   }
   const kinds: { kind: string; ev: Evidence }[] = [];
-  const tmpl = [
-    ".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md",
-    "pull_request_template.md", "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md",
-  ].find((p) => repo.isFile(p)) ?? (repo.isDir(".github/PULL_REQUEST_TEMPLATE") ? ".github/PULL_REQUEST_TEMPLATE" : undefined);
+  const tmpl =
+    [
+      ".github/pull_request_template.md",
+      ".github/PULL_REQUEST_TEMPLATE.md",
+      "pull_request_template.md",
+      "docs/pull_request_template.md",
+      "docs/PULL_REQUEST_TEMPLATE.md",
+    ].find((p) => repo.isFile(p)) ??
+    (repo.isDir(".github/PULL_REQUEST_TEMPLATE")
+      ? ".github/PULL_REQUEST_TEMPLATE"
+      : undefined);
   if (tmpl) kinds.push({ kind: "PRテンプレート", ev: { file: tmpl } });
-  const owners = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"].find((p) => repo.isFile(p));
+  const owners = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"].find(
+    (p) => repo.isFile(p),
+  );
   if (owners) kinds.push({ kind: "CODEOWNERS", ev: { file: owners } });
   const ledger: string[] = [];
   for (const dir of ["", "docs"]) {
     for (const name of repo.list(dir)) {
-      if (/^(reviews?|approvals?)([._-].*)?$/i.test(name)) ledger.push(dir === "" ? name : `${dir}/${name}`);
+      if (/^(reviews?|approvals?)([._-].*)?$/i.test(name))
+        ledger.push(dir === "" ? name : `${dir}/${name}`);
     }
   }
-  if (ledger.length > 0) kinds.push({ kind: "レビュー/承認台帳", ev: { file: ledger[0] } });
+  if (ledger.length > 0)
+    kinds.push({ kind: "レビュー/承認台帳", ev: { file: ledger[0] } });
   for (const f of repo.walk(".kiro/steering")) {
     const text = repo.read(f) ?? "";
     const hit = /レビュー|承認|approval|review/i.exec(text);
     if (hit) {
-      kinds.push({ kind: "steeringのレビュー/承認記述", ev: { file: f, value: hit[0] } });
+      kinds.push({
+        kind: "steeringのレビュー/承認記述",
+        ev: { file: f, value: hit[0] },
+      });
       break;
     }
   }
-  const evidence = kinds.length > 0 ? kinds.map((k) => ({ ...k.ev, note: k.kind })) : [{ note: "該当する記録なし" }];
-  if (kinds.length >= 2) return [mk("V1", "info", `レビュー体制の記録が ${kinds.length} 種類ある`, m, evidence)];
-  if (kinds.length === 1) return [mk("V1", "sign", "レビュー体制の記録が1種類のみ（薄い）", m, evidence)];
-  return [mk("V1", "sign", "レビュー記録がリポジトリ内に見つからない（レビュー不在の証明ではない）", m, evidence)];
+  const evidence =
+    kinds.length > 0
+      ? kinds.map((k) => ({ ...k.ev, note: k.kind }))
+      : [{ note: "該当する記録なし" }];
+  if (kinds.length >= 2)
+    return [
+      mk(
+        "V1",
+        "info",
+        `レビュー体制の記録が ${kinds.length} 種類ある`,
+        m,
+        evidence,
+      ),
+    ];
+  if (kinds.length === 1)
+    return [
+      mk("V1", "sign", "レビュー体制の記録が1種類のみ（薄い）", m, evidence),
+    ];
+  return [
+    mk(
+      "V1",
+      "sign",
+      "レビュー記録がリポジトリ内に見つからない（レビュー不在の証明ではない）",
+      m,
+      evidence,
+    ),
+  ];
 }
 
 // ------------------------------------------------------------------- verdict
@@ -158,44 +291,85 @@ export interface Verdict {
   influential?: AxisKey;
 }
 
-const labelOf = (k: AxisKey): string => EVAL_AXES.find((a) => a.key === k)?.label ?? k;
+const labelOf = (k: AxisKey): string =>
+  EVAL_AXES.find((a) => a.key === k)?.label ?? k;
 
-export function computeVerdict(scores: Partial<Record<AxisKey, number | null>>): Verdict {
-  const scored = EVAL_AXES.filter((a) => typeof scores[a.key] === "number").map((a) => ({
-    key: a.key,
-    score: scores[a.key] as number,
-  }));
-  const lowest = (list: typeof scored) => list.reduce((m, x) => (x.score < m.score ? x : m), list[0] as (typeof scored)[number]);
-  const fmt = (list: typeof scored) => list.map((x) => `${labelOf(x.key)}=${x.score}`).join(", ");
-  const nullAxes = EVAL_AXES.filter((a) => scores[a.key] == null).map((a) => a.label);
-  const nullNote = nullAxes.length > 0 ? [`判定材料なし（判定から除外）: ${nullAxes.join(", ")}`] : [];
+export function computeVerdict(
+  scores: Partial<Record<AxisKey, number | null>>,
+): Verdict {
+  const scored = EVAL_AXES.filter((a) => typeof scores[a.key] === "number").map(
+    (a) => ({
+      key: a.key,
+      score: scores[a.key] as number,
+    }),
+  );
+  const lowest = (list: typeof scored) =>
+    list.reduce(
+      (m, x) => (x.score < m.score ? x : m),
+      list[0] as (typeof scored)[number],
+    );
+  const fmt = (list: typeof scored) =>
+    list.map((x) => `${labelOf(x.key)}=${x.score}`).join(", ");
+  const nullAxes = EVAL_AXES.filter((a) => scores[a.key] == null).map(
+    (a) => a.label,
+  );
+  const nullNote =
+    nullAxes.length > 0
+      ? [`判定材料なし（判定から除外）: ${nullAxes.join(", ")}`]
+      : [];
 
-  const core = scored.filter((x) => x.key === "conventions" || x.key === "tests");
+  const core = scored.filter(
+    (x) => x.key === "conventions" || x.key === "tests",
+  );
   const low40 = core.filter((x) => x.score < 40);
   if (low40.length > 0) {
     return {
-      key: "not-yet", label: VERDICT_LABEL["not-yet"], influential: lowest(low40).key,
-      reasons: [`規則「規約の整備度 または テスト基盤 が 40 未満」が成立: ${fmt(low40)}`, ...nullNote],
+      key: "not-yet",
+      label: VERDICT_LABEL["not-yet"],
+      influential: lowest(low40).key,
+      reasons: [
+        `規則「規約の整備度 または テスト基盤 が 40 未満」が成立: ${fmt(low40)}`,
+        ...nullNote,
+      ],
     };
   }
   const lt70 = scored.filter((x) => x.score < 70);
   if (lt70.length >= 3) {
     return {
-      key: "not-yet", label: VERDICT_LABEL["not-yet"], influential: lowest(lt70).key,
-      reasons: [`規則「70 未満の軸が 3 つ以上」が成立: ${fmt(lt70)}`, ...nullNote],
+      key: "not-yet",
+      label: VERDICT_LABEL["not-yet"],
+      influential: lowest(lt70).key,
+      reasons: [
+        `規則「70 未満の軸が 3 つ以上」が成立: ${fmt(lt70)}`,
+        ...nullNote,
+      ],
     };
   }
   if (scored.length > 0 && lt70.length === 0) {
     return {
-      key: "adopt", label: VERDICT_LABEL.adopt, influential: lowest(scored).key,
-      reasons: [`規則「採点された全軸が 70 以上」が成立: ${fmt(scored)}`, ...nullNote],
+      key: "adopt",
+      label: VERDICT_LABEL.adopt,
+      influential: lowest(scored).key,
+      reasons: [
+        `規則「採点された全軸が 70 以上」が成立: ${fmt(scored)}`,
+        ...nullNote,
+      ],
     };
   }
   if (scored.length === 0) {
-    return { key: "partial", label: VERDICT_LABEL.partial, reasons: ["採点された軸が無い（全軸 判定材料なし）ため部分導入扱い", ...nullNote] };
+    return {
+      key: "partial",
+      label: VERDICT_LABEL.partial,
+      reasons: [
+        "採点された軸が無い（全軸 判定材料なし）ため部分導入扱い",
+        ...nullNote,
+      ],
+    };
   }
   return {
-    key: "partial", label: VERDICT_LABEL.partial, influential: lowest(lt70).key,
+    key: "partial",
+    label: VERDICT_LABEL.partial,
+    influential: lowest(lt70).key,
     reasons: [
       `まだ早い規則（規約/テスト < 40、または 70 未満が 3 軸以上）は不成立、導入推奨規則（全軸 ≥ 70）も不成立 → 部分導入`,
       `70 未満の軸: ${fmt(lt70)}`,
@@ -222,23 +396,38 @@ export interface AssetResult {
   evidenceDetail: string[];
 }
 
-const ASSET_DIRS = [".kiro/steering", ".kiro/agents", ".kiro/hooks", ".kiro/settings"];
+const ASSET_DIRS = [
+  ".kiro/steering",
+  ".kiro/agents",
+  ".kiro/hooks",
+  ".kiro/settings",
+];
 
 export function inventoryAssets(repo: Repo): string[] {
   return ASSET_DIRS.flatMap((d) => repo.walk(d)).sort();
 }
 
-const isBad = (f: EvalFinding): boolean => f.severity === "death-cause-likely" || f.severity === "sign";
-const refs = (f: EvalFinding, path: string): Evidence[] => f.evidence.filter((e) => e.file === path);
+const isBad = (f: EvalFinding): boolean =>
+  f.severity === "death-cause-likely" || f.severity === "sign";
+const refs = (f: EvalFinding, path: string): Evidence[] =>
+  f.evidence.filter((e) => e.file === path);
 const describe = (f: EvalFinding, path: string): string => {
-  const v = refs(f, path).map((e) => e.value ?? e.note).find((x) => x !== undefined);
+  const v = refs(f, path)
+    .map((e) => e.value ?? e.note)
+    .find((x) => x !== undefined);
   return v ? `${f.id}: ${f.title} (${v})` : `${f.id}: ${f.title}`;
 };
 
-export function classifyAsset(path: string, findings: readonly EvalFinding[]): AssetResult {
+export function classifyAsset(
+  path: string,
+  findings: readonly EvalFinding[],
+): AssetResult {
   const mine = findings.filter((f) => refs(f, path).length > 0);
   const bad = mine.filter(isBad);
-  const result = (classification: Classification, drivers: EvalFinding[]): AssetResult => ({
+  const result = (
+    classification: Classification,
+    drivers: EvalFinding[],
+  ): AssetResult => ({
     path,
     classification,
     evidence: [...new Set(drivers.map((f) => f.id))],
@@ -246,17 +435,28 @@ export function classifyAsset(path: string, findings: readonly EvalFinding[]): A
   });
 
   // 破棄すべき: unparseable asset, or steering with >= 2 C2 contradictions.
-  const parseFail = bad.filter((f) => /^H[134]$/.test(f.id) && /parseできない/.test(f.title));
+  const parseFail = bad.filter(
+    (f) => /^H[134]$/.test(f.id) && /parseできない/.test(f.title),
+  );
   if (parseFail.length > 0) return result("discard", parseFail);
   if (path.startsWith(".kiro/steering/")) {
-    const c2 = bad.filter((f) => f.id === "C2" && f.severity === "death-cause-likely");
+    const c2 = bad.filter(
+      (f) => f.id === "C2" && f.severity === "death-cause-likely",
+    );
     if (c2.length >= 2) return result("discard", c2);
   }
   // 手作業が要る
   if (bad.length > 0) return result("manual", bad);
   // 自動変換可: agent whose only (non-info) findings are none, with H2 v2-style info.
   if (path.startsWith(".kiro/agents/") && path.endsWith(".json")) {
-    const v2 = mine.filter((f) => f.id === "H2" && f.severity === "info" && f.evidence.some((e) => e.file === path && /top-level key/.test(e.value ?? "")));
+    const v2 = mine.filter(
+      (f) =>
+        f.id === "H2" &&
+        f.severity === "info" &&
+        f.evidence.some(
+          (e) => e.file === path && /top-level key/.test(e.value ?? ""),
+        ),
+    );
     if (v2.length > 0) return result("auto", v2);
   }
   return { path, classification: "keep", evidence: [], evidenceDetail: [] };
@@ -264,7 +464,10 @@ export function classifyAsset(path: string, findings: readonly EvalFinding[]): A
 
 export type Difficulty = "低" | "中" | "高";
 
-export function computeDifficulty(manual: number, discard: number): { level: Difficulty; rationale: string } {
+export function computeDifficulty(
+  manual: number,
+  discard: number,
+): { level: Difficulty; rationale: string } {
   const total = manual + discard;
   const level: Difficulty = total === 0 ? "低" : total <= 3 ? "中" : "高";
   return {
@@ -278,9 +481,16 @@ export interface PlanStep {
   owner: "自動" | "人";
 }
 
-const SEV_RANK: Record<Severity, number> = { "death-cause-likely": 0, sign: 1, info: 2, "no-material": 3 };
+const SEV_RANK: Record<Severity, number> = {
+  "death-cause-likely": 0,
+  sign: 1,
+  info: 2,
+  "no-material": 3,
+};
 
-export function foundationFixes(axes: readonly AxisResult[]): { axis: AxisKey; label: string; score: number; items: string[] }[] {
+export function foundationFixes(
+  axes: readonly AxisResult[],
+): { axis: AxisKey; label: string; score: number; items: string[] }[] {
   return axes
     .filter((a) => a.score !== null && a.score < 70)
     .sort((a, b) => (a.score as number) - (b.score as number))
@@ -288,27 +498,74 @@ export function foundationFixes(axes: readonly AxisResult[]): { axis: AxisKey; l
       axis: a.key,
       label: a.label,
       score: a.score as number,
-      items: a.findings.filter(isBad).sort((x, y) => SEV_RANK[x.severity] - SEV_RANK[y.severity]).map((f) => `${f.id} ${f.title}`),
+      items: a.findings
+        .filter(isBad)
+        .sort((x, y) => SEV_RANK[x.severity] - SEV_RANK[y.severity])
+        .map((f) => `${f.id} ${f.title}`),
     }));
 }
 
-export function buildPlan(assets: readonly AssetResult[], verdict: Verdict, axes: readonly AxisResult[], findings: readonly EvalFinding[]): PlanStep[] {
+export function buildPlan(
+  assets: readonly AssetResult[],
+  verdict: Verdict,
+  axes: readonly AxisResult[],
+  findings: readonly EvalFinding[],
+): PlanStep[] {
   const plan: PlanStep[] = [];
-  const by = (c: Classification) => assets.filter((a) => a.classification === c);
-  const worst = (a: AssetResult) => Math.min(...a.evidence.map((id) => Math.min(...findings.filter((f) => f.id === id && f.evidence.some((e) => e.file === a.path)).map((f) => SEV_RANK[f.severity]), 9)), 9);
+  const by = (c: Classification) =>
+    assets.filter((a) => a.classification === c);
+  const worst = (a: AssetResult) =>
+    Math.min(
+      ...a.evidence.map((id) =>
+        Math.min(
+          ...findings
+            .filter(
+              (f) => f.id === id && f.evidence.some((e) => e.file === a.path),
+            )
+            .map((f) => SEV_RANK[f.severity]),
+          9,
+        ),
+      ),
+      9,
+    );
   const auto = by("auto");
-  if (auto.length > 0) plan.push({ owner: "自動", step: `Kiro CLI v3 の自動変換を実行する（対象 ${auto.length} 件: ${auto.map((a) => a.path).join(", ")}）` });
-  const manual = [...by("manual")].sort((a, b) => worst(a) - worst(b) || a.path.localeCompare(b.path));
-  if (manual.length > 0) plan.push({ owner: "人", step: `手作業が要る資産を重大度順に修正する: ${manual.map((a) => `${a.path} [${a.evidence.join("/")}]`).join(" → ")}` });
+  if (auto.length > 0)
+    plan.push({
+      owner: "自動",
+      step: `Kiro CLI v3 の自動変換を実行する（対象 ${auto.length} 件: ${auto.map((a) => a.path).join(", ")}）`,
+    });
+  const manual = [...by("manual")].sort(
+    (a, b) => worst(a) - worst(b) || a.path.localeCompare(b.path),
+  );
+  if (manual.length > 0)
+    plan.push({
+      owner: "人",
+      step: `手作業が要る資産を重大度順に修正する: ${manual.map((a) => `${a.path} [${a.evidence.join("/")}]`).join(" → ")}`,
+    });
   const discard = by("discard");
-  if (discard.length > 0) plan.push({ owner: "人", step: `破棄すべき資産を破棄して作り直す: ${discard.map((a) => `${a.path} [${a.evidence.join("/")}]`).join(", ")}` });
+  if (discard.length > 0)
+    plan.push({
+      owner: "人",
+      step: `破棄すべき資産を破棄して作り直す: ${discard.map((a) => `${a.path} [${a.evidence.join("/")}]`).join(", ")}`,
+    });
   if (verdict.key !== "adopt") {
     const fixes = foundationFixes(axes);
-    const list = fixes.map((x) => `${x.label}(${x.score}): ${x.items.join("; ") || "（所見の解消）"}`).join(" → ");
-    const lead = verdict.key === "not-yet" ? "基盤を先に直す。基盤を直す前に AI-DLC のプロセス移行・導入を進めない。" : "AI-DLC プロセスを導入する前に弱い軸の基盤を直す。";
+    const list = fixes
+      .map(
+        (x) =>
+          `${x.label}(${x.score}): ${x.items.join("; ") || "（所見の解消）"}`,
+      )
+      .join(" → ");
+    const lead =
+      verdict.key === "not-yet"
+        ? "基盤を先に直す。基盤を直す前に AI-DLC のプロセス移行・導入を進めない。"
+        : "AI-DLC プロセスを導入する前に弱い軸の基盤を直す。";
     plan.push({ owner: "人", step: `${lead}（スコアの低い順）${list}` });
   }
-  plan.push({ owner: "自動", step: "この評価を再実行して結果を確認する（npm run evaluate -- <targetRepoPath>）" });
+  plan.push({
+    owner: "自動",
+    step: "この評価を再実行して結果を確認する（npm run evaluate -- <targetRepoPath>）",
+  });
   return plan;
 }
 
@@ -338,25 +595,47 @@ export interface EvaluationResult {
 }
 
 export function evaluateFindings(
-  diag: readonly Finding[], extra: Record<"tests" | "review", EvalFinding[]>, assetPaths: readonly string[],
+  diag: readonly Finding[],
+  extra: Record<"tests" | "review", EvalFinding[]>,
+  assetPaths: readonly string[],
 ): Omit<EvaluationResult, "target" | "repoName" | "timestamp" | "targetState"> {
   const axes: AxisResult[] = EVAL_AXES.map(({ key, label }) => {
     const findings: EvalFinding[] =
-      key === "tests" || key === "review" ? extra[key] : diag.filter((f) => f.axis === key);
-    return { key, label, score: scoreFindings(findings), projected: projectScore(findings), findings };
+      key === "tests" || key === "review"
+        ? extra[key]
+        : diag.filter((f) => f.axis === key);
+    return {
+      key,
+      label,
+      score: scoreFindings(findings),
+      projected: projectScore(findings),
+      findings,
+    };
   });
-  const verdict = computeVerdict(Object.fromEntries(axes.map((a) => [a.key, a.score])));
+  const verdict = computeVerdict(
+    Object.fromEntries(axes.map((a) => [a.key, a.score])),
+  );
   const all = axes.flatMap((a) => a.findings);
   const assets = assetPaths.map((p) => classifyAsset(p, all));
-  const count = (c: Classification) => assets.filter((a) => a.classification === c).length;
+  const count = (c: Classification) =>
+    assets.filter((a) => a.classification === c).length;
   const d = computeDifficulty(count("manual"), count("discard"));
   return {
-    axes, verdict,
-    migration: { assets, difficulty: d.level, difficultyRationale: d.rationale, plan: buildPlan(assets, verdict, axes, all) },
+    axes,
+    verdict,
+    migration: {
+      assets,
+      difficulty: d.level,
+      difficultyRationale: d.rationale,
+      plan: buildPlan(assets, verdict, axes, all),
+    },
   };
 }
 
-export function runEvaluation(rootPath: string, now: Date = new Date()): EvaluationResult {
+export function runEvaluation(
+  rootPath: string,
+  now: Date = new Date(),
+): EvaluationResult {
   const diag = runDiagnosis(rootPath, now);
   const repo = openRepo(rootPath);
   return {
@@ -377,7 +656,10 @@ export function toJson(r: EvaluationResult): unknown {
     target: r.target,
     timestamp: r.timestamp,
     axes: r.axes.map((a) => ({
-      key: a.key, label: a.label, score: a.score, projected: a.projected,
+      key: a.key,
+      label: a.label,
+      score: a.score,
+      projected: a.projected,
       findings: [...new Set(a.findings.map((f) => f.id))],
     })),
     verdict: r.verdict.label,
@@ -385,7 +667,10 @@ export function toJson(r: EvaluationResult): unknown {
     verdictReasons: r.verdict.reasons,
     migration: {
       assets: r.migration.assets.map((a) => ({
-        path: a.path, classification: CLASS_LABEL[a.classification], evidence: a.evidence, evidenceDetail: a.evidenceDetail,
+        path: a.path,
+        classification: CLASS_LABEL[a.classification],
+        evidence: a.evidence,
+        evidenceDetail: a.evidenceDetail,
       })),
       difficulty: r.migration.difficulty,
       difficultyRationale: r.migration.difficultyRationale,

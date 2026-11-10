@@ -5,9 +5,15 @@ import { renderEvaluationReport } from "./evaluate-report.ts";
 import { CLASS_LABEL, runEvaluation, toJson } from "./evaluation.ts";
 import type { CliIO } from "./cli.ts";
 
-export const USAGE = "Usage: npm run evaluate -- <targetRepoPath> [--out <reportPath>] [--json <jsonPath>]";
+export const USAGE =
+  "Usage: npm run evaluate -- <targetRepoPath> [--out <reportPath>] [--json <jsonPath>]";
 
-interface Args { target?: string; out?: string; json?: string; help: boolean }
+interface Args {
+  target?: string;
+  out?: string;
+  json?: string;
+  help: boolean;
+}
 
 function parseArgs(argv: string[]): Args | string {
   const args: Args = { help: false };
@@ -49,9 +55,14 @@ export function main(argv: string[], io: CliIO): number {
     io.err(`error: target repo path is not a readable directory: ${target}`);
     return 1;
   }
-  for (const [flag, p] of [["--out", args.out], ["--json", args.json]] as const) {
+  for (const [flag, p] of [
+    ["--out", args.out],
+    ["--json", args.json],
+  ] as const) {
     if (p !== undefined && isInside(target, p)) {
-      io.err(`error: ${flag} must be outside the target repo (read-only guarantee): ${resolve(p)}`);
+      io.err(
+        `error: ${flag} must be outside the target repo (read-only guarantee): ${resolve(p)}`,
+      );
       return 2;
     }
   }
@@ -59,7 +70,9 @@ export function main(argv: string[], io: CliIO): number {
   try {
     result = runEvaluation(target, io.now?.() ?? new Date());
   } catch (e) {
-    io.err(`error: evaluation failed: ${e instanceof Error ? e.message : String(e)}`);
+    io.err(
+      `error: evaluation failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return 1;
   }
   const lines = [
@@ -68,11 +81,17 @@ export function main(argv: string[], io: CliIO): number {
     `  verdict: ${result.verdict.label}`,
     ...result.verdict.reasons.map((x) => `    - ${x}`),
     "  axes:",
-    ...result.axes.map((a) => `    ${a.label}: ${a.score === null ? "判定材料なし" : a.score}（投影 ${a.projected === null ? "判定材料なし" : a.projected}）`),
+    ...result.axes.map(
+      (a) =>
+        `    ${a.label}: ${a.score === null ? "判定材料なし" : a.score}（投影 ${a.projected === null ? "判定材料なし" : a.projected}）`,
+    ),
     `  移行難易度: ${result.migration.difficulty}（${result.migration.difficultyRationale}）`,
     `  資産: ${result.migration.assets.length} 件 ` +
       (["keep", "auto", "manual", "discard"] as const)
-        .map((c) => `${CLASS_LABEL[c]}=${result.migration.assets.filter((a) => a.classification === c).length}`)
+        .map(
+          (c) =>
+            `${CLASS_LABEL[c]}=${result.migration.assets.filter((a) => a.classification === c).length}`,
+        )
         .join(" / "),
     "  ※ 対象リポジトリには何も変更していない",
   ];
@@ -91,7 +110,9 @@ export function main(argv: string[], io: CliIO): number {
       io.out(`json written: ${p}`);
     }
   } catch (e) {
-    io.err(`error: cannot write output: ${e instanceof Error ? e.message : String(e)}`);
+    io.err(
+      `error: cannot write output: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return 1;
   }
   return 0;

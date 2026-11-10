@@ -85,12 +85,14 @@ export function openRepo(rootPath: string): Repo {
 }
 
 export type JsonResult =
-  | { ok: true; value: unknown }
-  | { ok: false; error: string };
+  { ok: true; value: unknown } | { ok: false; error: string };
 
 export function parseJson(text: string): JsonResult {
   try {
-    return { ok: true, value: JSON.parse(text.replace(/^\uFEFF/, "")) as unknown };
+    return {
+      ok: true,
+      value: JSON.parse(text.replace(/^\uFEFF/, "")) as unknown,
+    };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

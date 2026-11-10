@@ -1,0 +1,10 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "lint-after-edit",
+      "trigger": "PostToolUse",
+      "action": { "type": "command", "command": "npm run lint" }
+    }
+  ]
+}

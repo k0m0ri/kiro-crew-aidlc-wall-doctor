@@ -51,7 +51,10 @@ export function checkR1(repo: Repo): Finding[] {
           title: "Inception/specドキュメントが見つからない",
           meaning,
           evidence: [
-            { file: SPECS_DIR, note: "存在しない、または spec ディレクトリが空" },
+            {
+              file: SPECS_DIR,
+              note: "存在しない、または spec ディレクトリが空",
+            },
             { note: "リポジトリ直下にも requirements 系ドキュメントなし" },
           ],
         },
@@ -64,7 +67,10 @@ export function checkR1(repo: Repo): Finding[] {
         severity: "sign",
         title: ".kiro/specs/ は無いが、ルートに要件ドキュメントがある",
         meaning,
-        evidence: rootDocs.map((f) => ({ file: f, note: "ルート直下の要件ドキュメント" })),
+        evidence: rootDocs.map((f) => ({
+          file: f,
+          note: "ルート直下の要件ドキュメント",
+        })),
         detail: "design.md / tasks.md に相当する成果物は確認できない。",
       },
     ];
@@ -150,9 +156,14 @@ export function checkR2(repo: Repo): Finding[] {
     ...rootRequirementDocs(repo),
   ];
   if (docs.length === 0) {
-    return [noMaterial("R2", "要件ドキュメントが無いため見出しを判定できない", meaning, [
-      { file: SPECS_DIR, note: "requirements.md なし" },
-    ])];
+    return [
+      noMaterial(
+        "R2",
+        "要件ドキュメントが無いため見出しを判定できない",
+        meaning,
+        [{ file: SPECS_DIR, note: "requirements.md なし" }],
+      ),
+    ];
   }
   return docs.map((file) => {
     const headings = findHeadings(repo.read(file) ?? "");
@@ -162,10 +173,18 @@ export function checkR2(repo: Repo): Finding[] {
       const { label, re } = SECTION_RES[key];
       const hit = headings.find((h) => re.test(h.text));
       if (hit) {
-        evidence.push({ file, line: hit.line, value: clip(hit.text), note: `${label}: あり` });
+        evidence.push({
+          file,
+          line: hit.line,
+          value: clip(hit.text),
+          note: `${label}: あり`,
+        });
       } else {
         missing.push(key);
-        evidence.push({ file, note: `${label}: なし（該当する見出しが見つからない）` });
+        evidence.push({
+          file,
+          note: `${label}: なし（該当する見出しが見つからない）`,
+        });
       }
     }
     const severity = missing.includes("acceptance")
@@ -199,10 +218,14 @@ export function checkR3(repo: Repo): Finding[] {
     ...repo.walk(".kiro/steering"),
   ].filter((f) => f.endsWith(".md"));
   if (files.length === 0) {
-    return [noMaterial("R3", "spec / steering の Markdown が無くTBD検出対象が無い", meaning, [
-      { file: SPECS_DIR },
-      { file: ".kiro/steering" },
-    ])];
+    return [
+      noMaterial(
+        "R3",
+        "spec / steering の Markdown が無くTBD検出対象が無い",
+        meaning,
+        [{ file: SPECS_DIR }, { file: ".kiro/steering" }],
+      ),
+    ];
   }
   const evidence: Evidence[] = [];
   let total = 0;
@@ -225,7 +248,10 @@ export function checkR3(repo: Repo): Finding[] {
         file,
         lines: lines.slice(0, LINE_CAP),
         value: `${count}件 (${[...values].join(", ")})`,
-        note: lines.length > LINE_CAP ? `行番号は先頭${LINE_CAP}件のみ（全${lines.length}行）` : undefined,
+        note:
+          lines.length > LINE_CAP
+            ? `行番号は先頭${LINE_CAP}件のみ（全${lines.length}行）`
+            : undefined,
       });
     }
   }
@@ -239,8 +265,12 @@ export function checkR3(repo: Repo): Finding[] {
           ? `未決マーカー（TBD/未定/要確認）が合計${total}件`
           : "未決マーカー（TBD/未定/要確認）は検出されなかった",
       meaning,
-      evidence: evidence.length > 0 ? evidence : [{ note: `${files.length}ファイルを走査して0件` }],
-      detail: total > 0 ? "「未定義」は誤検出を避けるため除外している。" : undefined,
+      evidence:
+        evidence.length > 0
+          ? evidence
+          : [{ note: `${files.length}ファイルを走査して0件` }],
+      detail:
+        total > 0 ? "「未定義」は誤検出を避けるため除外している。" : undefined,
     },
   ];
 }
@@ -279,15 +309,22 @@ export function checkR4(repo: Repo): Finding[] {
     "未完了タスクや最終タスクの未完は、実装が途中で止まったまま放置された（Unfinished work）兆候である。";
   const specs = discoverSpecs(repo).filter((s) => s.tasks);
   if (specs.length === 0) {
-    return [noMaterial("R4", "tasks.md が無くタスク進捗を判定できない", meaning, [
-      { file: SPECS_DIR, note: "tasks.md なし" },
-    ])];
+    return [
+      noMaterial("R4", "tasks.md が無くタスク進捗を判定できない", meaning, [
+        { file: SPECS_DIR, note: "tasks.md なし" },
+      ]),
+    ];
   }
   return specs.map((s) => {
     const file = `${s.dir}/tasks.md`;
     const tasks = parseTasks(repo.read(file) ?? "");
     if (tasks.length === 0) {
-      return noMaterial("R4", `${file}: チェックボックス形式のタスクが無い`, meaning, [{ file }]);
+      return noMaterial(
+        "R4",
+        `${file}: チェックボックス形式のタスクが無い`,
+        meaning,
+        [{ file }],
+      );
     }
     const checked = tasks.filter((t) => t.checked);
     const unchecked = tasks.filter((t) => !t.checked);
@@ -296,7 +333,10 @@ export function checkR4(repo: Repo): Finding[] {
     const final = topLevel[topLevel.length - 1];
     const finalUnchecked = final !== undefined && !final.checked;
     const evidence: Evidence[] = [
-      { file, value: `checked=${checked.length} / unchecked=${unchecked.length} / total=${tasks.length}` },
+      {
+        file,
+        value: `checked=${checked.length} / unchecked=${unchecked.length} / total=${tasks.length}`,
+      },
       ...unchecked.map((t) => ({
         file,
         line: t.line,
@@ -334,7 +374,8 @@ function matchLines(text: string): MatchLine[] {
   const out: MatchLine[] = [];
   for (const l of iterLines(text)) {
     const english = new RegExp(STRATEGY_RES[1]!.source, "i").test(l.text);
-    if (l.text.includes("一致") || english) out.push({ line: l.n, text: l.text });
+    if (l.text.includes("一致") || english)
+      out.push({ line: l.n, text: l.text });
   }
   return out;
 }
@@ -344,7 +385,8 @@ export function strategyTerms(lines: MatchLine[]): Set<string> {
   for (const l of lines) {
     for (const re of STRATEGY_RES) {
       re.lastIndex = 0;
-      for (const m of l.text.matchAll(re)) terms.add(m[0].replace(/[\s-]+/g, "").toLowerCase());
+      for (const m of l.text.matchAll(re))
+        terms.add(m[0].replace(/[\s-]+/g, "").toLowerCase());
     }
   }
   return terms;
@@ -360,9 +402,14 @@ export function checkR5(repo: Repo): Finding[] {
     "要件と設計で一致方式などの前提が食い違うと、実装がどちらかに倒れて受け入れ時に必ず手戻りする。";
   const specs = discoverSpecs(repo).filter((s) => s.requirements && s.design);
   if (specs.length === 0) {
-    return [noMaterial("R5", "requirements.md と design.md の組が無く矛盾を判定できない", meaning, [
-      { file: SPECS_DIR },
-    ])];
+    return [
+      noMaterial(
+        "R5",
+        "requirements.md と design.md の組が無く矛盾を判定できない",
+        meaning,
+        [{ file: SPECS_DIR }],
+      ),
+    ];
   }
   return specs.map((s) => {
     const reqFile = `${s.dir}/requirements.md`;
@@ -379,13 +426,20 @@ export function checkR5(repo: Repo): Finding[] {
         `spec「${s.name}」: 片方または両方に一致方式の記述が無く比較できない`,
         meaning,
         [
-          { file: reqFile, note: `一致方式: ${[...reqTerms].join(", ") || "記述なし"}` },
-          { file: desFile, note: `一致方式: ${[...desTerms].join(", ") || "記述なし"}` },
+          {
+            file: reqFile,
+            note: `一致方式: ${[...reqTerms].join(", ") || "記述なし"}`,
+          },
+          {
+            file: desFile,
+            note: `一致方式: ${[...desTerms].join(", ") || "記述なし"}`,
+          },
         ],
       );
     }
     const same =
-      reqTerms.size === desTerms.size && [...reqTerms].every((t) => desTerms.has(t));
+      reqTerms.size === desTerms.size &&
+      [...reqTerms].every((t) => desTerms.has(t));
     return {
       axis: AXIS,
       id: "R5",

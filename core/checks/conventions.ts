@@ -43,7 +43,10 @@ export function checkC1(repo: Repo): Finding[] {
     if (hit) evidence.push({ file: hit, note: `${k.label}: あり` });
     else {
       missing.push(k.label);
-      evidence.push({ file: STEERING_DIR, note: `${k.label}: なし（相当するファイル名が無い）` });
+      evidence.push({
+        file: STEERING_DIR,
+        note: `${k.label}: なし（相当するファイル名が無い）`,
+      });
     }
   }
   const allMissing = missing.length === STEERING_KINDS.length;
@@ -51,7 +54,11 @@ export function checkC1(repo: Repo): Finding[] {
     {
       axis: AXIS,
       id: "C1",
-      severity: allMissing ? "death-cause-likely" : missing.length > 0 ? "sign" : "info",
+      severity: allMissing
+        ? "death-cause-likely"
+        : missing.length > 0
+          ? "sign"
+          : "info",
       title:
         missing.length === 0
           ? "steering の product/tech/structure が揃っている"
@@ -78,7 +85,9 @@ function readPkg(repo: Repo): Pkg | undefined {
 }
 
 function majorsOf(range: string): { majors: number[]; min: boolean } {
-  const majors = [...range.matchAll(/(\d+)(?:\.(?:\d+|[xX*]))*/g)].map((m) => Number(m[1]));
+  const majors = [...range.matchAll(/(\d+)(?:\.(?:\d+|[xX*]))*/g)].map((m) =>
+    Number(m[1]),
+  );
   return { majors, min: />=|>\s*\d/.test(range) };
 }
 
@@ -93,7 +102,12 @@ function nodeReality(repo: Repo, pkg: Pkg): NodeReality | undefined {
   if (isRecord(pkg.engines) && typeof pkg.engines.node === "string") {
     const { majors, min } = majorsOf(pkg.engines.node);
     if (majors.length > 0)
-      return { file: "package.json", value: `engines.node = ${pkg.engines.node}`, majors, min };
+      return {
+        file: "package.json",
+        value: `engines.node = ${pkg.engines.node}`,
+        majors,
+        min,
+      };
   }
   for (const f of [".nvmrc", ".node-version"]) {
     const t = repo.read(f)?.trim();
@@ -117,10 +131,15 @@ function nodeReality(repo: Repo, pkg: Pkg): NodeReality | undefined {
   return undefined;
 }
 
-const NEGATION_RE = /not\b|no longer|ではなく|不使用|使わない|使用しない|禁止|avoid|instead of|never/i;
+const NEGATION_RE =
+  /not\b|no longer|ではなく|不使用|使わない|使用しない|禁止|avoid|instead of|never/i;
 
 const TEST_FRAMEWORKS: { name: string; re: RegExp; dep: RegExp }[] = [
-  { name: "Jest", re: /\bjest\b/i, dep: /^(jest|@jest\/.*|ts-jest|babel-jest)$/ },
+  {
+    name: "Jest",
+    re: /\bjest\b/i,
+    dep: /^(jest|@jest\/.*|ts-jest|babel-jest)$/,
+  },
   { name: "Vitest", re: /\bvitest\b/i, dep: /^vitest$/ },
   { name: "Mocha", re: /\bmocha\b/i, dep: /^mocha$/ },
 ];
@@ -142,21 +161,27 @@ export function checkC2(repo: Repo): Finding[] {
             ? "steering が無く実態との乖離を判定できない"
             : "package.json が無い/読めないため実態との乖離を判定できない",
         meaning,
-        evidence: [{ file: files.length === 0 ? STEERING_DIR : "package.json" }],
+        evidence: [
+          { file: files.length === 0 ? STEERING_DIR : "package.json" },
+        ],
       },
     ];
   }
   const findings: Finding[] = [];
   const status: string[] = [];
 
-  const tsconfigNote = repo.exists("tsconfig.json") ? "tsconfig.json あり" : "tsconfig.json なし";
+  const tsconfigNote = repo.exists("tsconfig.json")
+    ? "tsconfig.json あり"
+    : "tsconfig.json なし";
 
   // (a) Node major
   const nodeReal = nodeReality(repo, pkg);
   let nodeMentioned = false;
   for (const file of files) {
     for (const l of iterLines(repo.read(file) ?? "")) {
-      for (const m of l.text.matchAll(/\bNode(?:\.js|js)?\s*(?:v|version\s*)?(\d{1,2})(?:\.\d+)*\+?/gi)) {
+      for (const m of l.text.matchAll(
+        /\bNode(?:\.js|js)?\s*(?:v|version\s*)?(\d{1,2})(?:\.\d+)*\+?/gi,
+      )) {
         nodeMentioned = true;
         const claimed = Number(m[1]);
         if (!nodeReal) continue;
@@ -191,7 +216,10 @@ export function checkC2(repo: Repo): Finding[] {
   for (const file of files) {
     for (const l of iterLines(repo.read(file) ?? "")) {
       const cjs = /CommonJS|\bCJS\b|\brequire\(/.test(l.text);
-      const esm = /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(l.text);
+      const esm =
+        /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(
+          l.text,
+        );
       if (cjs === esm || NEGATION_RE.test(l.text)) continue;
       moduleMentioned = true;
       const claim = cjs ? "commonjs" : "esm";
@@ -210,14 +238,18 @@ export function checkC2(repo: Repo): Finding[] {
       }
     }
   }
-  status.push(`(b) モジュール方式: ${moduleMentioned ? "steering に記述あり" : "steering に記述なし"} / 実態 ${realityText}`);
+  status.push(
+    `(b) モジュール方式: ${moduleMentioned ? "steering に記述あり" : "steering に記述なし"} / 実態 ${realityText}`,
+  );
 
   // (c) test framework
   const deps = {
     ...(isRecord(pkg.dependencies) ? pkg.dependencies : {}),
     ...(isRecord(pkg.devDependencies) ? pkg.devDependencies : {}),
   };
-  const used = TEST_FRAMEWORKS.filter((f) => Object.keys(deps).some((d) => f.dep.test(d)));
+  const used = TEST_FRAMEWORKS.filter((f) =>
+    Object.keys(deps).some((d) => f.dep.test(d)),
+  );
   let tfMentioned = false;
   for (const file of files) {
     for (const l of iterLines(repo.read(file) ?? "")) {
@@ -255,7 +287,8 @@ export function checkC2(repo: Repo): Finding[] {
       axis: AXIS,
       id: "C2",
       severity: "info",
-      title: "steering と package.json の間に矛盾は検出されなかった（3プローブ）",
+      title:
+        "steering と package.json の間に矛盾は検出されなかった（3プローブ）",
       meaning,
       evidence: status.map((s) => ({ file: "package.json", note: s })),
     });
@@ -264,21 +297,39 @@ export function checkC2(repo: Repo): Finding[] {
 }
 
 const PATH_EXTS = new Set([
-  "md", "json", "ts", "tsx", "js", "mjs", "cjs", "jsx", "yml", "yaml", "toml",
-  "sh", "css", "html", "txt", "lock",
+  "md",
+  "json",
+  "ts",
+  "tsx",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "yml",
+  "yaml",
+  "toml",
+  "sh",
+  "css",
+  "html",
+  "txt",
+  "lock",
 ]);
 const MIME_ROOTS = new Set(["application", "text", "image", "audio", "video"]);
 
 function normalizePathToken(raw: string, ticked: boolean): string | null {
-  let t = raw.trim().replace(/^file:\/\//, "").replace(/[.,:;!?]+$/, "");
+  let t = raw
+    .trim()
+    .replace(/^file:\/\//, "")
+    .replace(/[.,:;!?]+$/, "");
   if (t === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return null;
   if (/^[/~#@]/.test(t) || /\s/.test(t)) return null;
   t = t.replace(/^\.\//, "");
   if (!/^[\w.@*{},-]+(\/[\w.@*{},-]*)+$/.test(t)) return null;
   const trailingSlash = t.endsWith("/");
   const segs = t.split("/").filter((s) => s !== "");
-  if (segs.length === 0 || segs.some((s) => s === ".." )) return null;
-  if (MIME_ROOTS.has((segs[0] ?? "").toLowerCase()) && !trailingSlash) return null;
+  if (segs.length === 0 || segs.some((s) => s === "..")) return null;
+  if (MIME_ROOTS.has((segs[0] ?? "").toLowerCase()) && !trailingSlash)
+    return null;
   const last = segs[segs.length - 1] ?? "";
   const ext = last.includes(".") ? last.split(".").pop()!.toLowerCase() : "";
   if (!ticked) {
@@ -334,7 +385,13 @@ export function checkC3(repo: Repo): Finding[] {
         if (seen.has(key)) continue;
         seen.add(key);
         checked++;
-        if (!repo.exists(p)) missing.push({ file, line: l.n, value: p, note: "対象リポジトリに存在しない" });
+        if (!repo.exists(p))
+          missing.push({
+            file,
+            line: l.n,
+            value: p,
+            note: "対象リポジトリに存在しない",
+          });
       }
     }
   }
@@ -348,7 +405,10 @@ export function checkC3(repo: Repo): Finding[] {
           ? `steering が参照する ${missing.length} 個のパスが存在しない（確認${checked}件中）`
           : `steering の参照パス ${checked} 件はすべて存在する`,
       meaning,
-      evidence: missing.length > 0 ? missing : [{ note: `${files.length}ファイルから${checked}件を確認` }],
+      evidence:
+        missing.length > 0
+          ? missing
+          : [{ note: `${files.length}ファイルから${checked}件を確認` }],
     },
   ];
 }
@@ -374,7 +434,8 @@ export function checkC4(repo: Repo): Finding[] {
   }
   const counts = files.map((f) => ({
     f,
-    n: (repo.read(f) ?? "").split(/\r?\n/).filter((l) => l.trim() !== "").length,
+    n: (repo.read(f) ?? "").split(/\r?\n/).filter((l) => l.trim() !== "")
+      .length,
   }));
   const thin = counts.filter((c) => c.n < THIN_LIMIT);
   return [

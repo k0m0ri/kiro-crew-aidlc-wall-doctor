@@ -30,12 +30,18 @@ describe("healthy-mini fixture", () => {
   test("yields zero death-cause-likely findings", () => {
     const r = runDiagnosis(FIXTURE, new Date("2026-11-10T00:00:00Z"));
     const bad = r.findings.filter((f) => f.severity === "death-cause-likely");
-    assert.deepEqual(bad.map((f) => `${f.id}: ${f.title}`), []);
+    assert.deepEqual(
+      bad.map((f) => `${f.id}: ${f.title}`),
+      [],
+    );
   });
 
   test("has no 'no material' items and only the expected sign (H5: no deny rules)", () => {
     const r = runDiagnosis(FIXTURE);
-    assert.equal(r.findings.filter((f) => f.severity === "no-material").length, 0);
+    assert.equal(
+      r.findings.filter((f) => f.severity === "no-material").length,
+      0,
+    );
     assert.deepEqual(
       r.findings.filter((f) => f.severity === "sign").map((f) => f.id),
       ["H5"],
@@ -50,8 +56,16 @@ describe("healthy-mini fixture", () => {
   });
 
   test("report contains the required sections and the no-approval statement", () => {
-    const md = renderReport(runDiagnosis(FIXTURE, new Date("2026-11-10T00:00:00Z")));
-    for (const h of ["# 死因診断レポート", "## 総合判定", "## 軸別の診断結果", "## 判定できなかった項目", "## 蘇生計画"]) {
+    const md = renderReport(
+      runDiagnosis(FIXTURE, new Date("2026-11-10T00:00:00Z")),
+    );
+    for (const h of [
+      "# 死因診断レポート",
+      "## 総合判定",
+      "## 軸別の診断結果",
+      "## 判定できなかった項目",
+      "## 蘇生計画",
+    ]) {
       assert.ok(md.includes(h), h);
     }
     assert.match(md, /2026-11-10T00:00:00\.000Z/);
@@ -64,16 +78,26 @@ describe("report on an unhealthy repo", () => {
   test("lists no-material items and proposes treatments for the top findings", () => {
     withRepo(
       {
-        "package.json": JSON.stringify({ type: "module", engines: { node: ">=22" } }),
+        "package.json": JSON.stringify({
+          type: "module",
+          engines: { node: ">=22" },
+        }),
         ".kiro/steering/tech.md": "Node 16\nTBD\n",
       },
       (_repo, dir) => {
         const r = runDiagnosis(dir);
         const md = renderReport(r);
-        assert.match(md, /## 判定できなかった項目（判定材料なし）[\s\S]*\[H1\]/);
+        assert.match(
+          md,
+          /## 判定できなかった項目（判定材料なし）[\s\S]*\[H1\]/,
+        );
         assert.match(md, /Steering再生成\/更新/);
         assert.match(md, /未適用/);
-        assert.ok(r.findings.some((f) => f.id === "C2" && f.severity === "death-cause-likely"));
+        assert.ok(
+          r.findings.some(
+            (f) => f.id === "C2" && f.severity === "death-cause-likely",
+          ),
+        );
       },
     );
   });
@@ -93,15 +117,26 @@ describe("sick repo (dead-memo-cli style plants)", () => {
         ".kiro/specs/memo/requirements.md": "# R\n検索は部分一致。TBD\n",
         ".kiro/specs/memo/design.md": "# D\n前方一致で実装。未定\n",
         ".kiro/specs/memo/tasks.md": "- [x] 1. a\n- [ ] 2. 最終\n",
-        ".kiro/agents/reviewer.json": JSON.stringify({ allowedTools: ["web_search"], useLegacyMcpJson: true }),
-        ".kiro/hooks/check.json": JSON.stringify({ name: "c", when: { type: "fileEdited" }, then: {} }),
-        ".kiro/settings/mcp.json": JSON.stringify({ mcpServers: { x: { command: "./nope.sh" } } }),
+        ".kiro/agents/reviewer.json": JSON.stringify({
+          allowedTools: ["web_search"],
+          useLegacyMcpJson: true,
+        }),
+        ".kiro/hooks/check.json": JSON.stringify({
+          name: "c",
+          when: { type: "fileEdited" },
+          then: {},
+        }),
+        ".kiro/settings/mcp.json": JSON.stringify({
+          mcpServers: { x: { command: "./nope.sh" } },
+        }),
       },
       (_repo, dir) => {
         const fs = runDiagnosis(dir).findings;
         const has = (id: string, sev: string, re: RegExp) =>
           assert.ok(
-            fs.some((f) => f.id === id && f.severity === sev && re.test(f.title)),
+            fs.some(
+              (f) => f.id === id && f.severity === sev && re.test(f.title),
+            ),
             `${id}/${sev}/${re}`,
           );
         has("R2", "death-cause-likely", /受け入れ条件/);
@@ -123,7 +158,10 @@ describe("sick repo (dead-memo-cli style plants)", () => {
 
 describe("CLI smoke", () => {
   const run = (args: string[]) =>
-    spawnSync(process.execPath, [CLI, ...args], { cwd: ROOT, encoding: "utf8" });
+    spawnSync(process.execPath, [CLI, ...args], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
 
   test("runs against the healthy fixture, exits 0, writes the report, leaves the fixture untouched", () => {
     const before = snapshot(FIXTURE);
