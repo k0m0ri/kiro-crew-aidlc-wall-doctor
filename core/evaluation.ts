@@ -422,7 +422,12 @@ export function classifyAsset(
   path: string,
   findings: readonly EvalFinding[],
 ): AssetResult {
-  const mine = findings.filter((f) => refs(f, path).length > 0);
+  // C1 describes the steering set as a whole (its evidence lists the present
+  // files as context), not an individual asset, so it never drives per-asset
+  // classification. Axis scoring still counts it.
+  const mine = findings.filter(
+    (f) => f.id !== "C1" && refs(f, path).length > 0,
+  );
   const bad = mine.filter(isBad);
   const result = (
     classification: Classification,
