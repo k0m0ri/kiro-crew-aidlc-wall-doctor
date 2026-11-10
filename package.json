@@ -13,6 +13,7 @@
     "build": "npm run typecheck && vite build --config ui/vite.config.ts",
     "typecheck:core": "tsc --noEmit -p core/tsconfig.json",
     "diagnose": "node core/diagnose.ts",
+    "evaluate": "node core/evaluate.ts",
     "test": "node --test \"core/**/*.test.ts\""
   },
   "devDependencies": {

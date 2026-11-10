@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { main } from "./evaluate-cli.ts";
+import { renderEvaluationReport } from "./evaluate-report.ts";
+import {
+  checkReviewSystem, checkTestFoundation, classifyAsset, computeDifficulty, computeVerdict,
+  projectScore, runEvaluation, scoreFindings, toJson,
+} from "./evaluation.ts";
+import type { EvalFinding } from "./evaluation.ts";
+import { openRepo } from "./repo.ts";
+import { withRepo } from "./test-helpers.ts";
+import type { Severity } from "./types.ts";
+
+const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const FIXTURE = join(ROOT, "fixtures", "healthy-mini");
+
+const f = (id: string, severity: Severity, file?: string, value?: string, title = id): EvalFinding => ({
+  id, severity, title, meaning: "m", evidence: file ? [{ file, value }] : [{ note: "n" }],
+});
+
+describe("scoring", () => {
+  test("deductions: death -40, sign -15, info 0, floored at 0", () => {
+    assert.equal(scoreFindings([f("a", "death-cause-likely"), f("b", "sign"), f("c", "info")]), 45);
+    assert.equal(scoreFindings([f("a", "death-cause-likely"), f("b", "death-cause-likely"), f("c", "death-cause-likely")]), 0);
+    assert.equal(scoreFindings([f("a", "info")]), 100);
+  });
+  test("all no-material (or empty) yields null, never 0", () => {
+    assert.equal(scoreFindings([f("a", "no-material"), f("b", "no-material")]), null);
+    assert.equal(scoreFindings([f("a", "no-material"), f("b", "sign")]), 85);
+  });
+  test("projection resolves death/sign, keeps null", () => {
+    assert.equal(projectScore([f("a", "death-cause-likely"), f("b", "sign"), f("c", "info")]), 100);
+    assert.equal(projectScore([f("a", "sign")]), 100);
+    assert.equal(projectScore([f("a", "no-material")]), null);
+  });
+});
+
+describe("verdict", () => {
+  const all = (v: number) => ({ conventions: v, requirements: v, harness: v, tests: v, review: v });
+  test("adopt when every scored axis >= 70; null axes excluded", () => {
+    assert.equal(computeVerdict(all(70)).key, "adopt");
+    const v = computeVerdict({ ...all(90), review: null });
+    assert.equal(v.key, "adopt");
+    assert.ok(v.reasons.some((r) => r.includes("判定材料なし") && r.includes("レビュー体制")));
+  });
+  test("not-yet via conventions/tests < 40", () => {
+    const v = computeVerdict({ ...all(100), tests: 39 });
+    assert.equal(v.key, "not-yet");
+    assert.equal(v.influential, "tests");
+    assert.equal(computeVerdict({ ...all(100), conventions: 20 }).key, "not-yet");
+    assert.equal(computeVerdict({ ...all(100), tests: 40 }).key, "partial");
+  });
+  test("not-yet via three axes < 70", () => {
+    const v = computeVerdict({ ...all(100), requirements: 55, harness: 60, review: 69 });
+    assert.equal(v.key, "not-yet");
+    assert.match(v.reasons[0] as string, /3 つ以上/);
+  });
+  test("partial otherwise (two axes < 70, none < 40)", () => {
+    assert.equal(computeVerdict({ ...all(100), requirements: 55, harness: 60 }).key, "partial");
+    // a null axis does not count toward the 3-axes rule
+    assert.equal(computeVerdict({ ...all(100), requirements: 55, harness: 60, review: null }).key, "partial");
+  });
+});
+
+describe("migration classification", () => {
+  const st = ".kiro/steering/tech.md";
+  test("keep: no findings, or info only", () => {
+    assert.equal(classifyAsset(st, []).classification, "keep");
+    assert.equal(classifyAsset(st, [f("C3", "info", st)]).classification, "keep");
+  });
+  test("auto: agent with only H2 v2-style info", () => {
+    const a = ".kiro/agents/dev.json";
+    const h2 = f("H2", "info", a, 'top-level key "allowedTools"');
+    const r = classifyAsset(a, [h2]);
+    assert.equal(r.classification, "auto");
+    assert.deepEqual(r.evidence, ["H2"]);
+  });
+  test("auto excluded by web_* / useLegacyMcpJson (manual)", () => {
+    const a = ".kiro/agents/dev.json";
+    const v2 = f("H2", "info", a, 'top-level key "allowedTools"');
+    assert.equal(classifyAsset(a, [v2, f("H2", "sign", a, 'allowedTools: "web_search"')]).classification, "manual");
+    assert.equal(classifyAsset(a, [v2, f("H2", "sign", a, "useLegacyMcpJson: true")]).classification, "manual");
+  });
+  test("manual: sign/death such as C3, H3 trigger, H4 command", () => {
+    assert.equal(classifyAsset(st, [f("C3", "sign", st, "docs/x.md")]).classification, "manual");
+    assert.equal(classifyAsset(".kiro/hooks/h.json", [f("H3", "sign", ".kiro/hooks/h.json", "trigger")]).classification, "manual");
+    assert.equal(classifyAsset(".kiro/settings/mcp.json", [f("H4", "death-cause-likely", ".kiro/settings/mcp.json")]).classification, "manual");
+  });
+  test("discard: steering with two C2 contradictions, but one is manual", () => {
+    const c2 = (n: string) => f("C2", "death-cause-likely", st, n);
+    assert.equal(classifyAsset(st, [c2("a"), c2("b")]).classification, "discard");
+    assert.equal(classifyAsset(st, [c2("a")]).classification, "manual");
+    // C2 contradictions in a non-steering asset do not trigger discard
+    assert.equal(classifyAsset(".kiro/agents/x.json", [f("C2", "death-cause-likely", ".kiro/agents/x.json"), f("C2", "death-cause-likely", ".kiro/agents/x.json")]).classification, "manual");
+  });
+  test("discard: unparseable asset (H1)", () => {
+    const a = ".kiro/agents/bad.json";
+    const r = classifyAsset(a, [f("H1", "death-cause-likely", a, "Unexpected token", `${a} がJSONとしてparseできない`)]);
+    assert.equal(r.classification, "discard");
+    assert.deepEqual(r.evidence, ["H1"]);
+  });
+});
+
+describe("difficulty", () => {
+  test("thresholds", () => {
+    assert.equal(computeDifficulty(0, 0).level, "低");
+    assert.equal(computeDifficulty(1, 0).level, "中");
+    assert.equal(computeDifficulty(2, 1).level, "中");
+    assert.equal(computeDifficulty(3, 1).level, "高");
+    assert.equal(computeDifficulty(0, 5).level, "高");
+    assert.match(computeDifficulty(2, 1).rationale, /手作業が要る 2 件 \+ 破棄すべき 1 件 = 3 件/);
+  });
+});
+
+describe("test foundation / review probes", () => {
+  const ids = (x: EvalFinding[]) => x.map((y) => `${y.id}:${y.severity}`);
+  test("no test script and no files: single death finding", () => {
+    withRepo({ "package.json": '{"scripts":{"build":"x"}}' }, (r) => {
+      assert.deepEqual(ids(checkTestFoundation(r)), ["T1:death-cause-likely", "T3:sign", "T4:info"]);
+    });
+  });
+  test("script without test files is a sign; CI and build clear signs", () => {
+    withRepo({ "package.json": '{"scripts":{"test":"x","build":"y"}}', ".github/workflows/ci.yml": "on: push" }, (r) => {
+      assert.deepEqual(ids(checkTestFoundation(r)), ["T2:sign", "T3:info", "T4:info"]);
+    });
+    withRepo({ "package.json": '{"scripts":{"test":"x","build":"y"}}', "a.test.ts": "", ".github/workflows/ci.yaml": "" }, (r) => {
+      assert.equal(scoreFindings(checkTestFoundation(r)), 100);
+    });
+  });
+  test("no package.json: no material, unless test files exist", () => {
+    withRepo({ "README.md": "x" }, (r) => assert.equal(scoreFindings(checkTestFoundation(r)), null));
+    withRepo({ "tests/a.py": "" }, (r) => assert.deepEqual(ids(checkTestFoundation(r)), ["T2:info"]));
+  });
+  test("review: none / one / two kinds, and no-material without steering", () => {
+    withRepo({ ".kiro/steering/a.md": "hello" }, (r) => assert.deepEqual(ids(checkReviewSystem(r)), ["V1:sign"]));
+    withRepo({ ".kiro/steering/a.md": "PRのレビューを行う" }, (r) => assert.deepEqual(ids(checkReviewSystem(r)), ["V1:sign"]));
+    withRepo({ ".kiro/steering/a.md": "approval needed", CODEOWNERS: "* @x" }, (r) => assert.deepEqual(ids(checkReviewSystem(r)), ["V1:info"]));
+    withRepo({ ".github/pull_request_template.md": "x", "docs/reviews/1.md": "x", ".kiro/steering/a.md": "x" }, (r) => assert.deepEqual(ids(checkReviewSystem(r)), ["V1:info"]));
+    withRepo({ "README.md": "x" }, (r) => assert.equal(scoreFindings(checkReviewSystem(r)), null));
+  });
+});
+
+describe("end to end", () => {
+  test("a dead repo is まだ早い with discard + plan ordering", () => {
+    withRepo(
+      {
+        "package.json": '{"type":"module","engines":{"node":">=22"}}',
+        ".kiro/steering/tech.md": "Node 14 を使う。\nCommonJS (require) を使う。\n",
+        ".kiro/agents/bad.json": "{oops",
+      },
+      (_r, dir) => {
+        const res = runEvaluation(dir, new Date("2026-01-01T00:00:00Z"));
+        assert.equal(res.verdict.key, "not-yet");
+        assert.ok(res.migration.plan.some((p) => p.owner === "人" && /基盤を先に直す/.test(p.step)));
+        assert.equal(res.migration.plan.at(-1)?.owner, "自動");
+        assert.equal(res.migration.assets.find((a) => a.path === ".kiro/agents/bad.json")?.classification, "discard");
+        const md = renderEvaluationReport(res);
+        for (const h of ["## 導入適性の判定", "## 軸別の評価", "## 導入前に直すべきこと", "## 移行診断", "### 移行計画", "投影"]) assert.ok(md.includes(h), h);
+        assert.match(md, /何も変更/);
+        const j = toJson(res) as { axes: unknown[]; verdict: string; migration: { plan: unknown[] } };
+        assert.equal(j.axes.length, 5);
+        assert.equal(j.verdict, "まだ早い");
+      },
+    );
+  });
+});
+
+function snapshot(dir: string): string {
+  const repo = openRepo(dir);
+  const h = createHash("sha256");
+  for (const p of repo.walk("")) {
+    h.update(p);
+    h.update(readFileSync(join(dir, p)));
+  }
+  return h.digest("hex");
+}
+
+describe("CLI", () => {
+  const run = (argv: string[]) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = main(argv, { out: (s) => out.push(s), err: (s) => err.push(s), now: () => new Date("2026-11-10T00:00:00Z") });
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  };
+  test("smoke: healthy-mini is never まだ早い and fixture is untouched", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "wd-eval-"));
+    try {
+      const before = snapshot(FIXTURE);
+      const r = run([FIXTURE, "--out", join(tmp, "r.md"), "--json", join(tmp, "r.json")]);
+      assert.equal(r.code, 0, r.err);
+      assert.equal(snapshot(FIXTURE), before);
+      const j = JSON.parse(readFileSync(join(tmp, "r.json"), "utf8")) as { verdict: string; verdictReasons: string[]; target: string; timestamp: string };
+      assert.ok(["導入推奨", "部分導入"].includes(j.verdict), j.verdict);
+      assert.ok(j.verdictReasons.length > 0);
+      assert.match(readFileSync(join(tmp, "r.md"), "utf8"), /report-only/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+  test("rejects --out / --json inside the target and writes nothing", () => {
+    const a = run([FIXTURE, "--out", join(FIXTURE, "x.md")]);
+    const b = run([FIXTURE, "--json", join(FIXTURE, "x.json")]);
+    assert.equal(a.code, 2);
+    assert.equal(b.code, 2);
+    assert.ok(!existsSync(join(FIXTURE, "x.md")) && !existsSync(join(FIXTURE, "x.json")));
+  });
+  test("usage and IO errors are non-zero; plain run exits 0", () => {
+    assert.equal(run([]).code, 2);
+    assert.equal(run(["--bogus"]).code, 2);
+    assert.equal(run(["/nonexistent/path/zzz"]).code, 1);
+    assert.equal(run([FIXTURE]).code, 0);
+  });
+});
