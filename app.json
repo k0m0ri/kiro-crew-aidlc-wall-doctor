@@ -1,0 +1,25 @@
+{
+  "name": "kiro-crew-aidlc-wall-doctor",
+  "version": "0.1.0",
+  "displayName": "AI-DLC Wall Doctor",
+  "description": "Diagnoses why a stalled Kiro / AI-DLC project died, per axis, and proposes treatments for human approval. (Skeleton: no diagnosis logic yet.)",
+  "author": "k0m0ri",
+  "license": "MIT",
+  "tags": ["aidlc", "diagnosis", "steering", "kiroween"],
+  "agents": ["agents/diagnostician.json"],
+  "skills": ["skills/diagnosis"],
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/kiro-crew-aidlc-wall-doctor",
+        "label": "Wall Doctor",
+        "icon": "Stethoscope"
+      }
+    ]
+  },
+  "permissions": {
+    "api": [],
+    "events": []
+  }
+}
