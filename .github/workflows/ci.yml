@@ -14,19 +14,33 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # package.json engines.node is ">=22.18.0"; no .nvmrc present
-          node-version: '22.18.0'
+          # Node 24 LTS; package.json engines.node (">=22.18.0") is only a lower bound
+          node-version: '24'
+
+      - name: Verify npm supports min-release-age
+        run: |
+          v="$(npm --version)"
+          echo "npm $v"
+          if [ "$(printf '%s\n' 11.10.0 "$v" | sort -V | head -n1)" != "11.10.0" ]; then
+            echo "npm $v is older than 11.10.0; .npmrc min-release-age would be silently ignored"
+            exit 1
+          fi
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Verify registry signatures
+        run: npm audit signatures
 
       - name: Lint
         run: npm run lint
