@@ -46,6 +46,14 @@ Kiro Crew の一員として動作し、診断から治療までの流れをボ�
 - カテゴリ: **Resurrection**
 - テーマ: 死んだプロジェクトを、AI-DLC の実践で蘇らせる
 
+## Summoning Claude Code reviews
+
+In any pull request or issue comment, write `@claude` followed by what you want, for example:
+
+> @claude review this PR for correctness and safety
+
+The request is handled by the workflow in `.github/workflows/claude.yml`, which runs on the maintainer's Claude Pro subscription via the `CLAUDE_CODE_OAUTH_TOKEN` repository secret. The Claude GitHub App is installed on this repository only.
+
 ## ライセンス
 
 [MIT License](./LICENSE)
