@@ -185,6 +185,26 @@ describe("migration classification", () => {
       "manual",
     );
   });
+  test("C1 (collection-level) alone does not drive classification", () => {
+    assert.equal(
+      classifyAsset(st, [f("C1", "sign", st)]).classification,
+      "keep",
+    );
+  });
+  test("C1 listing present steering files: product keep, tech discard", () => {
+    const product = ".kiro/steering/product.md";
+    const c1: EvalFinding = {
+      ...f("C1", "sign", product),
+      evidence: [
+        { file: product, value: "present" },
+        { file: st, value: "present" },
+      ],
+    };
+    const c2 = (n: string) => f("C2", "death-cause-likely", st, n);
+    const all = [c1, c2("a"), c2("b"), c2("c")];
+    assert.equal(classifyAsset(product, all).classification, "keep");
+    assert.equal(classifyAsset(st, all).classification, "discard");
+  });
   test("discard: steering with two C2 contradictions, but one is manual", () => {
     const c2 = (n: string) => f("C2", "death-cause-likely", st, n);
     assert.equal(
