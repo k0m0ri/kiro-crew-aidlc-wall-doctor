@@ -2,7 +2,7 @@
   "name": "kiro-crew-aidlc-wall-doctor",
   "version": "0.1.0",
   "displayName": "AI-DLC Wall Doctor",
-  "description": "Diagnoses why a stalled Kiro / AI-DLC project died, per axis, and proposes treatments for human approval. (Skeleton: no diagnosis logic yet.)",
+  "description": "Diagnoses why a stalled Kiro / AI-DLC project died (steering, specs and agent harness), evaluates its harness, applies deterministic treatments to a copy only after human approval, and verifies the result with measured before/after build, test, diagnosis and evaluation.",
   "author": "k0m0ri",
   "license": "MIT",
   "tags": ["aidlc", "diagnosis", "steering", "kiroween"],

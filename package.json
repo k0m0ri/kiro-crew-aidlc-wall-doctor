@@ -2,7 +2,7 @@
   "name": "kiro-crew-aidlc-wall-doctor",
   "version": "0.1.0",
   "private": true,
-  "description": "AI-DLC Wall Doctor - Kiro Crew App skeleton",
+  "description": "AI-DLC Wall Doctor — a Kiro Crew app that diagnoses why Kiro projects died and revives them under human approval",
   "license": "MIT",
   "type": "module",
   "engines": {
