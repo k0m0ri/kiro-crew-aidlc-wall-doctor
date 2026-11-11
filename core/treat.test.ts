@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -428,5 +434,57 @@ describe("renderTreatmentReport", () => {
       assert.match(md, /nothing here is a projection/);
       assert.match(md, /Revival NOT verified/);
     });
+  });
+});
+
+describe("planTreatments default build check", () => {
+  test("installs deps in the scratch copy so types:[node] does not mask TS2552", () => {
+    // Offline-safe stand-in for @types/node: a local package named @types/node,
+    // referenced by an absolute file: dependency (npm symlinks it into node_modules).
+    const stubDir = mkdtempSync(join(tmpdir(), "wall-doctor-types-node-"));
+    try {
+      writeFileSync(
+        join(stubDir, "package.json"),
+        JSON.stringify({ name: "@types/node", version: "0.0.0" }),
+      );
+      writeFileSync(join(stubDir, "index.d.ts"), "export {};\n");
+      const base: Record<string, string> = { ...FILES };
+      delete base["package-lock.json"];
+      const files: Record<string, string> = {
+        ...base,
+        "package.json": JSON.stringify({
+          name: "types-node-fixture",
+          type: "module",
+          engines: { node: ">=22.0.0" },
+          scripts: { test: "vitest run" },
+          devDependencies: {
+            "@types/node": `file:${stubDir.replace(/\\/g, "/")}`,
+          },
+        }),
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            allowImportingTsExtensions: true,
+            noEmit: true,
+            strict: true,
+            types: ["node"],
+          },
+          include: ["src"],
+        }),
+        "src/main.ts":
+          'import { readMemo } from "./memo.ts";\n\nexport const b = loadMemo("y");\n',
+      };
+      withFixture(files, (dir) => {
+        const plan = planTreatments(runDiagnosis(dir));
+        const t = plan.proposals.find((p) => p.kind === "fix-rename-miss");
+        assert.ok(t, JSON.stringify(plan));
+        assert.equal(t.key, "fix-rename-miss:loadMemo->readMemo");
+        assert.equal(existsSync(join(dir, "node_modules")), false);
+      });
+    } finally {
+      rmSync(stubDir, { recursive: true, force: true });
+    }
   });
 });
