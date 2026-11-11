@@ -1,0 +1,380 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { openRepo } from "./repo.ts";
+import { runDiagnosis } from "./run.ts";
+import { makeRepo } from "./test-helpers.ts";
+import {
+  applyTreatments,
+  collectExports,
+  nearMatches,
+  planTreatments,
+  TECH_MD,
+} from "./treat.ts";
+import { main, renderTreatmentReport } from "./treat-cli.ts";
+import type { StepResult } from "./treat-cli.ts";
+
+const PKG = JSON.stringify({
+  name: "dead-fixture",
+  type: "module",
+  engines: { node: ">=22.0.0" },
+  scripts: { test: "vitest run" },
+  devDependencies: { typescript: "5.9.2", vitest: "3.2.4" },
+});
+
+const STALE_TECH = [
+  "# Tech",
+  "- Runtime: Node 16",
+  "- We use CommonJS modules",
+  "- Tests run with Jest",
+  "",
+].join("\n");
+
+const MEMO_TS =
+  "export function readMemo(id: string): string {\n  return id;\n}\n";
+const MAIN_TS =
+  'import { readMemo } from "./memo.ts";\n\nexport const a = readMemo("x");\nexport const b = loadMemo("y");\n';
+const TSC_OUT =
+  "src/main.ts(4,18): error TS2304: Cannot find name 'loadMemo'.\n";
+
+const FILES: Record<string, string> = {
+  "package.json": PKG,
+  "package-lock.json": "{}",
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: {
+      target: "ES2022",
+      module: "NodeNext",
+      moduleResolution: "NodeNext",
+      allowImportingTsExtensions: true,
+      noEmit: true,
+      strict: true,
+    },
+    include: ["src"],
+  }),
+  "src/memo.ts": MEMO_TS,
+  "src/main.ts": MAIN_TS,
+  [TECH_MD]: STALE_TECH,
+};
+
+const failing = { buildCheck: () => ({ exitCode: 2, output: TSC_OUT }) };
+
+function hashDir(dir: string): string {
+  const h = createHash("sha256");
+  for (const f of openRepo(dir).walk("")) {
+    h.update(f);
+    h.update(readFileSync(join(dir, f)));
+  }
+  return h.digest("hex");
+}
+
+function withFixture(
+  files: Record<string, string>,
+  fn: (dir: string, tmp: string) => void,
+): void {
+  const { dir, cleanup } = makeRepo(files);
+  const tmp = mkdtempSync(join(tmpdir(), "wall-doctor-treat-"));
+  try {
+    fn(dir, tmp);
+  } finally {
+    cleanup();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+describe("planTreatments", () => {
+  test("proposes fix-rename-miss and rewrite-steering-tech with right targets", () => {
+    withFixture(FILES, (dir) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      assert.deepEqual(
+        plan.proposals.map((p) => [p.id, p.kind, p.targetFiles]),
+        [
+          ["t1", "fix-rename-miss", ["src/main.ts"]],
+          ["t2", "rewrite-steering-tech", [TECH_MD]],
+        ],
+      );
+      for (const p of plan.proposals) {
+        assert.ok(p.description && p.sourceFindingIds.length > 0 && p.diff);
+      }
+      assert.match(plan.proposals[0]!.description, /loadMemo.*readMemo/);
+    });
+  });
+
+  test("rename applied result replaces the stale identifier with the export", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, ["t1"], dir, copy);
+      const out = readFileSync(join(copy, "src/main.ts"), "utf8");
+      assert.ok(!out.includes("loadMemo"));
+      assert.ok(out.includes('export const b = readMemo("y");'));
+      // not approved: steering untouched
+      assert.equal(readFileSync(join(copy, TECH_MD), "utf8"), STALE_TECH);
+      // source never modified
+      assert.equal(readFileSync(join(dir, "src/main.ts"), "utf8"), MAIN_TS);
+    });
+  });
+
+  test("real tsc build check finds the stale identifier in a scratch copy", () => {
+    withFixture(FILES, (dir) => {
+      const plan = planTreatments(runDiagnosis(dir));
+      const t = plan.proposals.find((p) => p.kind === "fix-rename-miss");
+      assert.ok(t, "rename proposal from real tsc output");
+      assert.deepEqual(t.edits, [
+        {
+          file: "src/main.ts",
+          op: "replace-identifier",
+          from: "loadMemo",
+          to: "readMemo",
+        },
+      ]);
+    });
+  });
+
+  test("ambiguous or absent rename target proposes nothing (manual)", () => {
+    const ambiguous = {
+      ...FILES,
+      "src/memo2.ts":
+        "export function loadMemos(): void {}\nexport function loadMemoX(): void {}\n",
+    };
+    withFixture(ambiguous, (dir) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      assert.ok(!plan.proposals.some((p) => p.kind === "fix-rename-miss"));
+      assert.match(plan.manual[0]!.reason, /ambiguous/);
+    });
+    withFixture(
+      { ...FILES, "src/memo.ts": "export const zzz = 1;\n" },
+      (dir) => {
+        const plan = planTreatments(runDiagnosis(dir), failing);
+        assert.ok(!plan.proposals.some((p) => p.kind === "fix-rename-miss"));
+        assert.match(plan.manual[0]!.reason, /no exported symbol/);
+      },
+    );
+  });
+
+  test("steering rewrite contains only measured facts, not the stale ones", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, ["t2"], dir, copy);
+      const md = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.match(md, />=22\.0\.0/);
+      assert.match(md, /ESM/);
+      assert.match(md, /vitest/);
+      assert.match(md, /TypeScript `5\.9\.2`/);
+      assert.match(md, /npm \(package-lock\.json present\)/);
+      assert.doesNotMatch(md, /Node 16|CommonJS|Jest/i);
+    });
+  });
+
+  test("unmeasurable facts are omitted, not guessed", () => {
+    const files = {
+      "package.json": JSON.stringify({ name: "x", type: "module" }),
+      [TECH_MD]: "- Node 16\n- Jest\n- ESM is not used; CommonJS only\n",
+    };
+    withFixture(files, (dir) => {
+      const md = (
+        planTreatments(runDiagnosis(dir), failing).proposals.find(
+          (p) => p.kind === "rewrite-steering-tech",
+        )?.edits[0] as { content: string } | undefined
+      )?.content;
+      if (md === undefined) return; // no C2 death cause: nothing proposed is also fine
+      assert.doesNotMatch(
+        md,
+        /Node\.js|TypeScript|Test framework|Package manager/,
+      );
+    });
+  });
+
+  test("no proposals for a healthy repo", () => {
+    withFixture(
+      {
+        ...FILES,
+        [TECH_MD]: "- ESM\n- vitest\n- Node 22\n",
+        "src/main.ts": MEMO_TS,
+      },
+      (dir) => {
+        const plan = planTreatments(runDiagnosis(dir), {
+          buildCheck: () => ({ exitCode: 0, output: "" }),
+        });
+        assert.deepEqual(plan.proposals, []);
+      },
+    );
+  });
+});
+
+describe("helpers", () => {
+  test("collectExports / nearMatches", () => {
+    const { repo, cleanup } = makeRepo({
+      "a.ts": "export function foo() {}\nexport { x as bar, baz };\n",
+    });
+    try {
+      const ex = collectExports(repo);
+      assert.deepEqual([...ex].sort(), ["bar", "baz", "foo"]);
+      assert.deepEqual(nearMatches("fooo", ex), ["foo"]);
+      assert.deepEqual(nearMatches("totally", ex), []);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("safety", () => {
+  test("without approval the copy is byte-identical to the source", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const before = hashDir(dir);
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      assert.ok(plan.proposals.length > 0);
+      const copy = join(tmp, "copy");
+      const r = applyTreatments(plan, [], dir, copy);
+      assert.equal(r.applied.length, 0);
+      assert.equal(hashDir(copy), before);
+      assert.equal(hashDir(dir), before);
+    });
+  });
+
+  test("copy excludes node_modules and .git; target never modified after apply", () => {
+    withFixture(
+      {
+        ...FILES,
+        "node_modules/x/i.js": "1",
+        ".git/HEAD": "ref: refs/heads/m\n",
+      },
+      (dir, tmp) => {
+        const before = hashDir(dir);
+        const plan = planTreatments(runDiagnosis(dir), failing);
+        const copy = join(tmp, "copy");
+        applyTreatments(plan, ["t1", "t2"], dir, copy);
+        assert.ok(!existsSync(join(copy, "node_modules")));
+        assert.ok(!existsSync(join(copy, ".git")));
+        assert.equal(hashDir(dir), before);
+      },
+    );
+  });
+
+  test("rejects unknown ids and copy dirs inside the target", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      assert.throws(
+        () => applyTreatments(plan, ["t9"], dir, join(tmp, "c")),
+        /unknown/,
+      );
+      assert.throws(
+        () => applyTreatments(plan, [], dir, join(dir, "c")),
+        /outside/,
+      );
+    });
+  });
+});
+
+describe("CLI", () => {
+  const io = () => {
+    const o: string[] = [];
+    const e: string[] = [];
+    return {
+      o,
+      e,
+      io: { out: (s: string) => o.push(s), err: (s: string) => e.push(s) },
+    };
+  };
+
+  test("dry-run prints proposals, exits 0, creates no copy", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const copy = join(tmp, "copy");
+      const code = main([dir, "--copy-to", copy], c.io, { plan: failing });
+      assert.equal(code, 0);
+      assert.match(c.o.join("\n"), /t1 \[fix-rename-miss\]/);
+      assert.match(c.o.join("\n"), /Dry-run/);
+      assert.ok(!existsSync(copy));
+    });
+  });
+
+  test("--approve applies only listed ids and writes a Before/Applied/After report", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const copy = join(tmp, "copy");
+      const out = join(tmp, "r", "report.md");
+      const calls: string[] = [];
+      const code = main(
+        [dir, "--copy-to", copy, "--approve", "t1", "--out", out],
+        c.io,
+        {
+          plan: failing,
+          run: (cwd, cmd, args) => {
+            calls.push(
+              `${cmd} ${args.join(" ")}`.replace(/\/\S*core\//, "core/"),
+            );
+            return { exitCode: 0, output: "ok" };
+          },
+        },
+      );
+      assert.equal(code, 0, c.e.join("\n"));
+      assert.ok(
+        readFileSync(join(copy, "src/main.ts"), "utf8").includes(
+          'readMemo("y")',
+        ),
+      );
+      assert.equal(readFileSync(join(copy, TECH_MD), "utf8"), STALE_TECH);
+      const report = readFileSync(out, "utf8");
+      assert.deepEqual(
+        [...report.matchAll(/^## (.+)$/gm)].map((m) => m[1]),
+        ["Before", "Applied treatments", "After"],
+      );
+      assert.match(report, /### t1 \(fix-rename-miss\)/);
+      assert.doesNotMatch(report, /### t2/);
+      // after-order: install, build, test, diagnose, evaluate (after the pristine run)
+      assert.match(
+        calls.slice(3).join("|"),
+        /^npm install.*\|npm run build\|npm test\|.*diagnose\.ts.*\|.*evaluate\.ts/,
+      );
+    });
+  });
+
+  test("unknown id exits 2; target inside --copy-to rules enforced", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      assert.equal(
+        main([dir, "--copy-to", join(tmp, "c"), "--approve", "zz"], c.io, {
+          plan: failing,
+        }),
+        2,
+      );
+      assert.equal(main([dir, "--copy-to", join(dir, "c")], c.io), 2);
+      assert.equal(main([dir], c.io), 2);
+    });
+  });
+});
+
+describe("renderTreatmentReport", () => {
+  test("labels After as measured and reflects exit codes", () => {
+    withFixture(FILES, (dir) => {
+      const d = runDiagnosis(dir);
+      const e = { verdict: { label: "v" }, axes: [] } as never;
+      const step = (name: string, exitCode: number): StepResult => ({
+        name,
+        command: name,
+        exitCode,
+        output: "o",
+      });
+      const md = renderTreatmentReport({
+        target: dir,
+        copyDir: "/c",
+        generatedAt: "t",
+        diagnosis: d,
+        evaluation: e,
+        beforeSteps: [step("build", 1), step("test", 1)],
+        applied: [],
+        notApplied: [],
+        manual: [],
+        afterSteps: [step("build", 0), step("test", 1)],
+        afterDiagnosis: d,
+        afterEvaluation: e,
+      });
+      assert.match(md, /nothing here is a projection/);
+      assert.match(md, /Revival NOT verified/);
+    });
+  });
+});

@@ -1,0 +1,365 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { isInside } from "./cli.ts";
+import type { CliIO } from "./cli.ts";
+import { countBySeverity } from "./report.ts";
+import { runDiagnosis } from "./run.ts";
+import { runEvaluation } from "./evaluation.ts";
+import {
+  applyTreatments,
+  makeScratchCopy,
+  planTreatments,
+  rmScratch,
+} from "./treat.ts";
+import type { PlanOptions, Treatment, TreatmentPlan } from "./treat.ts";
+import type { DiagnosisResult } from "./types.ts";
+import type { EvaluationResult } from "./evaluation.ts";
+
+export const USAGE =
+  "Usage: npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <reportPath>]";
+
+const CORE_DIR = dirname(fileURLToPath(import.meta.url));
+
+export interface StepResult {
+  name: string;
+  command: string;
+  exitCode: number;
+  /** Tail of combined output (key output). */
+  output: string;
+}
+
+export type StepRunner = (
+  cwd: string,
+  command: string,
+  args: string[],
+) => { exitCode: number; output: string };
+
+export const defaultRunner: StepRunner = (cwd, command, args) => {
+  const r = spawnSync(command, args, {
+    cwd,
+    encoding: "utf8",
+    timeout: 600_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return {
+    exitCode: r.status ?? 1,
+    output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}`,
+  };
+};
+
+function tail(s: string, max = 20): string {
+  const lines = s.trimEnd().split(/\r?\n/);
+  return lines.slice(-max).join("\n");
+}
+
+/** Build + test status steps used for BEFORE (pristine) and AFTER. */
+export function runBuildSteps(dir: string, run: StepRunner): StepResult[] {
+  const steps: [string, string, string[]][] = [
+    [
+      "install",
+      "npm",
+      ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
+    ],
+    ["build", "npm", ["run", "build"]],
+    ["test", "npm", ["test"]],
+  ];
+  return steps.map(([name, cmd, args]) => {
+    const r = run(dir, cmd, args);
+    return {
+      name,
+      command: `${cmd} ${args.join(" ")}`,
+      exitCode: r.exitCode,
+      output: tail(r.output),
+    };
+  });
+}
+
+/** AFTER verification: install, build, test, diagnosis CLI, evaluation CLI (in this order). */
+export function verifyCopy(dir: string, run: StepRunner): StepResult[] {
+  const steps = runBuildSteps(dir, run);
+  for (const [name, script] of [
+    ["diagnose", "diagnose.ts"],
+    ["evaluate", "evaluate.ts"],
+  ] as const) {
+    const args = [join(CORE_DIR, script), dir];
+    const r = run(dir, process.execPath, args);
+    steps.push({
+      name,
+      command: `node core/${script} <copy>`,
+      exitCode: r.exitCode,
+      output: tail(r.output),
+    });
+  }
+  return steps;
+}
+
+export interface ReportInput {
+  target: string;
+  copyDir: string;
+  generatedAt: string;
+  diagnosis: DiagnosisResult;
+  evaluation: EvaluationResult;
+  beforeSteps: StepResult[];
+  applied: Treatment[];
+  notApplied: Treatment[];
+  manual: TreatmentPlan["manual"];
+  afterSteps: StepResult[];
+  afterDiagnosis: DiagnosisResult;
+  afterEvaluation: EvaluationResult;
+}
+
+const stepTable = (steps: StepResult[]): string[] => [
+  "| Step | Command | Exit code |",
+  "|---|---|---|",
+  ...steps.map((s) => `| ${s.name} | \`${s.command}\` | ${s.exitCode} |`),
+];
+
+const stepOutput = (steps: StepResult[]): string[] =>
+  steps.flatMap((s) => [
+    "",
+    `<details><summary>${s.name} output (tail)</summary>`,
+    "",
+    "```",
+    s.output.replace(/```/g, "'''"),
+    "```",
+    "",
+    "</details>",
+  ]);
+
+function summary(d: DiagnosisResult, e: EvaluationResult): string[] {
+  const c = countBySeverity(d.findings);
+  return [
+    `- Findings: death-cause-likely=${c["death-cause-likely"]}, sign=${c.sign}, info=${c.info}, no-material=${c["no-material"]}`,
+    `- Evaluation verdict: ${e.verdict.label}`,
+    ...e.axes.map(
+      (a) => `- ${a.label}: ${a.score === null ? "no material" : a.score}`,
+    ),
+  ];
+}
+
+export function renderTreatmentReport(r: ReportInput): string {
+  const L: string[] = [
+    "# Treatment Report",
+    "",
+    `- Target (never modified): ${r.target}`,
+    `- Treated copy: ${r.copyDir}`,
+    `- Generated: ${r.generatedAt}`,
+    "",
+    "## Before",
+    "",
+    "Measured on a pristine scratch copy of the target (before any treatment).",
+    "",
+    ...summary(r.diagnosis, r.evaluation),
+    "",
+    ...stepTable(r.beforeSteps),
+    ...stepOutput(r.beforeSteps),
+    "",
+    "## Applied treatments",
+    "",
+  ];
+  if (r.applied.length === 0) L.push("No treatments were applied.", "");
+  for (const t of r.applied) {
+    L.push(
+      `### ${t.id} (${t.kind})`,
+      "",
+      t.description,
+      "",
+      `- Source findings: ${t.sourceFindingIds.join(", ")}`,
+      `- Target files: ${t.targetFiles.join(", ")}`,
+      "",
+      "```diff",
+      t.diff || "(no diff preview)",
+      "```",
+      "",
+    );
+  }
+  if (r.notApplied.length > 0)
+    L.push(
+      "Proposed but not approved (not applied): " +
+        r.notApplied.map((t) => t.id).join(", "),
+      "",
+    );
+  if (r.manual.length > 0)
+    L.push(
+      "Manual items (no deterministic treatment):",
+      ...r.manual.map((m) => `- ${m.kind}: ${m.reason}`),
+      "",
+    );
+  L.push(
+    "## After",
+    "",
+    "Measured by running the commands below inside the treated copy. Values are measured results only; nothing here is a projection.",
+    "",
+    ...summary(r.afterDiagnosis, r.afterEvaluation),
+    "",
+    ...stepTable(r.afterSteps),
+    ...stepOutput(r.afterSteps),
+    "",
+  );
+  const bt = r.afterSteps.filter(
+    (s) => s.name === "build" || s.name === "test",
+  );
+  L.push(
+    bt.length === 2 && bt.every((s) => s.exitCode === 0)
+      ? "Revival verified: build and test both exited 0 in the treated copy."
+      : "Revival NOT verified: build and/or test did not exit 0 in the treated copy.",
+    "",
+  );
+  return L.join("\n");
+}
+
+// -------------------------------------------------------------------- CLI
+
+interface Args {
+  target?: string;
+  copyTo?: string;
+  approve?: string[];
+  out?: string;
+  help: boolean;
+}
+
+function parseArgs(argv: string[]): Args | string {
+  const args: Args = { help: false };
+  const val = (i: number): string | undefined => {
+    const v = argv[i];
+    return v === undefined || v.startsWith("--") ? undefined : v;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    const flag = eq > 0 ? a.slice(0, eq) : a;
+    if (a === "--help" || a === "-h") args.help = true;
+    else if (["--copy-to", "--approve", "--out"].includes(flag)) {
+      const v = eq > 0 ? a.slice(eq + 1) : val(++i);
+      if (v === undefined) return `${flag} requires a value`;
+      if (flag === "--copy-to") args.copyTo = v;
+      else if (flag === "--out") args.out = v;
+      else
+        args.approve = v
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+    } else if (a.startsWith("-")) return `unknown option: ${a}`;
+    else if (args.target === undefined) args.target = a;
+    else return `unexpected extra argument: ${a}`;
+  }
+  return args;
+}
+
+export interface TreatDeps {
+  run?: StepRunner;
+  plan?: PlanOptions;
+}
+
+/** Exit code: 0 = ok (dry-run or applied), 2 = usage error, 1 = IO/other error. */
+export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
+  const args = parseArgs(argv);
+  if (typeof args === "string") {
+    io.err(`error: ${args}\n${USAGE}`);
+    return 2;
+  }
+  if (args.help) {
+    io.out(USAGE);
+    return 0;
+  }
+  if (args.target === undefined || args.copyTo === undefined) {
+    io.err(
+      `error: missing ${args.target === undefined ? "<targetRepoPath>" : "--copy-to"}\n${USAGE}`,
+    );
+    return 2;
+  }
+  const target = resolve(args.target);
+  try {
+    if (!statSync(target).isDirectory()) throw new Error("not a directory");
+  } catch {
+    io.err(`error: target repo path is not a readable directory: ${target}`);
+    return 1;
+  }
+  for (const [flag, p] of [
+    ["--copy-to", args.copyTo],
+    ["--out", args.out],
+  ] as const) {
+    if (p !== undefined && isInside(target, p)) {
+      io.err(
+        `error: ${flag} must be outside the target repo (it is never modified): ${resolve(p)}`,
+      );
+      return 2;
+    }
+  }
+  const now = io.now?.() ?? new Date();
+  const run = deps.run ?? defaultRunner;
+
+  let diagnosis: DiagnosisResult;
+  let plan: TreatmentPlan;
+  try {
+    diagnosis = runDiagnosis(target, now);
+    plan = planTreatments(diagnosis, deps.plan);
+  } catch (e) {
+    io.err(
+      `error: planning failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return 1;
+  }
+
+  const lines = [`Wall Doctor - treatment proposals: ${diagnosis.repoName}`];
+  if (plan.proposals.length === 0) lines.push("  (no deterministic proposals)");
+  for (const t of plan.proposals)
+    lines.push(
+      "",
+      `  ${t.id} [${t.kind}] findings: ${t.sourceFindingIds.join(", ")}`,
+      `    files: ${t.targetFiles.join(", ")}`,
+      `    ${t.description}`,
+      ...t.diff.split("\n").map((l) => `    ${l}`),
+    );
+  for (const m of plan.manual)
+    lines.push("", `  manual: ${m.kind}: ${m.reason}`);
+  io.out(lines.join("\n"));
+
+  if (args.approve === undefined || args.approve.length === 0) {
+    io.out(
+      "\nDry-run: nothing was applied and no copy was created. Re-run with --approve <ids> to apply.",
+    );
+    return 0;
+  }
+
+  let scratch: string | undefined;
+  try {
+    const result = applyTreatments(plan, args.approve, target, args.copyTo);
+    io.out(
+      `\nApplied ${result.applied.map((t) => t.id).join(", ")} to copy: ${result.copyDir}`,
+    );
+    const evaluation = runEvaluation(target, now);
+    scratch = makeScratchCopy(target);
+    const beforeSteps = runBuildSteps(scratch, run);
+    const afterSteps = verifyCopy(result.copyDir, run);
+    for (const s of afterSteps) io.out(`  after: ${s.name} exit ${s.exitCode}`);
+    if (args.out !== undefined) {
+      const report = renderTreatmentReport({
+        target,
+        copyDir: result.copyDir,
+        generatedAt: now.toISOString(),
+        diagnosis,
+        evaluation,
+        beforeSteps,
+        applied: result.applied,
+        notApplied: result.notApplied,
+        manual: plan.manual,
+        afterSteps,
+        afterDiagnosis: runDiagnosis(result.copyDir, now),
+        afterEvaluation: runEvaluation(result.copyDir, now),
+      });
+      const p = resolve(args.out);
+      mkdirSync(dirname(p), { recursive: true });
+      writeFileSync(p, report, "utf8");
+      io.out(`report written: ${p}`);
+    }
+  } catch (e) {
+    io.err(`error: ${e instanceof Error ? e.message : String(e)}`);
+    return e instanceof Error && /unknown treatment id/.test(e.message) ? 2 : 1;
+  } finally {
+    if (scratch) rmScratch(scratch);
+  }
+  return 0;
+}

@@ -14,6 +14,7 @@
     "typecheck:core": "tsc --noEmit -p core/tsconfig.json",
     "diagnose": "node core/diagnose.ts",
     "evaluate": "node core/evaluate.ts",
+    "treat": "node core/treat-run.ts",
     "test": "node --test \"core/**/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write \"core/**/*.ts\" \"ui/src/**/*.{ts,tsx}\" \"*.mjs\" \"*.json\"",
