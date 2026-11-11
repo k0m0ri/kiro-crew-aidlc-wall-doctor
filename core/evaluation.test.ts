@@ -445,9 +445,9 @@ describe("end to end", () => {
           "## 導入前に直すべきこと",
           "## 移行診断",
           "### 移行計画",
-          "投影",
         ])
           assert.ok(md.includes(h), h);
+        assert.ok(!md.includes("投影"), "Markdown must not show projections");
         assert.match(md, /何も変更/);
         const j = toJson(res) as {
           axes: unknown[];
@@ -535,7 +535,7 @@ describe("CLI", () => {
   });
 });
 
-test("CLI summary does not print projected scores", async () => {
+test("CLI summary does not print projected scores (nor does the Markdown report)", async () => {
   const { main } = await import("./evaluate-cli.ts");
   const out: string[] = [];
   withRepo({ "README.md": "x" }, (_r, dir) => {
