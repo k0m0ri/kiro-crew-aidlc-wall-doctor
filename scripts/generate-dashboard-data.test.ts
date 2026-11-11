@@ -54,11 +54,12 @@ describe("dashboard-data.ts is generated from the snapshots", () => {
         "dead-memo-cli",
         "4regab/kiro-mobile-bridge",
         "midnight480/saga-bus-navigator",
+        "dead-link-cli",
       ],
     );
   });
 
-  test("revival is verified only when build and test both end at exit 0, and dead-memo-cli is NOT verified", () => {
+  test("revival is verified only when build and test both end at exit 0, dead-memo-cli is NOT verified, dead-link-cli IS verified", () => {
     const datasets = readSnapshots().map(datasetFromSnapshot);
     for (const d of datasets) {
       if (!d.treatment) continue;
@@ -69,6 +70,8 @@ describe("dashboard-data.ts is generated from the snapshots", () => {
       );
     }
     assert.equal(datasets[0]?.treatment?.revival.verified, false);
+    assert.equal(datasets[3]?.id, "dead-link-cli");
+    assert.equal(datasets[3]?.treatment?.revival.verified, true);
   });
 });
 

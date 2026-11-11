@@ -116,6 +116,71 @@ var l = [
 		verdict: "ready",
 		migrationDifficulty: "medium",
 		notes: ["Harness: no material to judge (excluded from scoring).", "29 duplicate findings are reported but not counted in the scores (per-check-id deduction caps)."]
+	},
+	{
+		id: "dead-link-cli",
+		tabLabel: "dead-link-cli (revived)",
+		targetName: "dead-link-cli",
+		meta: [
+			"Demo fixture",
+			"Diagnosis: untreated",
+			"Treatment: revival verified",
+			"1 spec",
+			"Last commit: 2026-11-12",
+			"Diagnosed read-only on 2026-11-12"
+		],
+		status: "Revival verified",
+		counts: {
+			death: 4,
+			sign: 5,
+			info: 1,
+			noMaterial: 6
+		},
+		excluded: 1,
+		scores: {
+			conventions: 0,
+			requirements: 30,
+			harness: null,
+			testFoundation: 85,
+			review: 85
+		},
+		verdict: "too early",
+		migrationDifficulty: "medium",
+		notes: ["Harness: no material to judge (excluded from scoring).", "1 duplicate findings are reported but not counted in the scores (per-check-id deduction caps)."],
+		treatment: {
+			proposals: [{
+				id: "t1",
+				name: "fix-rename-miss",
+				detail: "src/links.ts: formatLinkLine → renderLinkLine"
+			}, {
+				id: "t2",
+				name: "rewrite-steering-tech",
+				detail: ".kiro/steering/tech.md rewritten from measured facts"
+			}],
+			after: {
+				scores: {
+					conventions: 70,
+					requirements: 30,
+					harness: null,
+					testFoundation: 85,
+					review: 85
+				},
+				deathCount: 1,
+				verdict: "partial adoption",
+				build: {
+					before: 1,
+					after: 0
+				},
+				test: {
+					before: 1,
+					after: 0
+				}
+			},
+			revival: {
+				verified: !0,
+				note: "Revival verified: build AND test exit 0 on the treated copy (7 tests passed). After findings: death 1 / sign 4 / info 3 / no material 6. The remaining death cause is R2 (requirements axis), out of treatment scope."
+			}
+		}
 	}
 ], u = [
 	"conventions",
@@ -171,7 +236,7 @@ function _({ d: e }) {
 	if (!n) return null;
 	let a = n.after;
 	return /* @__PURE__ */ c(r, { children: [
-		/* @__PURE__ */ s(i, { children: "After (measured on a copy, demo display)" }),
+		/* @__PURE__ */ c(i, { children: ["After (measured on a copy, demo display)", n.revival.verified && /* @__PURE__ */ c(o, { children: [" ", /* @__PURE__ */ s(t, { children: "Revival verified" })] })] }),
 		/* @__PURE__ */ c("p", {
 			className: "text-sm",
 			children: [
