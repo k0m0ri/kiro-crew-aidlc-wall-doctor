@@ -1,4 +1,4 @@
-import { CLASS_LABEL, foundationFixes } from "./evaluation.ts";
+import { CAP_RATIONALE, CLASS_LABEL, foundationFixes } from "./evaluation.ts";
 import type { EvaluationResult } from "./evaluation.ts";
 import { SEVERITY_LABEL } from "./types.ts";
 
@@ -42,6 +42,13 @@ export function renderEvaluationReport(r: EvaluationResult): string {
     "※ 「投影」は死因濃厚・兆候の所見が解消されたと仮定した計算値であり、測定値ではない。",
     "",
   );
+  const excluded = r.axes.reduce((n, a) => n + a.excluded, 0);
+  if (excluded > 0)
+    L.push(
+      `スコア算入外の重複指摘: ${excluded}件（同一チェックIDの繰り返し）`,
+      "",
+    );
+  L.push(`※ ${CAP_RATIONALE}`, "");
   for (const a of r.axes) {
     L.push(
       `### ${a.label}（${show(a.score)} / 投影 ${show(a.projected)}）`,

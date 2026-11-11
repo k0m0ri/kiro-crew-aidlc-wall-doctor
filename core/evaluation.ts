@@ -29,22 +29,65 @@ export const DEDUCTION: Record<Severity, number> = {
   "no-material": 0,
 };
 
+/**
+ * Per-check-id deduction cap within an axis. An axis score measures whether a
+ * discipline is broken, not how many times the same break repeats; the breadth
+ * of repetition stays visible in the finding counts.
+ */
+export const DEDUCTION_CAP: Record<Severity, number> = {
+  "death-cause-likely": 80,
+  sign: 15,
+  info: 0,
+  "no-material": 0,
+};
+
+export const CAP_RATIONALE =
+  "軸スコアは規律が壊れているかを測るもので、同じ破れの繰り返し回数は測らない（繰り返しの広がりは所見の件数で見える）。そのため同一チェックIDの減点は、死因濃厚は最大-80、兆候は最大-15で頭打ちにする。";
+
+/**
+ * Total deduction with per-check-id caps (per severity), plus the number of
+ * findings that were reported but excluded from scoring by the caps.
+ */
+export function capDeductions(findings: readonly EvalFinding[]): {
+  total: number;
+  excluded: number;
+} {
+  const spent = new Map<string, number>();
+  let total = 0;
+  let excluded = 0;
+  for (const f of findings) {
+    const d = DEDUCTION[f.severity];
+    if (d === 0) continue;
+    const key = `${f.severity}\u0000${f.id}`;
+    const used = spent.get(key) ?? 0;
+    const take = Math.min(d, DEDUCTION_CAP[f.severity] - used);
+    if (take < d) excluded++;
+    if (take > 0) {
+      spent.set(key, used + take);
+      total += take;
+    }
+  }
+  return { total, excluded };
+}
+
 /** Score 0-100, or null when the axis has no material at all. */
 export function scoreFindings(findings: readonly EvalFinding[]): number | null {
   if (findings.every((f) => f.severity === "no-material")) return null;
-  let s = 100;
-  for (const f of findings) s -= DEDUCTION[f.severity];
-  return Math.max(0, s);
+  return Math.max(0, 100 - capDeductions(findings).total);
 }
 
-/** 投影: score with death-cause-likely and sign findings hypothetically resolved. */
+/** Count of findings reported but not counted toward the score (cap overflow). */
+export function excludedCount(findings: readonly EvalFinding[]): number {
+  return capDeductions(findings).excluded;
+}
+
+/** 投影: score with death-cause-likely and sign findings hypothetically resolved (same capped logic). */
 export function projectScore(findings: readonly EvalFinding[]): number | null {
   if (scoreFindings(findings) === null) return null;
-  let s = 100;
-  for (const f of findings)
-    if (f.severity !== "death-cause-likely" && f.severity !== "sign")
-      s -= DEDUCTION[f.severity];
-  return Math.max(0, s);
+  const rest = findings.filter(
+    (f) => f.severity !== "death-cause-likely" && f.severity !== "sign",
+  );
+  return Math.max(0, 100 - capDeductions(rest).total);
 }
 
 // ---------------------------------------------------------------- extra axes
@@ -581,6 +624,8 @@ export interface AxisResult {
   label: string;
   score: number | null;
   projected: number | null;
+  /** Findings reported but excluded from scoring by the per-check caps. */
+  excluded: number;
   findings: EvalFinding[];
 }
 
@@ -614,6 +659,7 @@ export function evaluateFindings(
       label,
       score: scoreFindings(findings),
       projected: projectScore(findings),
+      excluded: excludedCount(findings),
       findings,
     };
   });
