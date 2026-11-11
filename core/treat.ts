@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInside } from "./cli.ts";
 import { isRecord, openRepo, parseJson } from "./repo.ts";
@@ -30,7 +30,10 @@ export type FileEdit =
   | { file: string; op: "write"; content: string };
 
 export interface Treatment {
+  /** Sequential display id (t1, t2, ... in plan order). Used by the CLI, --approve and the report. */
   id: string;
+  /** Stable internal key derived from the source (traceability only). */
+  key: string;
   kind: TreatmentKind;
   sourceFindingIds: string[];
   targetFiles: string[];
@@ -154,25 +157,115 @@ export function levenshtein(a: string, b: string): number {
   return prev[b.length]!;
 }
 
+function addExportsOf(text: string, names: Set<string>): void {
+  for (const m of text.matchAll(DECL_EXPORT_RE)) names.add(m[1]!);
+  for (const m of text.matchAll(LIST_EXPORT_RE))
+    for (const part of m[1]!.split(",")) {
+      const name = part
+        .trim()
+        .split(/\s+as\s+/)
+        .pop()
+        ?.trim();
+      if (name && /^[A-Za-z_$][\w$]*$/.test(name) && name !== "default")
+        names.add(name);
+    }
+}
+
 /** Exported symbol names declared in the target's own source (not node_modules / dist). */
 export function collectExports(repo: Repo): Set<string> {
   const names = new Set<string>();
   for (const f of repo.walk("")) {
     if (!SOURCE_EXT_RE.test(f) || /(^|\/)(dist|build)\//.test(f)) continue;
-    const text = repo.read(f) ?? "";
-    for (const m of text.matchAll(DECL_EXPORT_RE)) names.add(m[1]!);
-    for (const m of text.matchAll(LIST_EXPORT_RE))
-      for (const part of m[1]!.split(",")) {
-        const name = part
+    addExportsOf(repo.read(f) ?? "", names);
+  }
+  return names;
+}
+
+const IMPORT_RE =
+  /^[ \t]*import\s+(?:type\s+)?([^;'"]*?)\s*from\s*["']([^"']+)["'];?[ \t]*$/gm;
+
+export interface ImportInfo {
+  /** Local binding names introduced by the import. */
+  names: string[];
+  source: string;
+}
+
+/** Parse static import statements (default, named, namespace). Side-effect imports bind nothing. */
+export function parseImports(text: string): {
+  imports: ImportInfo[];
+  rest: string;
+} {
+  const imports: ImportInfo[] = [];
+  const rest = text.replace(IMPORT_RE, (_all, clause: string, src: string) => {
+    const names: string[] = [];
+    const braces = /\{([^}]*)\}/.exec(clause);
+    if (braces)
+      for (const part of braces[1]!.split(",")) {
+        const local = part
           .trim()
+          .replace(/^type\s+/, "")
           .split(/\s+as\s+/)
           .pop()
           ?.trim();
-        if (name && /^[A-Za-z_$][\w$]*$/.test(name) && name !== "default")
-          names.add(name);
+        if (local && /^[A-Za-z_$][\w$]*$/.test(local)) names.push(local);
       }
-  }
-  return names;
+    const outside = clause.replace(/\{[^}]*\}/, "");
+    const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(outside);
+    if (ns) names.push(ns[1]!);
+    else {
+      const def = /^\s*([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(outside);
+      if (def) names.push(def[1]!);
+    }
+    imports.push({ names, source: src });
+    return "";
+  });
+  return { imports, rest };
+}
+
+/** Imported names of `text` that are never referenced outside the import statements. */
+export function unusedImports(text: string): string[] {
+  const { imports, rest } = parseImports(text);
+  const used = (n: string): boolean =>
+    new RegExp(`(?<![\\w$])${n.replace(/\$/g, "\\$")}(?![\\w$])`).test(rest);
+  return imports
+    .flatMap((i) => i.names)
+    .filter((n) => !used(n))
+    .sort();
+}
+
+/** Repo files a relative import specifier of `fromFile` can resolve to. */
+function resolveImport(repo: Repo, fromFile: string, spec: string): string[] {
+  if (!spec.startsWith(".")) return [];
+  const base = posix.normalize(posix.join(posix.dirname(fromFile), spec));
+  const stem = base.replace(/\.(?:[cm]?[jt]s|[jt]sx)$/, "");
+  const cands = [base];
+  for (const ext of ["ts", "tsx", "js", "jsx", "mts", "cts"])
+    cands.push(`${stem}.${ext}`, `${base}/index.${ext}`);
+  return [...new Set(cands)].filter((c) => repo.isFile(c));
+}
+
+/**
+ * Pick the rename target for a stale identifier in one file.
+ * Primary: the single import of that file that is never referenced.
+ * Fallback: near-match exports of the modules the file imports, falling back
+ * to all exports only when those modules have no near match.
+ * tsc's own "Did you mean" suggestion is never consulted.
+ */
+export function renameCandidates(
+  repo: Repo,
+  file: string,
+  stale: string,
+  allExports: Set<string>,
+): string[] {
+  const text = repo.read(file) ?? "";
+  const unused = unusedImports(text).filter((n) => n !== stale);
+  if (unused.length === 1) return unused;
+  const local = new Set<string>();
+  for (const imp of parseImports(text).imports)
+    for (const f of resolveImport(repo, file, imp.source))
+      addExportsOf(repo.read(f) ?? "", local);
+  const fromImports = nearMatches(stale, local);
+  return fromImports.length > 0 ? fromImports : nearMatches(stale, allExports);
 }
 
 /** Exports that are a near match for `stale` (small edit distance, or case-only difference). */
@@ -242,14 +335,26 @@ function planRenames(
   const out: Treatment[] = [];
   let n = firstId;
   for (const [name, files] of [...stale].sort(([x], [y]) => (x < y ? -1 : 1))) {
-    const cands = nearMatches(name, exportsSet);
-    if (cands.length !== 1) {
+    const perFile = [...files]
+      .sort()
+      .filter((f) => repo.isFile(f))
+      .map((f) => renameCandidates(repo, f, name, exportsSet));
+    if (perFile.length === 0) continue;
+    const cands = [...new Set(perFile.flat())].sort();
+    if (perFile.some((c) => c.length !== 1)) {
       manual.push({
         kind: "fix-rename-miss",
         reason:
           cands.length === 0
-            ? `'${name}' is undefined and no exported symbol is a near match: fix manually`
+            ? `'${name}' is undefined and no unused import or exported symbol is a near match: fix manually`
             : `'${name}' is undefined and the rename target is ambiguous (${cands.join(", ")}): fix manually`,
+      });
+      continue;
+    }
+    if (cands.length !== 1) {
+      manual.push({
+        kind: "fix-rename-miss",
+        reason: `'${name}' is undefined and the files disagree on the rename target (${cands.join(", ")}): fix manually`,
       });
       continue;
     }
@@ -264,6 +369,7 @@ function planRenames(
       .filter(Boolean);
     out.push({
       id: `t${n++}`,
+      key: `fix-rename-miss:${name}->${to}`,
       kind: "fix-rename-miss",
       sourceFindingIds: ["BUILD"],
       targetFiles,
@@ -377,6 +483,7 @@ function planSteeringRewrite(
   const content = renderTechMd(facts);
   return {
     id,
+    key: `rewrite-steering-tech:${TECH_MD}`,
     kind: "rewrite-steering-tech",
     sourceFindingIds: ["C2"],
     targetFiles: [TECH_MD],
@@ -450,13 +557,17 @@ export function applyTreatments(
     );
   if (existsSync(dest) && readdirSync(dest).length > 0)
     throw new Error(`copy dir is not empty: ${dest}`);
-  const known = new Set(plan.proposals.map((p) => p.id));
-  const unknown = approvedIds.filter((id) => !known.has(id));
+  const toId = new Map<string, string>();
+  for (const p of plan.proposals) {
+    toId.set(p.key, p.id);
+    toId.set(p.id, p.id);
+  }
+  const unknown = approvedIds.filter((id) => !toId.has(id));
   if (unknown.length > 0)
     throw new Error(`unknown treatment id(s): ${unknown.join(", ")}`);
 
   copyRepo(t, dest);
-  const approved = new Set(approvedIds);
+  const approved = new Set(approvedIds.map((id) => toId.get(id)!));
   const applied: Treatment[] = [];
   for (const p of plan.proposals) {
     if (!approved.has(p.id)) continue;

@@ -11,9 +11,13 @@ Phase: treatment + verification core. Entry: `npm run treat -- <targetRepoPath> 
 
 ## Treatment kinds (exactly two, both deterministic)
 
-Every proposal has `id` (t1, t2, ...), `kind`, `sourceFindingIds`, `targetFiles`, a `description` of the exact change, and a `diff` preview.
+Every proposal has `id` (sequential display id t1, t2, ... in plan order, used by the CLI output, `--approve` and the report), `key` (stable internal key such as `fix-rename-miss:old->new`, for traceability; `--approve` accepts it too), `kind`, `sourceFindingIds`, `targetFiles`, a `description` of the exact change, and a `diff` preview.
 
-1. `fix-rename-miss`: `npx tsc --noEmit` runs in a scratch copy of the target. For each TS2552/TS2304 "Cannot find name 'X'", exported symbols declared in the target's own source (node_modules and dist excluded) are compared by edit distance (or case-only difference). If exactly one is a near match, the proposal replaces whole-word occurrences of `X` with it in the files tsc reported. If zero or several match, nothing is proposed and the item is listed as manual. Limitation: it does not add missing imports.
+1. `fix-rename-miss`: `npx tsc --noEmit` runs in a scratch copy of the target. For each TS2552/TS2304 "Cannot find name 'X'", the target is chosen per failing file, never from tsc's "Did you mean" text:
+   - Primary: among the names the failing file imports, those never referenced outside the import statements. If exactly one is unused, it is the rename target (the file imports the new name but still calls the old one).
+   - Fallback: near-match (edit distance or case-only) exports of the modules the failing file actually imports (relative specifiers resolved in the repo). Only if those modules have no near match are all exports of the target's source considered. A proposal is made only when exactly one candidate remains (and every failing file agrees).
+   - Otherwise nothing is proposed and the item is listed as manual. Whole-word occurrences of `X` are replaced in the files tsc reported. Limitation: it does not add missing imports.
+   - Reasoning: tsc's suggestion is the closest name in scope, which can be a different symbol from the real rename target (real case: `Cannot find name 'formatMemoLine'. Did you mean 'formatMemos'?`, while the file already imported the new name and never used it). The unused import in the failing file is the stronger signal.
 2. `rewrite-steering-tech`: triggered by a C2 death-cause finding whose evidence points at `.kiro/steering/tech.md`. The whole file is regenerated from measured facts only: Node version (`engines.node`, else `.nvmrc`), module system (`type`), TypeScript version (`typescript` dependency), test framework (jest/vitest/mocha/ava dependency, or `node --test` in `scripts.test`), package manager (lockfile). A fact that cannot be measured is omitted. Old steering text is never carried over. If no fact is measurable, nothing is proposed.
 
 ## Safety rules
@@ -21,7 +25,7 @@ Every proposal has `id` (t1, t2, ...), `kind`, `sourceFindingIds`, `targetFiles`
 - The target repository is never modified. Treatments are applied only inside `--copy-to`, created by copying the target without `node_modules` and `.git`.
 - `--copy-to` and `--out` must be outside the target; the copy dir must be empty or absent.
 - Without `--approve`, nothing is applied and no copy is created (exit 0).
-- With `--approve`, only the listed ids are applied; unknown ids abort before copying (exit 2).
+- With `--approve`, only the listed ids (t1, t2, ... or the internal keys) are applied; unknown ids abort before copying (exit 2).
 - Tests use constructed fixtures in the OS temp dir. They never touch the main repo or a real dead project.
 
 ## How the measured After is produced
