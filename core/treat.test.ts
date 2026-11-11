@@ -136,8 +136,7 @@ describe("planTreatments", () => {
   test("ambiguous or absent rename target proposes nothing (manual)", () => {
     const ambiguous = {
       ...FILES,
-      "src/memo2.ts":
-        "export function loadMemos(): void {}\nexport function loadMemoX(): void {}\n",
+      "src/memo.ts": `${MEMO_TS}export function loadMemos(): void {}\nexport function loadMemoX(): void {}\n`,
     };
     withFixture(ambiguous, (dir) => {
       const plan = planTreatments(runDiagnosis(dir), failing);
@@ -149,9 +148,59 @@ describe("planTreatments", () => {
       (dir) => {
         const plan = planTreatments(runDiagnosis(dir), failing);
         assert.ok(!plan.proposals.some((p) => p.kind === "fix-rename-miss"));
-        assert.match(plan.manual[0]!.reason, /no exported symbol/);
+        assert.match(plan.manual[0]!.reason, /no unused import or exported symbol/);
       },
     );
+  });
+
+  test("unused import in the failing file wins over tsc's suggestion-like symbol", () => {
+    const files = {
+      ...FILES,
+      "src/memo.ts":
+        "export function formatMemoLine(m: string): string {\n  return m;\n}\n",
+      "src/other.ts":
+        "export function formatMemos(m: string[]): string {\n  return m.join();\n}\n",
+      "src/main.ts":
+        'import { formatMemoLine } from "./memo.ts";\n\nexport const a = formatMemo("x");\n',
+    };
+    const out =
+      "src/main.ts(3,18): error TS2552: Cannot find name 'formatMemo'. Did you mean 'formatMemos'?\n";
+    withFixture(files, (dir) => {
+      const plan = planTreatments(runDiagnosis(dir), {
+        buildCheck: () => ({ exitCode: 2, output: out }),
+      });
+      const t = plan.proposals.find((p) => p.kind === "fix-rename-miss");
+      assert.ok(t, "rename proposal");
+      assert.deepEqual(t.edits, [
+        {
+          file: "src/main.ts",
+          op: "replace-identifier",
+          from: "formatMemo",
+          to: "formatMemoLine",
+        },
+      ]);
+    });
+  });
+
+  test("proposals carry sequential ids plus a stable key; --approve accepts both", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      assert.deepEqual(
+        plan.proposals.map((p) => p.id),
+        ["t1", "t2"],
+      );
+      assert.ok(plan.proposals.every((p) => p.key && p.key !== p.id));
+      const r = applyTreatments(
+        plan,
+        [plan.proposals[0]!.key],
+        dir,
+        join(tmp, "c"),
+      );
+      assert.deepEqual(
+        r.applied.map((p) => p.id),
+        ["t1"],
+      );
+    });
   });
 
   test("steering rewrite contains only measured facts, not the stale ones", () => {
