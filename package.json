@@ -15,7 +15,7 @@
     "diagnose": "node core/diagnose.ts",
     "evaluate": "node core/evaluate.ts",
     "treat": "node core/treat-run.ts",
-    "test": "node --test \"core/**/*.test.ts\"",
+    "test": "node --test \"core/**/*.test.ts\" \"ui/src/**/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write \"core/**/*.ts\" \"ui/src/**/*.{ts,tsx}\" \"*.mjs\" \"*.json\"",
     "format:check": "prettier --check \"core/**/*.ts\" \"ui/src/**/*.{ts,tsx}\" \"*.mjs\" \"*.json\""

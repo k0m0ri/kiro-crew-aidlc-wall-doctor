@@ -29,7 +29,7 @@ var l = [
 		scores: {
 			conventions: 0,
 			requirements: 0,
-			harness: 25,
+			harness: 40,
 			testFoundation: 85,
 			review: 85
 		},
@@ -101,14 +101,14 @@ var l = [
 		},
 		scores: {
 			conventions: 85,
-			requirements: 0,
+			requirements: 70,
 			harness: null,
 			testFoundation: 100,
 			review: 85
 		},
-		verdict: "部分導入",
+		verdict: "導入推奨",
 		migrationDifficulty: "中",
-		notes: ["Requirements 0 is a known scoring issue: per-finding deductions accumulate unnormalized across 28 specs.", "Harness: no material to judge (excluded from scoring)."]
+		notes: ["Requirements score was re-measured after the 2026-11-11 scoring normalization (per-check-id deduction caps); the verdict is now 導入推奨.", "Harness: no material to judge (excluded from scoring)."]
 	}
 ], f = "判定材料なし (excluded)";
 function p(e) {

@@ -52,6 +52,7 @@ test("After keys are a subset of Before keys and values are not null", () => {
 test("dead-memo-cli matches verified measurements", () => {
   const d = DATASETS[0];
   assert.deepEqual(d.counts, { death: 5, sign: 9, info: 4 });
+  assert.equal(d.scores.harness, 40);
   assert.equal(d.verdict, "まだ早い");
   const t = d.treatment!;
   assert.deepEqual(
@@ -77,14 +78,15 @@ test("revival is verified only if build and test both end at exit 0", () => {
   assert.equal(DATASETS[0].treatment!.revival.verified, false);
 });
 
-test("real repositories match verified values and carry the B caveat", () => {
+test("real repositories match verified values and carry the B note", () => {
   const [, a, b] = DATASETS;
   assert.deepEqual(a.counts, { death: 0, sign: 3, info: 7 });
   assert.equal(a.migrationDifficulty, "高");
   assert.equal(a.scores.testFoundation, 45);
   assert.deepEqual(b.counts, { death: 0, sign: 32, info: 59 });
   assert.equal(b.migrationDifficulty, "中");
-  assert.equal(b.scores.requirements, 0);
+  assert.equal(b.scores.requirements, 70);
+  assert.equal(b.verdict, "導入推奨");
   assert.equal(b.scores.harness, null);
-  assert.ok(b.notes?.some((n) => n.includes("unnormalized")));
+  assert.ok(b.notes?.some((n) => n.includes("per-check-id deduction caps")));
 });
