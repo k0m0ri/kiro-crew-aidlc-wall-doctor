@@ -148,7 +148,10 @@ describe("planTreatments", () => {
       (dir) => {
         const plan = planTreatments(runDiagnosis(dir), failing);
         assert.ok(!plan.proposals.some((p) => p.kind === "fix-rename-miss"));
-        assert.match(plan.manual[0]!.reason, /no unused import or exported symbol/);
+        assert.match(
+          plan.manual[0]!.reason,
+          /no unused import or exported symbol/,
+        );
       },
     );
   });
