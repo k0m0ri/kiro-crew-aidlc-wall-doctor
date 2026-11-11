@@ -258,9 +258,43 @@ function triggerFinding(
   };
 }
 
+/** IDE-era legacy hook files: any `*.kiro.hook`, plus `.kiro/hooks/*.hook`. */
+function legacyHookFiles(repo: Repo): string[] {
+  const found = new Set<string>();
+  for (const f of repo.walk("")) {
+    if (f.endsWith(".kiro.hook")) found.add(f);
+  }
+  for (const n of repo.list(HOOKS_DIR)) {
+    if (n.endsWith(".hook") && repo.isFile(`${HOOKS_DIR}/${n}`))
+      found.add(`${HOOKS_DIR}/${n}`);
+  }
+  return [...found].sort();
+}
+
+function legacyHookFinding(repo: Repo, files: string[]): Finding {
+  return {
+    axis: AXIS,
+    id: "H3",
+    severity: "sign",
+    title: `legacy hook format（IDE時代の .hook ファイル ${files.length} 件）— v1 JSON 形式への移行を推奨`,
+    meaning: H3_MEANING,
+    evidence: files.map((file) =>
+      repo.read(file) === undefined
+        ? { file, note: "読み取れないファイル（内容は未検証）" }
+        : { file, note: "legacy .hook 形式" },
+    ),
+    detail:
+      "IDE 時代のレガシー hook 形式。現在の Kiro CLI v3 / Kiro Web では実行されないため、v1 JSON 形式への移行を推奨。",
+  };
+}
+
 /** H3: hooks follow the v1 standalone schema. */
 export function checkH3(repo: Repo): Finding[] {
   const files = jsonFiles(repo, HOOKS_DIR);
+  const legacy = legacyHookFiles(repo);
+  if (files.length === 0 && legacy.length > 0) {
+    return [legacyHookFinding(repo, legacy)];
+  }
   if (files.length === 0) {
     return [
       {
@@ -381,6 +415,7 @@ export function checkH3(repo: Repo): Finding[] {
       }
     });
   }
+  if (legacy.length > 0) out.push(legacyHookFinding(repo, legacy));
   if (out.length === 0) {
     out.push({
       axis: AXIS,
