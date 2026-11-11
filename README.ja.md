@@ -59,7 +59,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 - インストールスクリプトを無効化（`ignore-scripts=true`。対象コピーへのインストールも `--ignore-scripts`）。
 - `package-lock.json` をコミット。CI は `npm ci` と `npm audit signatures` を実行。
 
-すべての PR は GitHub Actions 上の Claude Code（`.github/workflows/claude-review.yml`）による自動レビューも受けます。メンテナの Claude Pro サブスクリプションを `CLAUDE_CODE_OAUTH_TOKEN` リポジトリシークレット経由で使っています。
+Claude Code による自動レビューのワークフロー（`.github/workflows/claude-review.yml`）は配置済みですが、`CLAUDE_CODE_OAUTH_TOKEN` リポジトリシークレットが未登録のため、まだ有効化されていません。登録が完了するまでは、メンテナがすべての PR をレビューします。
 
 ## 既知の限界
 

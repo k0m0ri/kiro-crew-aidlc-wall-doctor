@@ -57,7 +57,7 @@ Dependency policy:
 - Install scripts are disabled (`ignore-scripts=true`, and `--ignore-scripts` for installs in target copies).
 - `package-lock.json` is committed; CI installs with `npm ci` and verifies signatures with `npm audit signatures`.
 
-Every PR is also reviewed automatically by Claude Code via GitHub Actions (`.github/workflows/claude-review.yml`), using the maintainer's Claude Pro subscription through the `CLAUDE_CODE_OAUTH_TOKEN` repository secret.
+A workflow for automatic Claude Code review (`.github/workflows/claude-review.yml`) is in place, but it is not active yet: it needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret, which has not been registered. Until that is done, the maintainer reviews every PR.
 
 ## Known limits
 
