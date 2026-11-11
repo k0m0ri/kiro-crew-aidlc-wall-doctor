@@ -82,6 +82,7 @@ jobs:
         with:
           inputs: .github/workflows/
           config: .github/zizmor.yml
+          version: 1.32.0
           # report as annotations; SARIF upload would need security-events: write
           advanced-security: false
           annotations: true
