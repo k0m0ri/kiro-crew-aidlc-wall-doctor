@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          # package.json engines.node is ">=22.18.0"; no .nvmrc present
+          node-version: '22.18.0'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Typecheck (ui)
+        run: npm run typecheck
+
+      - name: Typecheck (core)
+        run: npm run typecheck:core
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify ui/dist matches committed bundle
+        run: |
+          status="$(git status --porcelain -- ui/dist)"
+          if [ -n "$status" ]; then
+            echo "ui/dist differs from the committed bundle:"
+            echo "$status"
+            exit 1
+          fi
