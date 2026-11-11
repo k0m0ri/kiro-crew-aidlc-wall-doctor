@@ -14,6 +14,8 @@ import {
   computeDifficulty,
   computeVerdict,
   projectScore,
+  excludedCount,
+  evaluateFindings,
   runEvaluation,
   scoreFindings,
   toJson,
@@ -78,6 +80,99 @@ describe("scoring", () => {
     );
     assert.equal(projectScore([f("a", "sign")]), 100);
     assert.equal(projectScore([f("a", "no-material")]), null);
+  });
+});
+
+describe("per-check-id deduction caps", () => {
+  const many = (n: number, id: string, sev: Severity) =>
+    Array.from({ length: n }, () => f(id, sev));
+  test("20 specs each with only an R2 sign: requirements axis = 85", () => {
+    const res = evaluateFindings(
+      many(20, "R2", "sign").map((x) => ({ ...x, axis: "requirements" })),
+      { tests: [], review: [] },
+      [],
+    );
+    const req = res.axes.find((a) => a.key === "requirements");
+    assert.equal(req?.score, 85);
+    assert.equal(req?.projected, 100);
+    assert.equal(req?.excluded, 19);
+    assert.match(
+      renderEvaluationReport({
+        ...res,
+        target: "t",
+        repoName: "t",
+        timestamp: "x",
+        targetState: "s",
+      }),
+      /スコア算入外の重複指摘: 19件（同一チェックIDの繰り返し）/,
+    );
+  });
+  test("three same-id death findings stop at -80", () => {
+    assert.equal(scoreFindings(many(3, "R2", "death-cause-likely")), 20);
+    assert.equal(scoreFindings(many(2, "R2", "death-cause-likely")), 20);
+    assert.equal(excludedCount(many(3, "R2", "death-cause-likely")), 1);
+    assert.equal(projectScore(many(3, "R2", "death-cause-likely")), 100);
+  });
+  test("different check ids still add up; info is never capped or counted", () => {
+    assert.equal(
+      scoreFindings([
+        ...many(3, "R2", "death-cause-likely"),
+        ...many(4, "R4", "sign"),
+        ...many(5, "R9", "info"),
+      ]),
+      5,
+    );
+    assert.equal(
+      excludedCount([...many(5, "R9", "info"), f("x", "no-material")]),
+      0,
+    );
+  });
+  test("no excluded line in the report when nothing is capped", () => {
+    const res = evaluateFindings([], { tests: [], review: [] }, []);
+    const md = renderEvaluationReport({
+      ...res,
+      target: "t",
+      repoName: "t",
+      timestamp: "x",
+      targetState: "s",
+    });
+    assert.doesNotMatch(md, /スコア算入外の重複指摘/);
+    assert.ok(md.includes("繰り返し回数は測らない"));
+  });
+  test("dead-memo-equivalent axis scores are unchanged: 0/0/25/85/85, まだ早い", () => {
+    const sevs = (ids: string[], sev: Severity) => ids.map((i) => f(i, sev));
+    const conventions = [
+      ...sevs(["C2", "C2"], "death-cause-likely"),
+      ...sevs(["C1", "C3"], "sign"),
+    ];
+    const requirements = [
+      ...sevs(["R2", "R5"], "death-cause-likely"),
+      ...sevs(["R3", "R4"], "sign"),
+    ];
+    const harness = sevs(["H1", "H2", "H3", "H4", "H5"], "sign");
+    const scores = {
+      conventions: scoreFindings(conventions),
+      requirements: scoreFindings(requirements),
+      harness: scoreFindings(harness),
+      tests: 85,
+      review: 85,
+    };
+    assert.deepEqual(scores, {
+      conventions: 0,
+      requirements: 0,
+      harness: 25,
+      tests: 85,
+      review: 85,
+    });
+    assert.equal(computeVerdict(scores).label, "まだ早い");
+  });
+  test("healthy-mini stays 導入推奨 with unchanged axis scores", () => {
+    const res = runEvaluation(FIXTURE, new Date("2026-11-10T00:00:00Z"));
+    assert.equal(res.verdict.label, "導入推奨");
+    assert.deepEqual(
+      res.axes.map((a) => a.score),
+      [100, 100, 85, 70, 85],
+    );
   });
 });
 
