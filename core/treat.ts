@@ -291,12 +291,41 @@ function doctorBinPath(): string {
   return join(root, "node_modules", ".bin");
 }
 
+/** Install invocation shared by the planning build check and the verification steps. */
+export const INSTALL_COMMAND = "npm";
+export const INSTALL_ARGS = [
+  "install",
+  "--ignore-scripts",
+  "--no-audit",
+  "--no-fund",
+];
+
+/**
+ * Install dependencies (scripts disabled) inside a disposable scratch copy, so
+ * tsc sees the same conditions as the Before/After verification steps.
+ */
+function installInScratch(scratchDir: string): BuildCheckResult {
+  const r = spawnSync(INSTALL_COMMAND, INSTALL_ARGS, {
+    cwd: scratchDir,
+    encoding: "utf8",
+    timeout: 600_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return {
+    exitCode: r.status ?? 1,
+    output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}`,
+  };
+}
+
 export function defaultBuildCheck(scratchDir: string): BuildCheckResult {
+  const install = installInScratch(scratchDir);
+  if (install.exitCode !== 0) return install;
   const sep = process.platform === "win32" ? ";" : ":";
   const r = spawnSync("npx", ["--no-install", "tsc", "--noEmit"], {
     cwd: scratchDir,
     encoding: "utf8",
     timeout: 300_000,
+    maxBuffer: 64 * 1024 * 1024,
     env: {
       ...process.env,
       PATH: `${join(scratchDir, "node_modules", ".bin")}${sep}${doctorBinPath()}${sep}${process.env.PATH ?? ""}`,

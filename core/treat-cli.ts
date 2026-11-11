@@ -9,6 +9,8 @@ import { runDiagnosis } from "./run.ts";
 import { runEvaluation } from "./evaluation.ts";
 import {
   applyTreatments,
+  INSTALL_ARGS,
+  INSTALL_COMMAND,
   makeScratchCopy,
   planTreatments,
   rmScratch,
@@ -57,11 +59,7 @@ function tail(s: string, max = 20): string {
 /** Build + test status steps used for BEFORE (pristine) and AFTER. */
 export function runBuildSteps(dir: string, run: StepRunner): StepResult[] {
   const steps: [string, string, string[]][] = [
-    [
-      "install",
-      "npm",
-      ["install", "--ignore-scripts", "--no-audit", "--no-fund"],
-    ],
+    ["install", INSTALL_COMMAND, INSTALL_ARGS],
     ["build", "npm", ["run", "build"]],
     ["test", "npm", ["test"]],
   ];
