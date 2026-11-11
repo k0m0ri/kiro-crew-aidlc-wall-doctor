@@ -7,7 +7,7 @@ export default tseslint.config(
     ignores: ["node_modules", "ui/dist", "fixtures/**"],
   },
   {
-    files: ["core/**/*.ts", "ui/src/**/*.{ts,tsx}"],
+    files: ["core/**/*.ts", "scripts/**/*.ts", "ui/src/**/*.{ts,tsx}"],
     extends: [tseslint.configs.recommended],
   },
   {

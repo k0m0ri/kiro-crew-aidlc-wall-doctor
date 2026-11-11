@@ -34,14 +34,9 @@ export function renderEvaluationReport(r: EvaluationResult): string {
   L.push("");
 
   L.push("## 軸別の評価", "");
-  L.push("| 軸 | スコア | 投影（修正後・測定値ではない） |", "|---|---|---|");
-  for (const a of r.axes)
-    L.push(`| ${a.label} | ${show(a.score)} | 投影 ${show(a.projected)} |`);
-  L.push(
-    "",
-    "※ 「投影」は死因濃厚・兆候の所見が解消されたと仮定した計算値であり、測定値ではない。",
-    "",
-  );
+  L.push("| 軸 | スコア |", "|---|---|");
+  for (const a of r.axes) L.push(`| ${a.label} | ${show(a.score)} |`);
+  L.push("");
   const excluded = r.axes.reduce((n, a) => n + a.excluded, 0);
   if (excluded > 0)
     L.push(
@@ -50,10 +45,7 @@ export function renderEvaluationReport(r: EvaluationResult): string {
     );
   L.push(`※ ${CAP_RATIONALE}`, "");
   for (const a of r.axes) {
-    L.push(
-      `### ${a.label}（${show(a.score)} / 投影 ${show(a.projected)}）`,
-      "",
-    );
+    L.push(`### ${a.label}（${show(a.score)}）`, "");
     for (const f of a.findings) {
       const ev = f.evidence
         .map((e) =>

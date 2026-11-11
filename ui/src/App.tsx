@@ -1,14 +1,20 @@
 import { useState } from "react";
 import { Badge, Btn, Card, CardTitle, PageHeader } from "@kirocrew/app-sdk/ui";
+import { DATASETS } from "./data/dashboard-data";
 import {
   AXIS_KEYS,
   AXIS_LABELS,
-  DATASETS,
+  AXIS_LABELS_JA,
   type Dataset,
   type Score,
-} from "./data/dashboard-data";
+} from "./data/types";
 
-const NO_MATERIAL = "判定材料なし (excluded)";
+const NO_MATERIAL = "no material (excluded)";
+
+/** Small supplementary Japanese annotation next to an English label. */
+function Ja({ children }: { children: string }) {
+  return <span className="text-xs text-muted"> {children}</span>;
+}
 
 function show(score: Score | undefined): string {
   if (score === undefined) return "—";
@@ -21,7 +27,10 @@ function ScoreCards({ d, approved }: { d: Dataset; approved: boolean }) {
     <div className="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mb-6">
       {AXIS_KEYS.map((axis) => (
         <Card key={axis}>
-          <CardTitle>{AXIS_LABELS[axis]}</CardTitle>
+          <CardTitle>
+            {AXIS_LABELS[axis]}
+            <Ja>{AXIS_LABELS_JA[axis]}</Ja>
+          </CardTitle>
           <p className="text-sm">
             Before: <strong>{show(d.scores[axis])}</strong>
           </p>
@@ -90,7 +99,7 @@ function Treatment({ d }: { d: Dataset }) {
               <p className="text-sm text-muted">{p.detail}</p>
             </div>
             {approved[p.id] ? (
-              <Badge>承認済み（デモ表示）</Badge>
+              <Badge>Approved (demo display)</Badge>
             ) : (
               <Btn onClick={() => setApproved((s) => ({ ...s, [p.id]: true }))}>
                 Approve
@@ -119,9 +128,25 @@ function Summary({ d }: { d: Dataset }) {
     <div className="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mb-6">
       <Card>
         <CardTitle>Findings</CardTitle>
-        <p className="text-sm">死因濃厚 / Death cause: {d.counts.death}</p>
-        <p className="text-sm">兆候 / Sign: {d.counts.sign}</p>
-        <p className="text-sm">情報 / Info: {d.counts.info}</p>
+        <p className="text-sm">
+          Death cause: {d.counts.death}
+          <Ja>死因濃厚</Ja>
+        </p>
+        <p className="text-sm">
+          Sign: {d.counts.sign}
+          <Ja>兆候</Ja>
+        </p>
+        <p className="text-sm">
+          Info: {d.counts.info}
+          <Ja>情報</Ja>
+        </p>
+        <p className="text-sm">
+          No material: {d.counts.noMaterial}
+          <Ja>判定材料なし</Ja>
+        </p>
+        <p className="text-sm text-muted">
+          Duplicates excluded from scores: {d.excluded}
+        </p>
       </Card>
       <Card>
         <CardTitle>Verdict</CardTitle>
@@ -130,8 +155,8 @@ function Summary({ d }: { d: Dataset }) {
         </p>
         {d.migrationDifficulty && (
           <p className="text-sm">
-            移行難易度 / Migration difficulty:{" "}
-            <Badge>{d.migrationDifficulty}</Badge>
+            Migration difficulty: <Badge>{d.migrationDifficulty}</Badge>
+            <Ja>移行難易度</Ja>
           </p>
         )}
       </Card>

@@ -12,5 +12,5 @@
     "noUncheckedIndexedAccess": false,
     "types": ["node"]
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts", "../scripts/**/*.ts", "../ui/src/data/types.ts"]
 }

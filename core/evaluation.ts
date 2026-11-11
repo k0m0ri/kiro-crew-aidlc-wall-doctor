@@ -711,8 +711,11 @@ export function toJson(r: EvaluationResult): unknown {
       label: a.label,
       score: a.score,
       projected: a.projected,
+      excluded: a.excluded,
       findings: [...new Set(a.findings.map((f) => f.id))],
     })),
+    /** Total duplicate findings reported but not counted in any axis score. */
+    excluded: r.axes.reduce((n, a) => n + a.excluded, 0),
     verdict: r.verdict.label,
     verdictKey: r.verdict.key,
     verdictReasons: r.verdict.reasons,

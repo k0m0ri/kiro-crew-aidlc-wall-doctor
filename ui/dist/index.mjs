@@ -3,29 +3,25 @@ import { Badge as t, Btn as n, Card as r, CardTitle as i, PageHeader as a } from
 import { Fragment as o, jsx as s, jsxs as c } from "react/jsx-runtime";
 // ui/src/data/dashboard-data.ts
 var l = [
-	"conventions",
-	"requirements",
-	"harness",
-	"testFoundation",
-	"review"
-], u = {
-	conventions: "規約 / Conventions",
-	requirements: "要件 / Requirements",
-	harness: "ハーネス / Harness",
-	testFoundation: "テスト基盤 / Test foundation",
-	review: "レビュー体制 / Review"
-}, d = [
 	{
 		id: "dead-memo-cli",
 		tabLabel: "dead-memo-cli (demo)",
 		targetName: "dead-memo-cli",
-		meta: ["Demo fixture", "Diagnosis: untreated"],
+		meta: [
+			"Demo fixture",
+			"Diagnosis: untreated",
+			"1 spec",
+			"Last commit: 2026-11-10",
+			"Diagnosed read-only on 2026-11-11"
+		],
 		status: "Untreated",
 		counts: {
 			death: 5,
 			sign: 9,
-			info: 4
+			info: 4,
+			noMaterial: 0
 		},
+		excluded: 2,
 		scores: {
 			conventions: 0,
 			requirements: 0,
@@ -33,7 +29,9 @@ var l = [
 			testFoundation: 85,
 			review: 85
 		},
-		verdict: "まだ早い",
+		verdict: "too early",
+		migrationDifficulty: "high",
+		notes: ["2 duplicate findings are reported but not counted in the scores (per-check-id deduction caps)."],
 		treatment: {
 			proposals: [{
 				id: "t1",
@@ -47,7 +45,7 @@ var l = [
 			after: {
 				scores: { conventions: 70 },
 				deathCount: 2,
-				verdict: "部分導入",
+				verdict: "partial adoption",
 				build: {
 					before: 2,
 					after: 0
@@ -67,22 +65,28 @@ var l = [
 		id: "kiro-mobile-bridge",
 		tabLabel: "A: kiro-mobile-bridge",
 		targetName: "4regab/kiro-mobile-bridge",
-		meta: ["Last commit: 2026-04-06", "Diagnosed read-only on 2026-11-11"],
+		meta: [
+			"1 spec",
+			"Last commit: 2026-04-05",
+			"Diagnosed read-only on 2026-11-11"
+		],
 		status: "Real repository",
 		counts: {
 			death: 0,
-			sign: 3,
-			info: 7
+			sign: 4,
+			info: 7,
+			noMaterial: 3
 		},
+		excluded: 0,
 		scores: {
 			conventions: 85,
 			requirements: 85,
-			harness: 85,
+			harness: 70,
 			testFoundation: 45,
 			review: 85
 		},
-		verdict: "部分導入",
-		migrationDifficulty: "高"
+		verdict: "partial adoption",
+		migrationDifficulty: "high"
 	},
 	{
 		id: "saga-bus-navigator",
@@ -90,15 +94,18 @@ var l = [
 		targetName: "midnight480/saga-bus-navigator",
 		meta: [
 			"Active control repository",
-			"Diagnosed read-only on 2026-11-11",
-			"28 specs"
+			"28 specs",
+			"Last commit: 2026-11-01",
+			"Diagnosed read-only on 2026-11-11"
 		],
 		status: "Real repository",
 		counts: {
 			death: 0,
 			sign: 32,
-			info: 59
+			info: 59,
+			noMaterial: 31
 		},
+		excluded: 29,
 		scores: {
 			conventions: 85,
 			requirements: 70,
@@ -106,36 +113,60 @@ var l = [
 			testFoundation: 100,
 			review: 85
 		},
-		verdict: "導入推奨",
-		migrationDifficulty: "中",
-		notes: ["Requirements score was re-measured after the 2026-11-11 scoring normalization (per-check-id deduction caps); the verdict is now 導入推奨.", "Harness: no material to judge (excluded from scoring)."]
+		verdict: "ready",
+		migrationDifficulty: "medium",
+		notes: ["Harness: no material to judge (excluded from scoring).", "29 duplicate findings are reported but not counted in the scores (per-check-id deduction caps)."]
 	}
-], f = "判定材料なし (excluded)";
-function p(e) {
-	return e === void 0 ? "—" : e === null ? f : String(e);
+], u = [
+	"conventions",
+	"requirements",
+	"harness",
+	"testFoundation",
+	"review"
+], d = {
+	conventions: "Conventions",
+	requirements: "Requirements",
+	harness: "Harness",
+	testFoundation: "Test foundation",
+	review: "Review"
+}, f = {
+	conventions: "規約",
+	requirements: "要件",
+	harness: "ハーネス",
+	testFoundation: "テスト基盤",
+	review: "レビュー体制"
+}, p = "no material (excluded)";
+function m({ children: e }) {
+	return /* @__PURE__ */ c("span", {
+		className: "text-xs text-muted",
+		children: [" ", e]
+	});
 }
-function m({ d: e, approved: t }) {
+function h(e) {
+	return e === void 0 ? "—" : e === null ? p : String(e);
+}
+function g({ d: e, approved: t }) {
 	let n = t ? e.treatment?.after.scores : void 0;
 	return /* @__PURE__ */ s("div", {
 		className: "grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mb-6",
-		children: l.map((t) => /* @__PURE__ */ c(r, { children: [
-			/* @__PURE__ */ s(i, { children: u[t] }),
+		children: u.map((t) => /* @__PURE__ */ c(r, { children: [
+			/* @__PURE__ */ c(i, { children: [d[t], /* @__PURE__ */ s(m, { children: f[t] })] }),
 			/* @__PURE__ */ c("p", {
 				className: "text-sm",
-				children: ["Before: ", /* @__PURE__ */ s("strong", { children: p(e.scores[t]) })]
+				children: ["Before: ", /* @__PURE__ */ s("strong", { children: h(e.scores[t]) })]
 			}),
 			n && /* @__PURE__ */ c("p", {
 				className: "text-sm",
 				children: [
 					"After:",
 					" ",
-					/* @__PURE__ */ s("strong", { children: t in n ? p(n[t]) : "— (not re-measured)" })
+					/* @__PURE__ */ s("strong", { children: t in n ? h(n[t]) : "— (not re-measured)" })
 				]
 			})
 		] }, t))
 	});
 }
-function h({ d: e }) {
+function _({ d: e }) {
 	let n = e.treatment;
 	if (!n) return null;
 	let a = n.after;
@@ -164,9 +195,9 @@ function h({ d: e }) {
 			className: "text-sm",
 			children: [
 				"conventions: ",
-				p(e.scores.conventions),
+				h(e.scores.conventions),
 				" → ",
-				p(a.scores.conventions)
+				h(a.scores.conventions)
 			]
 		}),
 		/* @__PURE__ */ c("p", {
@@ -201,15 +232,15 @@ function h({ d: e }) {
 		})
 	] });
 }
-function g({ d: a }) {
+function v({ d: a }) {
 	let [l, u] = e({}), d = a.treatment;
-	if (!d) return /* @__PURE__ */ s(m, {
+	if (!d) return /* @__PURE__ */ s(g, {
 		d: a,
 		approved: !1
 	});
 	let f = d.proposals.every((e) => l[e.id]);
 	return /* @__PURE__ */ c(o, { children: [
-		/* @__PURE__ */ s(m, {
+		/* @__PURE__ */ s(g, {
 			d: a,
 			approved: f
 		}),
@@ -230,7 +261,7 @@ function g({ d: a }) {
 						className: "text-sm text-muted",
 						children: e.detail
 					})]
-				}), l[e.id] ? /* @__PURE__ */ s(t, { children: "承認済み（デモ表示）" }) : /* @__PURE__ */ s(n, {
+				}), l[e.id] ? /* @__PURE__ */ s(t, { children: "Approved (demo display)" }) : /* @__PURE__ */ s(n, {
 					onClick: () => u((t) => ({
 						...t,
 						[e.id]: !0
@@ -245,26 +276,50 @@ function g({ d: a }) {
 		] }),
 		f && /* @__PURE__ */ s("div", {
 			className: "mt-6",
-			children: /* @__PURE__ */ s(h, { d: a })
+			children: /* @__PURE__ */ s(_, { d: a })
 		})
 	] });
 }
-function _({ d: e }) {
+function y({ d: e }) {
 	return /* @__PURE__ */ c("div", {
 		className: "grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mb-6",
 		children: [/* @__PURE__ */ c(r, { children: [
 			/* @__PURE__ */ s(i, { children: "Findings" }),
 			/* @__PURE__ */ c("p", {
 				className: "text-sm",
-				children: ["死因濃厚 / Death cause: ", e.counts.death]
+				children: [
+					"Death cause: ",
+					e.counts.death,
+					/* @__PURE__ */ s(m, { children: "死因濃厚" })
+				]
 			}),
 			/* @__PURE__ */ c("p", {
 				className: "text-sm",
-				children: ["兆候 / Sign: ", e.counts.sign]
+				children: [
+					"Sign: ",
+					e.counts.sign,
+					/* @__PURE__ */ s(m, { children: "兆候" })
+				]
 			}),
 			/* @__PURE__ */ c("p", {
 				className: "text-sm",
-				children: ["情報 / Info: ", e.counts.info]
+				children: [
+					"Info: ",
+					e.counts.info,
+					/* @__PURE__ */ s(m, { children: "情報" })
+				]
+			}),
+			/* @__PURE__ */ c("p", {
+				className: "text-sm",
+				children: [
+					"No material: ",
+					e.counts.noMaterial,
+					/* @__PURE__ */ s(m, { children: "判定材料なし" })
+				]
+			}),
+			/* @__PURE__ */ c("p", {
+				className: "text-sm text-muted",
+				children: ["Duplicates excluded from scores: ", e.excluded]
 			})
 		] }), /* @__PURE__ */ c(r, { children: [
 			/* @__PURE__ */ s(i, { children: "Verdict" }),
@@ -275,41 +330,41 @@ function _({ d: e }) {
 			e.migrationDifficulty && /* @__PURE__ */ c("p", {
 				className: "text-sm",
 				children: [
-					"移行難易度 / Migration difficulty:",
-					" ",
-					/* @__PURE__ */ s(t, { children: e.migrationDifficulty })
+					"Migration difficulty: ",
+					/* @__PURE__ */ s(t, { children: e.migrationDifficulty }),
+					/* @__PURE__ */ s(m, { children: "移行難易度" })
 				]
 			})
 		] })]
 	});
 }
-function v() {
-	let [t, l] = e(d[0].id), u = d.find((e) => e.id === t) ?? d[0];
+function b() {
+	let [t, u] = e(l[0].id), d = l.find((e) => e.id === t) ?? l[0];
 	return /* @__PURE__ */ c(o, { children: [/* @__PURE__ */ s(a, {
 		title: "AI-DLC Wall Doctor",
-		subtitle: `Target: ${u.targetName} — ${u.meta.join(" · ")}`
+		subtitle: `Target: ${d.targetName} — ${d.meta.join(" · ")}`
 	}), /* @__PURE__ */ c("div", {
 		className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0",
 		children: [
 			/* @__PURE__ */ s("div", {
 				className: "flex gap-2 mb-6",
 				role: "tablist",
-				children: d.map((e) => /* @__PURE__ */ s(n, {
-					onClick: () => l(e.id),
+				children: l.map((e) => /* @__PURE__ */ s(n, {
+					onClick: () => u(e.id),
 					disabled: e.id === t,
 					children: e.tabLabel
 				}, e.id))
 			}),
-			/* @__PURE__ */ s(_, { d: u }),
-			u.notes && /* @__PURE__ */ c(r, { children: [/* @__PURE__ */ s(i, { children: "Notes" }), u.notes.map((e) => /* @__PURE__ */ c("p", {
+			/* @__PURE__ */ s(y, { d }),
+			d.notes && /* @__PURE__ */ c(r, { children: [/* @__PURE__ */ s(i, { children: "Notes" }), d.notes.map((e) => /* @__PURE__ */ c("p", {
 				className: "text-sm",
 				children: ["⚠ ", e]
 			}, e))] }),
 			/* @__PURE__ */ s("div", {
 				className: "mt-6",
-				children: /* @__PURE__ */ s(g, { d: u })
-			}, u.id)
+				children: /* @__PURE__ */ s(v, { d })
+			}, d.id)
 		]
 	})] });
 }
-export { v as default };
+export { b as default };
