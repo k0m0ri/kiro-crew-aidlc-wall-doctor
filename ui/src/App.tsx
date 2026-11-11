@@ -54,7 +54,15 @@ function AfterPanel({ d }: { d: Dataset }) {
   const a = t.after;
   return (
     <Card>
-      <CardTitle>After (measured on a copy, demo display)</CardTitle>
+      <CardTitle>
+        After (measured on a copy, demo display)
+        {t.revival.verified && (
+          <>
+            {" "}
+            <Badge>Revival verified</Badge>
+          </>
+        )}
+      </CardTitle>
       <p className="text-sm">
         build exit: {a.build.before} → {a.build.after}
       </p>
