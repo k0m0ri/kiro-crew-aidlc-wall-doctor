@@ -13,9 +13,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, posix, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isInside } from "./cli.ts";
 import { isRecord, openRepo, parseJson } from "./repo.ts";
 import type { Repo } from "./repo.ts";
@@ -286,9 +286,21 @@ export function nearMatches(stale: string, exports: Set<string>): string[] {
   return out.sort();
 }
 
-function doctorBinPath(): string {
-  const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-  return join(root, "node_modules", ".bin");
+/**
+ * Absolute path to the `tsc` entry of the TypeScript compiler installed in
+ * wall-doctor itself (package alias `@typescript/native`), resolved relative
+ * to this module. It is run with the current Node executable, so it does not
+ * depend on npx, PATH, or any global install.
+ */
+export function doctorTscPath(): string {
+  const require = createRequire(import.meta.url);
+  const pkgJson = require.resolve("@typescript/native/package.json");
+  const pkg = JSON.parse(readFileSync(pkgJson, "utf8")) as {
+    bin?: string | Record<string, string>;
+  };
+  const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.["tsc"];
+  if (!bin) throw new Error(`no tsc bin in ${pkgJson}`);
+  return resolve(dirname(pkgJson), bin);
 }
 
 /** Install invocation shared by the planning build check and the verification steps. */
@@ -320,16 +332,17 @@ function installInScratch(scratchDir: string): BuildCheckResult {
 export function defaultBuildCheck(scratchDir: string): BuildCheckResult {
   const install = installInScratch(scratchDir);
   if (install.exitCode !== 0) return install;
-  const sep = process.platform === "win32" ? ";" : ":";
-  const r = spawnSync("npx", ["--no-install", "tsc", "--noEmit"], {
+  let tsc: string;
+  try {
+    tsc = doctorTscPath();
+  } catch (e) {
+    return { exitCode: 1, output: String(e) };
+  }
+  const r = spawnSync(process.execPath, [tsc, "--noEmit"], {
     cwd: scratchDir,
     encoding: "utf8",
     timeout: 300_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: {
-      ...process.env,
-      PATH: `${join(scratchDir, "node_modules", ".bin")}${sep}${doctorBinPath()}${sep}${process.env.PATH ?? ""}`,
-    },
   });
   return { exitCode: r.status ?? 1, output: `${r.stdout}${r.stderr}` };
 }
