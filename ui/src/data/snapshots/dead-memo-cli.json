@@ -1,0 +1,216 @@
+{
+  "provenance": {
+    "repository": "k0m0ri/dead-memo-cli",
+    "measuredOn": "2026-11-11",
+    "engineCommit": "9fceb418d77ee8ff26d0501c73e8fa53594fbd7e",
+    "targetCommit": "b59c49a035acf6b1fc0ef7bcc036e64c989dc8cb",
+    "targetCommitDate": "2026-11-10",
+    "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)",
+    "caveats": [
+      "Diagnosis/evaluation are measured on the untreated fixture by the current engine.",
+      "The treatment block is a RECORDED value from the earlier treatment measurement report (not re-run in this snapshot): build exit 2->0, test exit 1->1, conventions 70, 2 death causes remaining, verdict partial adoption."
+    ]
+  },
+  "display": {
+    "id": "dead-memo-cli",
+    "tabLabel": "dead-memo-cli (demo)",
+    "targetName": "dead-memo-cli",
+    "status": "Untreated",
+    "meta": [
+      "Demo fixture",
+      "Diagnosis: untreated"
+    ]
+  },
+  "diagnosis": {
+    "death": 5,
+    "sign": 9,
+    "info": 4,
+    "noMaterial": 0
+  },
+  "evaluation": {
+    "target": "/projects/sandbox/_targets/dead-memo-cli",
+    "timestamp": "2026-11-11T00:00:00.000Z",
+    "axes": [
+      {
+        "key": "conventions",
+        "label": "規約の整備度",
+        "score": 0,
+        "projected": 100,
+        "excluded": 1,
+        "findings": [
+          "C1",
+          "C2",
+          "C3",
+          "C4"
+        ]
+      },
+      {
+        "key": "requirements",
+        "label": "要件・specの規律",
+        "score": 0,
+        "projected": 100,
+        "excluded": 0,
+        "findings": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ]
+      },
+      {
+        "key": "harness",
+        "label": "ハーネスの健全性",
+        "score": 40,
+        "projected": 100,
+        "excluded": 1,
+        "findings": [
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ]
+      },
+      {
+        "key": "tests",
+        "label": "テスト基盤",
+        "score": 85,
+        "projected": 100,
+        "excluded": 0,
+        "findings": [
+          "T1",
+          "T3",
+          "T4"
+        ]
+      },
+      {
+        "key": "review",
+        "label": "レビュー体制",
+        "score": 85,
+        "projected": 100,
+        "excluded": 0,
+        "findings": [
+          "V1"
+        ]
+      }
+    ],
+    "excluded": 2,
+    "verdict": "まだ早い",
+    "verdictKey": "not-yet",
+    "verdictReasons": [
+      "規則「規約の整備度 または テスト基盤 が 40 未満」が成立: 規約の整備度=0"
+    ],
+    "migration": {
+      "assets": [
+        {
+          "path": ".kiro/agents/reviewer.json",
+          "classification": "手作業が要る",
+          "evidence": [
+            "H2",
+            "H5"
+          ],
+          "evidenceDetail": [
+            "H2: allowedTools に web_* が含まれる（v3 自動変換で写せない可能性） (allowedTools: \"web_*\")",
+            "H2: useLegacyMcpJson が指定されている（v3 自動変換で写せない可能性） (useLegacyMcpJson: true)",
+            "H5: denyルールがどこにも定義されていない (deny キーなし（または空）)"
+          ]
+        },
+        {
+          "path": ".kiro/hooks/check.json",
+          "classification": "手作業が要る",
+          "evidence": [
+            "H3"
+          ],
+          "evidenceDetail": [
+            "H3: legacy format / likely non-firing in the current schema（hooks[0].trigger = \"fileEdited\"） (hooks[0].trigger = \"fileEdited\")"
+          ]
+        },
+        {
+          "path": ".kiro/settings/mcp.json",
+          "classification": "手作業が要る",
+          "evidence": [
+            "H4",
+            "H5"
+          ],
+          "evidenceDetail": [
+            "H4: MCP server「memo-index」の command が対象リポジトリに見つからない (mcpServers.memo-index.command = \"memo-index-mcp-server\")",
+            "H5: denyルールがどこにも定義されていない (deny キーなし（または空）)"
+          ]
+        },
+        {
+          "path": ".kiro/steering/product.md",
+          "classification": "残せる",
+          "evidence": [],
+          "evidenceDetail": []
+        },
+        {
+          "path": ".kiro/steering/tech.md",
+          "classification": "破棄すべき",
+          "evidence": [
+            "C2"
+          ],
+          "evidenceDetail": [
+            "C2: (a) steering の Node 16 が実態（engines.node = >=20）と矛盾 (- ランタイム: Node.js 16)",
+            "C2: (b) steering は CommonJS と記述しているが実態は ESM (- モジュール形式: CommonJS（`require` / `module.exports` を使用する）)",
+            "C2: (c) steering は Jest を挙げているが、依存は Vitest (- テスト: Jest)"
+          ]
+        }
+      ],
+      "difficulty": "高",
+      "difficultyRationale": "手作業が要る 3 件 + 破棄すべき 1 件 = 4 件（低: 0件 / 中: 1-3件 / 高: 4件以上）→ 高",
+      "plan": [
+        {
+          "owner": "人",
+          "step": "手作業が要る資産を重大度順に修正する: .kiro/agents/reviewer.json [H2/H5] → .kiro/hooks/check.json [H3] → .kiro/settings/mcp.json [H4/H5]"
+        },
+        {
+          "owner": "人",
+          "step": "破棄すべき資産を破棄して作り直す: .kiro/steering/tech.md [C2]"
+        },
+        {
+          "owner": "人",
+          "step": "基盤を先に直す。基盤を直す前に AI-DLC のプロセス移行・導入を進めない。（スコアの低い順）規約の整備度(0): C2 (a) steering の Node 16 が実態（engines.node = >=20）と矛盾; C2 (b) steering は CommonJS と記述しているが実態は ESM; C2 (c) steering は Jest を挙げているが、依存は Vitest; C1 steering に structure が無い; C3 steering が参照する 3 個のパスが存在しない（確認3件中） → 要件・specの規律(0): R2 .kiro/specs/memo-search/requirements.md: 例外/異常系・非機能・受け入れ条件 の見出しが無い; R5 spec「memo-search」: 一致方式が食い違う（requirements: 部分一致 / design: 前方一致）; R3 未決マーカー（TBD/未定/要確認）が合計2件; R4 spec「memo-search」: 未完了タスク 1/5（最終タスクも未完了） → ハーネスの健全性(40): H2 allowedTools に web_* が含まれる（v3 自動変換で写せない可能性）; H2 useLegacyMcpJson が指定されている（v3 自動変換で写せない可能性）; H3 legacy format / likely non-firing in the current schema（hooks[0].trigger = \"fileEdited\"）; H4 MCP server「memo-index」の command が対象リポジトリに見つからない; H5 denyルールがどこにも定義されていない"
+        },
+        {
+          "owner": "自動",
+          "step": "この評価を再実行して結果を確認する（npm run evaluate -- <targetRepoPath>）"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "specCount": 1
+  },
+  "treatment": {
+    "source": "Recorded from the earlier treatment measurement report (treat run on a copy of dead-memo-cli); not re-measured here.",
+    "proposals": [
+      {
+        "id": "t1",
+        "name": "fix-rename-miss",
+        "detail": "src/memo.ts: formatMemoLine → renderMemoLine"
+      },
+      {
+        "id": "t2",
+        "name": "rewrite-steering-tech",
+        "detail": ".kiro/steering/tech.md rewritten from measured facts"
+      }
+    ],
+    "after": {
+      "scores": {
+        "conventions": 70
+      },
+      "deathCount": 2,
+      "verdictKey": "partial",
+      "build": {
+        "before": 2,
+        "after": 0
+      },
+      "test": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    "revivalNote": "Revival requires build AND test exit 0. The test still fails (exit 1), so revival is NOT verified. Remaining death causes are R2/R5 (requirements axis), out of treatment scope."
+  }
+}

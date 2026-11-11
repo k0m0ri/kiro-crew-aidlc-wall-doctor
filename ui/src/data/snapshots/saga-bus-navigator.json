@@ -1,0 +1,160 @@
+{
+  "provenance": {
+    "repository": "midnight480/saga-bus-navigator",
+    "measuredOn": "2026-11-11",
+    "engineCommit": "9fceb418d77ee8ff26d0501c73e8fa53594fbd7e",
+    "targetCommit": "e04b1838406b0a9854a0c95327c50d93e119f70c",
+    "targetCommitDate": "2026-11-01",
+    "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)"
+  },
+  "display": {
+    "id": "saga-bus-navigator",
+    "tabLabel": "B: saga-bus-navigator",
+    "targetName": "midnight480/saga-bus-navigator",
+    "status": "Real repository",
+    "meta": [
+      "Active control repository"
+    ]
+  },
+  "diagnosis": {
+    "death": 0,
+    "sign": 32,
+    "info": 59,
+    "noMaterial": 31
+  },
+  "evaluation": {
+    "target": "/projects/sandbox/_targets/saga-bus-navigator",
+    "timestamp": "2026-11-11T00:00:00.000Z",
+    "axes": [
+      {
+        "key": "conventions",
+        "label": "規約の整備度",
+        "score": 85,
+        "projected": 100,
+        "excluded": 0,
+        "findings": [
+          "C1",
+          "C2",
+          "C3",
+          "C4"
+        ]
+      },
+      {
+        "key": "requirements",
+        "label": "要件・specの規律",
+        "score": 70,
+        "projected": 100,
+        "excluded": 29,
+        "findings": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5"
+        ]
+      },
+      {
+        "key": "harness",
+        "label": "ハーネスの健全性",
+        "score": null,
+        "projected": null,
+        "excluded": 0,
+        "findings": [
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ]
+      },
+      {
+        "key": "tests",
+        "label": "テスト基盤",
+        "score": 100,
+        "projected": 100,
+        "excluded": 0,
+        "findings": [
+          "T1",
+          "T3",
+          "T4"
+        ]
+      },
+      {
+        "key": "review",
+        "label": "レビュー体制",
+        "score": 85,
+        "projected": 100,
+        "excluded": 0,
+        "findings": [
+          "V1"
+        ]
+      }
+    ],
+    "excluded": 29,
+    "verdict": "導入推奨",
+    "verdictKey": "adopt",
+    "verdictReasons": [
+      "規則「採点された全軸が 70 以上」が成立: 規約の整備度=85, 要件・specの規律=70, テスト基盤=100, レビュー体制=85",
+      "判定材料なし（判定から除外）: ハーネスの健全性"
+    ],
+    "migration": {
+      "assets": [
+        {
+          "path": ".kiro/steering/aws-aidlc-rules/core-workflow.md",
+          "classification": "手作業が要る",
+          "evidence": [
+            "C3",
+            "V1"
+          ],
+          "evidenceDetail": [
+            "C3: steering が参照する 28 個のパスが存在しない（確認36件中） (.aidlc-rule-details)",
+            "V1: レビュー体制の記録が1種類のみ（薄い） (Approval)"
+          ]
+        },
+        {
+          "path": ".kiro/steering/base.md",
+          "classification": "残せる",
+          "evidence": [],
+          "evidenceDetail": []
+        },
+        {
+          "path": ".kiro/steering/product.md",
+          "classification": "残せる",
+          "evidence": [],
+          "evidenceDetail": []
+        },
+        {
+          "path": ".kiro/steering/structure.md",
+          "classification": "手作業が要る",
+          "evidence": [
+            "C3"
+          ],
+          "evidenceDetail": [
+            "C3: steering が参照する 28 個のパスが存在しない（確認36件中） (saga-bus-navigator)"
+          ]
+        },
+        {
+          "path": ".kiro/steering/tech.md",
+          "classification": "残せる",
+          "evidence": [],
+          "evidenceDetail": []
+        }
+      ],
+      "difficulty": "中",
+      "difficultyRationale": "手作業が要る 2 件 + 破棄すべき 0 件 = 2 件（低: 0件 / 中: 1-3件 / 高: 4件以上）→ 中",
+      "plan": [
+        {
+          "owner": "人",
+          "step": "手作業が要る資産を重大度順に修正する: .kiro/steering/aws-aidlc-rules/core-workflow.md [C3/V1] → .kiro/steering/structure.md [C3]"
+        },
+        {
+          "owner": "自動",
+          "step": "この評価を再実行して結果を確認する（npm run evaluate -- <targetRepoPath>）"
+        }
+      ]
+    }
+  },
+  "facts": {
+    "specCount": 28
+  }
+}

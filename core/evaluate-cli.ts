@@ -82,8 +82,7 @@ export function main(argv: string[], io: CliIO): number {
     ...result.verdict.reasons.map((x) => `    - ${x}`),
     "  axes:",
     ...result.axes.map(
-      (a) =>
-        `    ${a.label}: ${a.score === null ? "判定材料なし" : a.score}（投影 ${a.projected === null ? "判定材料なし" : a.projected}）`,
+      (a) => `    ${a.label}: ${a.score === null ? "判定材料なし" : a.score}`,
     ),
     `  移行難易度: ${result.migration.difficulty}（${result.migration.difficultyRationale}）`,
     `  資産: ${result.migration.assets.length} 件 ` +

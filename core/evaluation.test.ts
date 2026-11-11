@@ -456,6 +456,15 @@ describe("end to end", () => {
         };
         assert.equal(j.axes.length, 5);
         assert.equal(j.verdict, "まだ早い");
+        const jx = j as unknown as {
+          excluded: number;
+          axes: { excluded: number; projected: unknown }[];
+        };
+        assert.equal(
+          jx.excluded,
+          jx.axes.reduce((n, a) => n + a.excluded, 0),
+        );
+        assert.ok(jx.axes.every((a) => "projected" in a));
       },
     );
   });
@@ -524,4 +533,13 @@ describe("CLI", () => {
     assert.equal(run(["/nonexistent/path/zzz"]).code, 1);
     assert.equal(run([FIXTURE]).code, 0);
   });
+});
+
+test("CLI summary does not print projected scores", async () => {
+  const { main } = await import("./evaluate-cli.ts");
+  const out: string[] = [];
+  withRepo({ "README.md": "x" }, (_r, dir) => {
+    assert.equal(main([dir], { out: (s) => out.push(s), err: () => {} }), 0);
+  });
+  assert.ok(!out.join("\n").includes("投影"));
 });
