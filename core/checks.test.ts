@@ -26,6 +26,80 @@ import { withRepo } from "./test-helpers.ts";
 const lines = (n: number): string =>
   Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
 
+describe("Issue #16 regression: H3 legacy hooks", () => {
+  test("legacy .kiro.hook only: H3 sign, not no-material", () => {
+    withRepo(
+      {
+        ".kiro/hooks/lint.kiro.hook":
+          '{"name":"x","when":{"type":"fileEdited"}}',
+      },
+      (repo) => {
+        const fs = checkH3(repo);
+        assert.equal(fs.length, 1);
+        assert.equal(fs[0]?.severity, "sign");
+        assert.equal(fs[0]?.evidence[0]?.file, ".kiro/hooks/lint.kiro.hook");
+      },
+    );
+  });
+  test("legacy .kiro/hooks/*.hook and nested *.kiro.hook are found; broken content does not crash", () => {
+    withRepo(
+      {
+        ".kiro/hooks/a.hook": "{ nope",
+        "sub/dir/b.kiro.hook": "\u0000garbage",
+      },
+      (repo) => {
+        const [f] = checkH3(repo);
+        assert.equal(f?.severity, "sign");
+        assert.equal(f?.evidence.length, 2);
+      },
+    );
+  });
+  test("legacy alongside v1 JSON hooks is still reported as a sign", () => {
+    withRepo(
+      {
+        ".kiro/hooks/ok.json": JSON.stringify({
+          version: "v1",
+          hooks: [{ trigger: "PostFileSave", action: { type: "command" } }],
+        }),
+        ".kiro/hooks/old.kiro.hook": "{}",
+      },
+      (repo) => {
+        const fs = checkH3(repo);
+        assert.equal(fs.length, 1);
+        assert.equal(fs[0]?.severity, "sign");
+        assert.match(fs[0]?.title ?? "", /legacy hook format/);
+      },
+    );
+  });
+});
+
+describe("Issue #16 regression: C2(b) ESM", () => {
+  const b = (pkg: object, text: string) =>
+    withRepo(
+      {
+        "package.json": JSON.stringify(pkg),
+        ".kiro/steering/tech.md": text,
+      },
+      (repo) => checkC2(repo).filter((f) => /\(b\)/.test(f.title)),
+    );
+  test("ESM claims matching type=module yield no module finding", () => {
+    for (const t of [
+      "- Use ES module imports\n",
+      "- Use ES modules\n- No CommonJS\n",
+      "- ESM only\n- Don't use require()\n- Don't use CommonJS\n",
+      "- Skip CJS; CommonJS is deprecated here\n",
+    ])
+      assert.deepEqual(b({ type: "module" }, t), [], t);
+  });
+  test("ESM claim with type=commonjs or missing type still fires", () => {
+    assert.equal(b({ type: "commonjs" }, "- Use ES modules\n").length, 1);
+    assert.equal(b({}, "- Use ES module imports\n").length, 1);
+  });
+  test("CommonJS claim vs type=module still fires", () => {
+    assert.equal(b({ type: "module" }, "- Modules: CommonJS\n").length, 1);
+  });
+});
+
 describe("R3 TBD count", () => {
   test("counts TBD / 未定 / 要確認 with file and line numbers", () => {
     withRepo(
