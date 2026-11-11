@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Node 24 LTS; package.json engines.node (">=22.18.0") is only a lower bound
+          node-version: '24'
+
+      - name: Verify npm supports min-release-age
+        run: |
+          v="$(npm --version)"
+          echo "npm $v"
+          if [ "$(printf '%s\n' 11.10.0 "$v" | sort -V | head -n1)" != "11.10.0" ]; then
+            echo "npm $v is older than 11.10.0; .npmrc min-release-age would be silently ignored"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify registry signatures
+        run: npm audit signatures
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Typecheck (ui)
+        run: npm run typecheck
+
+      - name: Typecheck (core)
+        run: npm run typecheck:core
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify ui/dist matches committed bundle
+        run: |
+          status="$(git status --porcelain -- ui/dist)"
+          if [ -n "$status" ]; then
+            echo "ui/dist differs from the committed bundle:"
+            echo "$status"
+            exit 1
+          fi
+
+  zizmor:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Audit workflows with zizmor
+        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        with:
+          inputs: .github/workflows/
+          config: .github/zizmor.yml
+          version: 1.32.0
+          # report as annotations; SARIF upload would need security-events: write
+          advanced-security: false
+          annotations: true

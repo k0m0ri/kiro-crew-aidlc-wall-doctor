@@ -1,0 +1,9 @@
+# TEMPORARY: claude-review.yml is intentionally untouched for now (secret registration
+# pending). Remove these ignores once that workflow is hardened (SHA pins, persist-credentials).
+rules:
+  unpinned-uses:
+    ignore:
+      - claude-review.yml
+  artipacked:
+    ignore:
+      - claude-review.yml
