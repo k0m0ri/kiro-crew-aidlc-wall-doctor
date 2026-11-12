@@ -57,7 +57,7 @@ export interface EvaluationJson {
   }[];
   excluded: number;
   verdict: string;
-  verdictKey: "adopt" | "partial" | "not-yet";
+  verdictKey: "adopt" | "partial" | "not-yet" | "cannot-judge";
   verdictReasons: string[];
   migration: { difficulty: string } & Record<string, unknown>;
 }
@@ -116,6 +116,7 @@ const VERDICTS: Record<EvaluationJson["verdictKey"], Verdict> = {
   adopt: "ready",
   partial: "partial adoption",
   "not-yet": "too early",
+  "cannot-judge": "cannot judge",
 };
 
 const DIFFICULTIES: Record<string, Difficulty> = {

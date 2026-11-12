@@ -319,11 +319,12 @@ export function checkReviewSystem(repo: Repo): EvalFinding[] {
 
 // ------------------------------------------------------------------- verdict
 
-export type VerdictKey = "adopt" | "partial" | "not-yet";
+export type VerdictKey = "adopt" | "partial" | "not-yet" | "cannot-judge";
 export const VERDICT_LABEL: Record<VerdictKey, string> = {
   adopt: "導入推奨",
   partial: "部分導入",
   "not-yet": "まだ早い",
+  "cannot-judge": "判定不能",
 };
 
 export interface Verdict {
@@ -401,10 +402,10 @@ export function computeVerdict(
   }
   if (scored.length === 0) {
     return {
-      key: "partial",
-      label: VERDICT_LABEL.partial,
+      key: "cannot-judge",
+      label: VERDICT_LABEL["cannot-judge"],
       reasons: [
-        "採点された軸が無い（全軸 判定材料なし）ため部分導入扱い",
+        "採点された軸が無い（全軸 判定材料なし）ため判定不能",
         ...nullNote,
       ],
     };

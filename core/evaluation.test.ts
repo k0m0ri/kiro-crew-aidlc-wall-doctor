@@ -169,6 +169,7 @@ describe("per-check-id deduction caps", () => {
   test("healthy-mini stays 導入推奨 with unchanged axis scores", () => {
     const res = runEvaluation(FIXTURE, new Date("2026-11-10T00:00:00Z"));
     assert.equal(res.verdict.label, "導入推奨");
+    assert.equal(res.verdict.key, "adopt");
     assert.deepEqual(
       res.axes.map((a) => a.score),
       [100, 100, 85, 70, 85],
@@ -213,6 +214,18 @@ describe("verdict", () => {
     });
     assert.equal(v.key, "not-yet");
     assert.match(v.reasons[0] as string, /3 つ以上/);
+  });
+  test("cannot-judge only when no axis is scored", () => {
+    const none = {
+      conventions: null,
+      requirements: null,
+      harness: null,
+      tests: null,
+      review: null,
+    };
+    assert.equal(computeVerdict(none).key, "cannot-judge");
+    assert.equal(computeVerdict({}).label, "判定不能");
+    assert.equal(computeVerdict({ ...none, review: 50 }).key, "partial");
   });
   test("partial otherwise (two axes < 70, none < 40)", () => {
     assert.equal(
