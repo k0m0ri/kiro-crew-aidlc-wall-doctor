@@ -316,13 +316,30 @@ const PATH_EXTS = new Set([
 ]);
 const MIME_ROOTS = new Set(["application", "text", "image", "audio", "video"]);
 
-function normalizePathToken(raw: string, ticked: boolean): string | null {
+/** Bare (unquoted) tokens count as paths only with one of these prefixes. */
+const BARE_PATH_PREFIX = /^(\.\/|\.\.\/|src\/|\.kiro\/)/;
+/** A leading segment that is a hostname (e.g. www.example.com/x) is not a repo path. */
+const HOST_LIKE =
+  /^(www\.|[\w-]+\.(com|org|net|io|dev|co|jp|app|ai|cloud|info|edu|gov)$)/i;
+
+/**
+ * Only text that is clearly written as a path counts: backticked ("ticked"),
+ * a Markdown link target ("link"), or a bare token that starts with ./ ../
+ * src/ .kiro/ or whose last segment has a file extension. URLs and package
+ * names (@scope/name) never count.
+ */
+function normalizePathToken(
+  raw: string,
+  kind: "ticked" | "link" | "bare",
+): string | null {
   let t = raw
     .trim()
     .replace(/^file:\/\//, "")
     .replace(/[.,:;!?]+$/, "");
+  if (kind === "link") t = t.replace(/[#?].*$/, "");
   if (t === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return null;
   if (/^[/~#@]/.test(t) || /\s/.test(t)) return null;
+  const prefixed = BARE_PATH_PREFIX.test(t);
   t = t.replace(/^\.\//, "");
   if (!/^[\w.@*{},-]+(\/[\w.@*{},-]*)+$/.test(t)) return null;
   const trailingSlash = t.endsWith("/");
@@ -330,11 +347,12 @@ function normalizePathToken(raw: string, ticked: boolean): string | null {
   if (segs.length === 0 || segs.some((s) => s === "..")) return null;
   if (MIME_ROOTS.has((segs[0] ?? "").toLowerCase()) && !trailingSlash)
     return null;
+  if (HOST_LIKE.test(segs[0] ?? "")) return null;
   const last = segs[segs.length - 1] ?? "";
   const ext = last.includes(".") ? last.split(".").pop()!.toLowerCase() : "";
-  if (!ticked) {
+  if (kind === "bare") {
     const lowerStart = /^[a-z.]/.test(segs[0] ?? "");
-    if (!(trailingSlash || (PATH_EXTS.has(ext) && lowerStart))) return null;
+    if (!(prefixed || (PATH_EXTS.has(ext) && lowerStart))) return null;
   }
   const globAt = segs.findIndex((s) => /[*{]/.test(s));
   const kept = globAt === -1 ? segs : segs.slice(0, globAt);
@@ -347,12 +365,21 @@ export function extractPathRefs(line: string): string[] {
   if (/[├└│─]/.test(line)) return [];
   const refs: string[] = [];
   for (const m of line.matchAll(/`([^`]+)`/g)) {
-    const p = normalizePathToken(m[1] ?? "", true);
+    const p = normalizePathToken(m[1] ?? "", "ticked");
     if (p) refs.push(p);
   }
-  const rest = line.replace(/`[^`]*`/g, " ");
+  let rest = line.replace(/`[^`]*`/g, " ");
+  // Markdown links / images: the target is a path candidate, the text is prose.
+  rest = rest.replace(
+    /!?\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g,
+    (_all, text: string, target: string) => {
+      const p = normalizePathToken(target, "link");
+      if (p) refs.push(p);
+      return ` ${text} `;
+    },
+  );
   for (const tok of rest.split(/[\s,;()（）「」"'<>[\]]+/)) {
-    const p = normalizePathToken(tok, false);
+    const p = normalizePathToken(tok, "bare");
     if (p) refs.push(p);
   }
   return [...new Set(refs)];

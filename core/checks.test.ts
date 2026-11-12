@@ -169,6 +169,67 @@ describe("C3 referenced paths", () => {
     ]);
   });
 
+  test("extractPathRefs counts only text clearly written as a path", () => {
+    // not paths: URLs, package names, domains, plain words, bare directories
+    assert.deepEqual(extractPathRefs("see https://example.com/a/b.md"), []);
+    assert.deepEqual(
+      extractPathRefs("install @scope/name and @scope/pkg/x.js"),
+      [],
+    );
+    assert.deepEqual(
+      extractPathRefs("`@scope/name` and `https://x.dev/a/b`"),
+      [],
+    );
+    assert.deepEqual(extractPathRefs("visit `www.example.com/docs/a`"), []);
+    assert.deepEqual(
+      extractPathRefs("Express/Koa, client/server, docs/ and tests/"),
+      [],
+    );
+    assert.deepEqual(
+      extractPathRefs("the services/ folder and build/output dirs"),
+      [],
+    );
+    assert.deepEqual(
+      extractPathRefs("[spec](https://example.com/spec/a.md)"),
+      [],
+    );
+    assert.deepEqual(extractPathRefs("[top](#intro) [mail](mailto:a@b.c)"), []);
+    // paths: backticks, link targets, bare prefix / extension forms
+    assert.deepEqual(extractPathRefs("`lib/missing/` is here"), [
+      "lib/missing",
+    ]);
+    assert.deepEqual(extractPathRefs("see [guide](docs/guide.md#top)"), [
+      "docs/guide.md",
+    ]);
+    assert.deepEqual(extractPathRefs('see ![img](assets/a.png "t")'), [
+      "assets/a.png",
+    ]);
+    assert.deepEqual(
+      extractPathRefs("run ./scripts/x.sh then src/app/ and .kiro/hooks/"),
+      ["scripts/x.sh", "src/app", ".kiro/hooks"],
+    );
+    assert.deepEqual(extractPathRefs("edit config/app.yaml now"), [
+      "config/app.yaml",
+    ]);
+  });
+
+  test("a prose-only mention does not create a false missing path, but a backticked one is still detected", () => {
+    withRepo(
+      {
+        ".kiro/steering/structure.md":
+          "# S\nThe services/ and routes/ folders, see https://example.com/docs/a.md and @scope/pkg.\nUse [guide](docs/gone.md) and `lib/gone/`.\n",
+      },
+      (repo) => {
+        const [f] = checkC3(repo);
+        assert.equal(f?.severity, "sign");
+        assert.deepEqual(
+          f?.evidence.map((e) => e.value),
+          ["lib/gone", "docs/gone.md"],
+        );
+      },
+    );
+  });
+
   test("no material without steering", () => {
     withRepo({ "README.md": "x" }, (repo) => {
       assert.equal(checkC3(repo)[0]?.severity, "no-material");

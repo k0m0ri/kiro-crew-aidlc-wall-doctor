@@ -30,7 +30,8 @@ export const AXIS_LABELS_JA: Record<AxisKey, string> = {
 };
 
 /** Same wording as the README. */
-export type Verdict = "ready" | "partial adoption" | "too early";
+export type Verdict =
+  "ready" | "partial adoption" | "too early" | "cannot judge";
 export type Difficulty = "low" | "medium" | "high";
 
 /** A score is 0-100, or null when there was no material to judge (excluded). */
