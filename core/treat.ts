@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -42,6 +43,8 @@ export interface Treatment {
   /** Unified-style diff preview (may be empty when not feasible). */
   diff: string;
   edits: FileEdit[];
+  /** rewrite-steering-tech only: which existing tech.md sections were kept or replaced. */
+  steeringSections?: SteeringSectionPlan;
 }
 
 export interface ManualItem {
@@ -69,12 +72,21 @@ export interface PlanOptions {
 
 const COPY_EXCLUDES = new Set(["node_modules", ".git"]);
 
-/** Copy a repo, excluding node_modules and .git at any depth. */
+/**
+ * Copy a repo, excluding node_modules and .git at any depth.
+ *
+ * Symbolic links are EXCLUDED from the copy (not dereferenced). cpSync would
+ * otherwise turn a relative link into an absolute link back to the original
+ * target, so a build/test run inside the copy could write through it into the
+ * real repo. Excluding also avoids copying arbitrary files outside the repo,
+ * dangling-link errors and link cycles.
+ */
 export function copyRepo(src: string, dest: string): void {
   mkdirSync(dest, { recursive: true });
   cpSync(src, dest, {
     recursive: true,
-    filter: (s) => !COPY_EXCLUDES.has(basename(s)),
+    filter: (s) =>
+      !COPY_EXCLUDES.has(basename(s)) && !lstatSync(s).isSymbolicLink(),
   });
 }
 
@@ -347,13 +359,99 @@ export function defaultBuildCheck(scratchDir: string): BuildCheckResult {
   return { exitCode: r.status ?? 1, output: `${r.stdout}${r.stderr}` };
 }
 
+/** A "/" starts a regex literal (not division) when the previous code token cannot end an expression. */
+function regexAllowedAt(text: string, i: number): boolean {
+  let k = i - 1;
+  while (k >= 0 && /\s/.test(text[k]!)) k--;
+  return k < 0 || /[(,=:[!&|?{};+\-*%<>~^]/.test(text[k]!);
+}
+
+/**
+ * Per-character mask of `text`: 1 where the character is code, 0 inside
+ * string literals, template literal text, line comments and block comments.
+ * `${ ... }` expressions inside templates count as code. Quoted strings end at
+ * a newline, so a stray quote (e.g. in a regex literal) cannot swallow the
+ * rest of the file.
+ */
+export function codeMask(text: string): Uint8Array {
+  const mask = new Uint8Array(text.length);
+  /** Brace depth of each open `${` expression, innermost last. */
+  const exprs: number[] = [];
+  let i = 0;
+  const n = text.length;
+  /** Scan template text from i (just after "`" or "}"); returns at "${" or closing "`". */
+  const scanTemplate = (): void => {
+    while (i < n) {
+      const c = text[i]!;
+      if (c === "\\") i += 2;
+      else if (c === "`") {
+        i++;
+        return;
+      } else if (c === "$" && text[i + 1] === "{") {
+        i += 2;
+        exprs.push(0);
+        return;
+      } else i++;
+    }
+  };
+  while (i < n) {
+    const c = text[i]!;
+    const d = text[i + 1];
+    if (c === "/" && d === "/") {
+      while (i < n && text[i] !== "\n") i++;
+    } else if (c === "/" && d === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? n : end + 2;
+    } else if (c === "'" || c === '"') {
+      i++;
+      while (i < n && text[i] !== c && text[i] !== "\n") {
+        i += text[i] === "\\" ? 2 : 1;
+      }
+      if (text[i] === c) i++;
+    } else if (c === "`") {
+      i++;
+      scanTemplate();
+    } else if (c === "/" && regexAllowedAt(text, i)) {
+      i++;
+      let inClass = false;
+      while (i < n && text[i] !== "\n") {
+        const r = text[i]!;
+        if (r === "\\") i++;
+        else if (r === "[") inClass = true;
+        else if (r === "]") inClass = false;
+        else if (r === "/" && !inClass) break;
+        i++;
+      }
+      i++;
+    } else {
+      if (exprs.length > 0 && c === "{") exprs[exprs.length - 1]!++;
+      else if (exprs.length > 0 && c === "}") {
+        if (exprs[exprs.length - 1] === 0) {
+          exprs.pop();
+          i++;
+          scanTemplate();
+          continue;
+        }
+        exprs[exprs.length - 1]!--;
+      }
+      mask[i++] = 1;
+    }
+  }
+  return mask;
+}
+
+/** Rename `from` to `to` in code references only (not strings or comments). */
 export function replaceIdentifier(
   text: string,
   from: string,
   to: string,
 ): string {
   const esc = from.replace(/[$]/g, "\\$");
-  return text.replace(new RegExp(`(?<![\\w$])${esc}(?![\\w$])`, "g"), to);
+  const mask = codeMask(text);
+  return text.replace(
+    new RegExp(`(?<![\\w$])${esc}(?![\\w$])`, "g"),
+    (m: string, offset: number) => (mask[offset] === 1 ? to : m),
+  );
 }
 
 function planRenames(
@@ -487,7 +585,10 @@ export function measureFacts(repo: Repo): string[] {
   return facts;
 }
 
-export function renderTechMd(facts: string[]): string {
+export function renderTechMd(
+  facts: string[],
+  keptSections: string[] = [],
+): string {
   return [
     "# Tech Rules",
     "",
@@ -498,7 +599,69 @@ export function renderTechMd(facts: string[]): string {
     "",
     ...facts.map((f) => `- ${f}`),
     "",
+    ...keptSections.flatMap((s) => [s, ""]),
   ].join("\n");
+}
+
+export interface TechSection {
+  /** Heading line as written, or "(preamble)" for text before the first heading. */
+  heading: string;
+  /** Verbatim section text, heading line included, trailing blank lines trimmed. */
+  text: string;
+  /** Section mentions one of the five measured facts (so it is superseded). */
+  claims: boolean;
+}
+
+/**
+ * Any mention of the five measured facts: Node, module system, language,
+ * test framework, package manager. Deliberately a superset of the keywords the
+ * C2 probes look at (Node N, CommonJS/ESM, jest/vitest/mocha), so a kept
+ * section can never carry a stale claim that C2 would flag.
+ */
+const FACT_CLAIM_RE =
+  /\bnode(?:\.?js)?\b|\bcommonjs\b|\bcjs\b|\brequire\(|\besm\b|\bes\s?modules?\b|\bes[0-9]{2,4}\b|ESモジュール|"type"\s*:|\bmodule system\b|\btypescript\b|\bjavascript\b|\bts-node\b|\btsx?\b|\bjest\b|\bvitest\b|\bmocha\b|\bava\b|\bjasmine\b|\bnode:test\b|\btest (?:framework|runner)\b|テストフレームワーク|\bnpm\b|\byarn\b|\bpnpm\b|\bbun\b|package manager|パッケージマネージャ/i;
+
+/** Split markdown into sections at every heading line (headings inside code fences are ignored). */
+export function splitTechSections(md: string): TechSection[] {
+  const lines = md.split(/\r?\n/);
+  const raw: { heading: string; lines: string[] }[] = [
+    { heading: "(preamble)", lines: [] },
+  ];
+  let fence: string | undefined;
+  for (const line of lines) {
+    const f = /^\s*(```|~~~)/.exec(line);
+    if (f)
+      fence = fence === undefined ? f[1] : fence === f[1] ? undefined : fence;
+    if (fence === undefined && !f && /^#{1,6}\s/.test(line))
+      raw.push({ heading: line.trim(), lines: [line] });
+    else raw[raw.length - 1]!.lines.push(line);
+  }
+  return raw
+    .map((r) => {
+      while (r.lines.length > 0 && r.lines[r.lines.length - 1]!.trim() === "")
+        r.lines.pop();
+      const text = r.lines.join("\n");
+      return { heading: r.heading, text, claims: FACT_CLAIM_RE.test(text) };
+    })
+    .filter((s) => s.text.trim() !== "");
+}
+
+export interface SteeringSectionPlan {
+  /** Sections kept verbatim (human-written, no claim about the five facts). */
+  kept: TechSection[];
+  /** Sections superseded by the measured facts. */
+  replaced: TechSection[];
+}
+
+export function planTechSections(existing: string): SteeringSectionPlan {
+  const kept: TechSection[] = [];
+  const replaced: TechSection[] = [];
+  for (const s of splitTechSections(existing)) {
+    // A bare H1 title is regenerated as "# Tech Rules"; keeping it would duplicate the title.
+    const bareTitle = /^#\s/.test(s.text) && !s.text.includes("\n");
+    (s.claims || bareTitle ? replaced : kept).push(s);
+  }
+  return { kept, replaced };
 }
 
 function planSteeringRewrite(
@@ -522,14 +685,19 @@ function planSteeringRewrite(
     });
     return undefined;
   }
-  const content = renderTechMd(facts);
+  const sections = planTechSections(repo.read(TECH_MD) ?? "");
+  const content = renderTechMd(
+    facts,
+    sections.kept.map((k) => k.text),
+  );
   return {
     id,
     key: `rewrite-steering-tech:${TECH_MD}`,
     kind: "rewrite-steering-tech",
     sourceFindingIds: ["C2"],
     targetFiles: [TECH_MD],
-    description: `Rewrite ${TECH_MD} in full from measured facts (${facts.length}): ${facts.map((f) => f.split(":")[0]).join(", ")}`,
+    description: `Rewrite ${TECH_MD} from measured facts (${facts.length}): ${facts.map((f) => f.split(":")[0]).join(", ")}; keeps ${sections.kept.length} human-written section(s) that make no claim about them`,
+    steeringSections: sections,
     diff: makeDiff(TECH_MD, repo.read(TECH_MD) ?? "", content),
     edits: [{ file: TECH_MD, op: "write", content }],
   };
