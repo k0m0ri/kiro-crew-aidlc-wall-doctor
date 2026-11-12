@@ -2,22 +2,29 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { checkC2 } from "./checks/conventions.ts";
 import { openRepo } from "./repo.ts";
+import { runEvaluation } from "./evaluation.ts";
 import { runDiagnosis } from "./run.ts";
 import { makeRepo } from "./test-helpers.ts";
 import {
   applyTreatments,
   collectExports,
   nearMatches,
+  copyRepo,
   planTreatments,
+  replaceIdentifier,
   TECH_MD,
 } from "./treat.ts";
 import { main, renderTreatmentReport } from "./treat-cli.ts";
@@ -486,5 +493,175 @@ describe("planTreatments default build check", () => {
     } finally {
       rmSync(stubDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("replaceIdentifier ignores strings and comments", () => {
+  test("only code references are renamed", () => {
+    const src = [
+      "// loadMemo in a line comment",
+      "/* loadMemo in a",
+      "   block comment */",
+      'const a = loadMemo("x");',
+      "const s1 = 'loadMemo';",
+      'const s2 = "say loadMemo \\" loadMemo";',
+      "const t = `loadMemo ${loadMemo(1)} loadMemo ${`n ${loadMemo}`} end`;",
+      "const o = { k: loadMemo }; // trailing loadMemo",
+      "const re = /'/; const b = loadMemo;",
+      "",
+    ].join("\n");
+    const out = replaceIdentifier(src, "loadMemo", "readMemo");
+    assert.equal(
+      out,
+      [
+        "// loadMemo in a line comment",
+        "/* loadMemo in a",
+        "   block comment */",
+        'const a = readMemo("x");',
+        "const s1 = 'loadMemo';",
+        'const s2 = "say loadMemo \\" loadMemo";',
+        "const t = `loadMemo ${readMemo(1)} loadMemo ${`n ${readMemo}`} end`;",
+        "const o = { k: readMemo }; // trailing loadMemo",
+        "const re = /'/; const b = readMemo;",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("applied treatment leaves strings and comments untouched", () => {
+    const main =
+      MAIN_TS + '// loadMemo is gone\nexport const msg = "loadMemo failed";\n';
+    withFixture({ ...FILES, "src/main.ts": main }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, ["t1"], dir, copy);
+      const out = readFileSync(join(copy, "src/main.ts"), "utf8");
+      assert.ok(out.includes('export const b = readMemo("y");'));
+      assert.ok(out.includes("// loadMemo is gone"));
+      assert.ok(out.includes('"loadMemo failed"'));
+    });
+  });
+});
+
+describe("copy does not carry symlinks", () => {
+  test("links pointing outside the copy are excluded, so the original cannot be written through the copy", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const outside = join(tmp, "outside");
+      mkdirSync(outside);
+      writeFileSync(join(outside, "secret.txt"), "orig", "utf8");
+      symlinkSync(outside, join(dir, "linkdir"));
+      symlinkSync(join(outside, "secret.txt"), join(dir, "linkfile"));
+      symlinkSync("src/memo.ts", join(dir, "rel-link.ts"));
+      const copy = join(tmp, "copy");
+      copyRepo(dir, copy);
+      for (const l of ["linkdir", "linkfile", "rel-link.ts"])
+        assert.throws(() => lstatSync(join(copy, l)), /ENOENT/);
+      // what a build/test in the copy would try: write through the link
+      assert.throws(() => writeFileSync(join(copy, "linkdir", "pwn.txt"), "x"));
+      writeFileSync(join(copy, "linkfile"), "x"); // a plain new file in the copy, not a write-through
+      assert.equal(existsSync(join(outside, "pwn.txt")), false);
+      assert.equal(readFileSync(join(outside, "secret.txt"), "utf8"), "orig");
+      // regular files are still copied
+      assert.equal(readFileSync(join(copy, "src/memo.ts"), "utf8"), MEMO_TS);
+    });
+  });
+});
+
+describe("rewrite-steering-tech keeps human sections", () => {
+  const TEAM = [
+    "## Team conventions",
+    "",
+    "- Review every PR with two approvers.",
+    "- Commit messages follow Conventional Commits.",
+  ].join("\n");
+  const MIXED = [
+    "# Tech",
+    "",
+    "## Runtime",
+    "- Runtime: Node 16",
+    "",
+    "## Modules",
+    "- We use CommonJS modules",
+    "",
+    "## Testing",
+    "- Tests run with Jest",
+    "",
+    TEAM,
+    "",
+    "## Release flow",
+    "```",
+    "## not a heading",
+    "```",
+    "Tag from main.",
+    "",
+  ].join("\n");
+
+  test("keeps claim-free sections verbatim, replaces claim sections, C2 death cause disappears", () => {
+    withFixture({ ...FILES, [TECH_MD]: MIXED }, (dir, tmp) => {
+      assert.ok(
+        checkC2(openRepo(dir)).some((f) => f.severity === "death-cause-likely"),
+      );
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      assert.deepEqual(
+        t.steeringSections!.kept.map((s) => s.heading),
+        ["## Team conventions", "## Release flow"],
+      );
+      assert.deepEqual(
+        t.steeringSections!.replaced.map((s) => s.heading),
+        ["# Tech", "## Runtime", "## Modules", "## Testing"],
+      );
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const md = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.ok(md.includes(TEAM));
+      assert.ok(
+        md.includes(
+          "## Release flow\n```\n## not a heading\n```\nTag from main.",
+        ),
+      );
+      assert.match(md, /ESM/);
+      assert.doesNotMatch(md, /Node 16|CommonJS|Jest/i);
+      assert.equal(md.match(/^# /gm)?.length, 1);
+      // probe: the rewritten file no longer trips C2
+      const after = checkC2(openRepo(copy));
+      assert.ok(after.every((f) => f.severity !== "death-cause-likely"));
+      // report lists kept / replaced
+      const report = renderTreatmentReport({
+        target: dir,
+        copyDir: copy,
+        generatedAt: "now",
+        diagnosis: runDiagnosis(dir),
+        evaluation: runEvaluation(dir),
+        beforeSteps: [],
+        applied: [t],
+        notApplied: [],
+        manual: [],
+        afterSteps: [],
+        afterDiagnosis: runDiagnosis(copy),
+        afterEvaluation: runEvaluation(copy),
+      });
+      assert.match(report, /Kept sections[^\n]*\n {2}- ## Team conventions/);
+      assert.match(report, /Replaced sections[^\n]*\n {2}- # Tech/);
+    });
+  });
+
+  test("a stale claim hidden in any section is never kept", () => {
+    const sneaky = [
+      "# Tech",
+      "## Notes",
+      "Remember: we still target Node 16 and use jest.",
+      "## Style",
+      "Prefer small functions.",
+      "",
+    ].join("\n");
+    withFixture({ ...FILES, [TECH_MD]: sneaky }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, ["t2"], dir, copy);
+      const md = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.ok(md.includes("## Style\nPrefer small functions."));
+      assert.doesNotMatch(md, /Node 16|jest/i);
+    });
   });
 });

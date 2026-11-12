@@ -172,6 +172,17 @@ export function renderTreatmentReport(r: ReportInput): string {
       "```",
       "",
     );
+    if (t.steeringSections) {
+      const list = (xs: { heading: string }[]): string[] =>
+        xs.length === 0 ? ["  - (none)"] : xs.map((x) => `  - ${x.heading}`);
+      L.push(
+        "- Kept sections (human-written, no claim about the measured facts):",
+        ...list(t.steeringSections.kept),
+        "- Replaced sections (superseded by measured facts):",
+        ...list(t.steeringSections.replaced),
+        "",
+      );
+    }
   }
   if (r.notApplied.length > 0)
     L.push(
