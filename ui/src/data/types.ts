@@ -72,8 +72,17 @@ export interface Treatment {
   };
 }
 
+/** Where a dataset's numbers come from (short 7-char SHAs). */
+export interface Measurement {
+  /** YYYY-MM-DD the snapshot was measured. */
+  generatedAt: string;
+  engineCommit: string;
+  targetCommit: string;
+}
+
 export interface Dataset {
   id: string;
+  measurement: Measurement;
   tabLabel: string;
   targetName: string;
   meta: string[];

@@ -190,6 +190,11 @@ export default function WallDoctor() {
           ))}
         </div>
         <Summary d={d} />
+        <p className="text-xs text-muted mb-6" data-testid="measurement">
+          Measured: {d.measurement.generatedAt} · engine commit{" "}
+          {d.measurement.engineCommit} · target commit{" "}
+          {d.measurement.targetCommit}
+        </p>
         {d.notes && (
           <Card>
             <CardTitle>Notes</CardTitle>

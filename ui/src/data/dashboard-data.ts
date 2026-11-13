@@ -8,6 +8,11 @@ import type { Dataset } from "./types";
 export const DATASETS: Dataset[] = [
   {
     id: "dead-memo-cli",
+    measurement: {
+      generatedAt: "2026-11-11",
+      engineCommit: "9fceb41",
+      targetCommit: "b59c49a",
+    },
     tabLabel: "dead-memo-cli (demo)",
     targetName: "dead-memo-cli",
     meta: [
@@ -73,6 +78,11 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: "kiro-mobile-bridge",
+    measurement: {
+      generatedAt: "2026-11-11",
+      engineCommit: "9fceb41",
+      targetCommit: "b4c49bd",
+    },
     tabLabel: "A: kiro-mobile-bridge",
     targetName: "4regab/kiro-mobile-bridge",
     meta: [
@@ -100,6 +110,11 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: "saga-bus-navigator",
+    measurement: {
+      generatedAt: "2026-11-11",
+      engineCommit: "9fceb41",
+      targetCommit: "e04b183",
+    },
     tabLabel: "B: saga-bus-navigator",
     targetName: "midnight480/saga-bus-navigator",
     meta: [
@@ -132,6 +147,11 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: "dead-link-cli",
+    measurement: {
+      generatedAt: "2026-11-12",
+      engineCommit: "c96aeff",
+      targetCommit: "12b0933",
+    },
     tabLabel: "dead-link-cli (revived)",
     targetName: "dead-link-cli",
     meta: [

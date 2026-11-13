@@ -5,6 +5,11 @@ import { Fragment as o, jsx as s, jsxs as c } from "react/jsx-runtime";
 var l = [
 	{
 		id: "dead-memo-cli",
+		measurement: {
+			generatedAt: "2026-11-11",
+			engineCommit: "9fceb41",
+			targetCommit: "b59c49a"
+		},
 		tabLabel: "dead-memo-cli (demo)",
 		targetName: "dead-memo-cli",
 		meta: [
@@ -63,6 +68,11 @@ var l = [
 	},
 	{
 		id: "kiro-mobile-bridge",
+		measurement: {
+			generatedAt: "2026-11-11",
+			engineCommit: "9fceb41",
+			targetCommit: "b4c49bd"
+		},
 		tabLabel: "A: kiro-mobile-bridge",
 		targetName: "4regab/kiro-mobile-bridge",
 		meta: [
@@ -90,6 +100,11 @@ var l = [
 	},
 	{
 		id: "saga-bus-navigator",
+		measurement: {
+			generatedAt: "2026-11-11",
+			engineCommit: "9fceb41",
+			targetCommit: "e04b183"
+		},
 		tabLabel: "B: saga-bus-navigator",
 		targetName: "midnight480/saga-bus-navigator",
 		meta: [
@@ -119,6 +134,11 @@ var l = [
 	},
 	{
 		id: "dead-link-cli",
+		measurement: {
+			generatedAt: "2026-11-12",
+			engineCommit: "c96aeff",
+			targetCommit: "12b0933"
+		},
 		tabLabel: "dead-link-cli (revived)",
 		targetName: "dead-link-cli",
 		meta: [
@@ -421,6 +441,20 @@ function b() {
 				}, e.id))
 			}),
 			/* @__PURE__ */ s(y, { d }),
+			/* @__PURE__ */ c("p", {
+				className: "text-xs text-muted mb-6",
+				"data-testid": "measurement",
+				children: [
+					"Measured: ",
+					d.measurement.generatedAt,
+					" · engine commit",
+					" ",
+					d.measurement.engineCommit,
+					" · target commit",
+					" ",
+					d.measurement.targetCommit
+				]
+			}),
 			d.notes && /* @__PURE__ */ c(r, { children: [/* @__PURE__ */ s(i, { children: "Notes" }), d.notes.map((e) => /* @__PURE__ */ c("p", {
 				className: "text-sm",
 				children: ["⚠ ", e]
