@@ -37,7 +37,7 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 
 ## Measured results
 
-- **Tests:** `npm test` — 134 tests, 134 passed, 0 failed (measured when this README was written).
+- **Tests:** `npm test` — 145 tests, 145 passed, 0 failed (measured when this README was written).
 - **Treatment on `dead-memo-cli`** (a dead sample project; figures recorded by the author from a treat run, not re-run for this README): build exit code 2 → 0, conventions score 0 → 70, verdict "too early" → "partial adoption". The result was still **Revival: NOT verified** — build was fixed but the project is not shown to be fully revived. The tool reports that honestly rather than rounding it up.
 - **False-positive check:** the bundled healthy fixture (`fixtures/healthy-mini`) yields 0 death-cause findings (one warning-level finding, H5: no deny rules) and an evaluation verdict of "ready" (conventions 100 / requirements 100 / harness 85 / test foundation 70 / review 85), as recorded in [docs/diagnosis-core-notes.md](./docs/diagnosis-core-notes.md) and [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md).
 - **Scoring bug found by a real-repo run:** a read-only evaluation of a 28-spec real repository drove the requirements axis to 0 because repeated findings of the same check accumulated. Deductions are now capped per check ID per axis (see [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md)).
@@ -49,7 +49,7 @@ See [docs/treatment-loop-notes.md](./docs/treatment-loop-notes.md) for how the A
 
 This project is developed entirely from a phone: Kiro Web sessions produce the changes, and I review and merge pull requests. No change lands without a PR.
 
-CI runs on every PR: lint, format check, typecheck (UI and core), tests, build, a check that the committed `ui/dist` matches a fresh build, and zizmor on the workflows. GitHub Actions are pinned by commit SHA.
+CI runs on every PR: lint, format check, typecheck (UI and core), tests, build, offline snapshot verification (`npm run verify:snapshot`: no absolute paths, generated data consistent, engine freshness), a check that the committed `ui/dist` matches a fresh build, and zizmor on the workflows. GitHub Actions are pinned by commit SHA.
 
 Dependency policy:
 

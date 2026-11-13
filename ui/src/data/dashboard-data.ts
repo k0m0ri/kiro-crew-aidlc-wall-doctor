@@ -8,6 +8,11 @@ import type { Dataset } from "./types";
 export const DATASETS: Dataset[] = [
   {
     id: "dead-memo-cli",
+    measurement: {
+      generatedAt: "2026-11-13",
+      engineCommit: "acf841a",
+      targetCommit: "b59c49a",
+    },
     tabLabel: "dead-memo-cli (demo)",
     targetName: "dead-memo-cli",
     meta: [
@@ -15,14 +20,14 @@ export const DATASETS: Dataset[] = [
       "Diagnosis: untreated",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-11-11",
+      "Diagnosed read-only on 2026-11-13",
     ],
     status: "Untreated",
     counts: {
       death: 5,
       sign: 9,
       info: 4,
-      noMaterial: 0,
+      noMaterial: 4,
     },
     excluded: 2,
     scores: {
@@ -73,19 +78,24 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: "kiro-mobile-bridge",
+    measurement: {
+      generatedAt: "2026-11-13",
+      engineCommit: "acf841a",
+      targetCommit: "b4c49bd",
+    },
     tabLabel: "A: kiro-mobile-bridge",
     targetName: "4regab/kiro-mobile-bridge",
     meta: [
       "1 spec",
       "Last commit: 2026-04-05",
-      "Diagnosed read-only on 2026-11-11",
+      "Diagnosed read-only on 2026-11-13",
     ],
     status: "Real repository",
     counts: {
       death: 0,
       sign: 4,
       info: 7,
-      noMaterial: 3,
+      noMaterial: 7,
     },
     excluded: 0,
     scores: {
@@ -100,19 +110,24 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: "saga-bus-navigator",
+    measurement: {
+      generatedAt: "2026-11-13",
+      engineCommit: "acf841a",
+      targetCommit: "e04b183",
+    },
     tabLabel: "B: saga-bus-navigator",
     targetName: "midnight480/saga-bus-navigator",
     meta: [
       "Active control repository",
       "28 specs",
       "Last commit: 2026-11-01",
-      "Diagnosed read-only on 2026-11-11",
+      "Diagnosed read-only on 2026-11-13",
     ],
     status: "Real repository",
     counts: {
       death: 0,
-      sign: 32,
-      info: 59,
+      sign: 34,
+      info: 61,
       noMaterial: 31,
     },
     excluded: 29,
@@ -132,6 +147,11 @@ export const DATASETS: Dataset[] = [
   },
   {
     id: "dead-link-cli",
+    measurement: {
+      generatedAt: "2026-11-13",
+      engineCommit: "acf841a",
+      targetCommit: "12b0933",
+    },
     tabLabel: "dead-link-cli (revived)",
     targetName: "dead-link-cli",
     meta: [
@@ -140,14 +160,14 @@ export const DATASETS: Dataset[] = [
       "Treatment: revival verified",
       "1 spec",
       "Last commit: 2026-11-12",
-      "Diagnosed read-only on 2026-11-12",
+      "Diagnosed read-only on 2026-11-13",
     ],
     status: "Revival verified",
     counts: {
       death: 4,
       sign: 5,
       info: 1,
-      noMaterial: 6,
+      noMaterial: 10,
     },
     excluded: 1,
     scores: {

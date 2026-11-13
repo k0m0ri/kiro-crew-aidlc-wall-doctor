@@ -5,6 +5,11 @@ import { Fragment as o, jsx as s, jsxs as c } from "react/jsx-runtime";
 var l = [
 	{
 		id: "dead-memo-cli",
+		measurement: {
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
+			targetCommit: "b59c49a"
+		},
 		tabLabel: "dead-memo-cli (demo)",
 		targetName: "dead-memo-cli",
 		meta: [
@@ -12,14 +17,14 @@ var l = [
 			"Diagnosis: untreated",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-11-11"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Untreated",
 		counts: {
 			death: 5,
 			sign: 9,
 			info: 4,
-			noMaterial: 0
+			noMaterial: 4
 		},
 		excluded: 2,
 		scores: {
@@ -63,19 +68,24 @@ var l = [
 	},
 	{
 		id: "kiro-mobile-bridge",
+		measurement: {
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
+			targetCommit: "b4c49bd"
+		},
 		tabLabel: "A: kiro-mobile-bridge",
 		targetName: "4regab/kiro-mobile-bridge",
 		meta: [
 			"1 spec",
 			"Last commit: 2026-04-05",
-			"Diagnosed read-only on 2026-11-11"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Real repository",
 		counts: {
 			death: 0,
 			sign: 4,
 			info: 7,
-			noMaterial: 3
+			noMaterial: 7
 		},
 		excluded: 0,
 		scores: {
@@ -90,19 +100,24 @@ var l = [
 	},
 	{
 		id: "saga-bus-navigator",
+		measurement: {
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
+			targetCommit: "e04b183"
+		},
 		tabLabel: "B: saga-bus-navigator",
 		targetName: "midnight480/saga-bus-navigator",
 		meta: [
 			"Active control repository",
 			"28 specs",
 			"Last commit: 2026-11-01",
-			"Diagnosed read-only on 2026-11-11"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Real repository",
 		counts: {
 			death: 0,
-			sign: 32,
-			info: 59,
+			sign: 34,
+			info: 61,
 			noMaterial: 31
 		},
 		excluded: 29,
@@ -119,6 +134,11 @@ var l = [
 	},
 	{
 		id: "dead-link-cli",
+		measurement: {
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
+			targetCommit: "12b0933"
+		},
 		tabLabel: "dead-link-cli (revived)",
 		targetName: "dead-link-cli",
 		meta: [
@@ -127,14 +147,14 @@ var l = [
 			"Treatment: revival verified",
 			"1 spec",
 			"Last commit: 2026-11-12",
-			"Diagnosed read-only on 2026-11-12"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Revival verified",
 		counts: {
 			death: 4,
 			sign: 5,
 			info: 1,
-			noMaterial: 6
+			noMaterial: 10
 		},
 		excluded: 1,
 		scores: {
@@ -421,6 +441,20 @@ function b() {
 				}, e.id))
 			}),
 			/* @__PURE__ */ s(y, { d }),
+			/* @__PURE__ */ c("p", {
+				className: "text-xs text-muted mb-6",
+				"data-testid": "measurement",
+				children: [
+					"Measured: ",
+					d.measurement.generatedAt,
+					" · engine commit",
+					" ",
+					d.measurement.engineCommit,
+					" · target commit",
+					" ",
+					d.measurement.targetCommit
+				]
+			}),
 			d.notes && /* @__PURE__ */ c(r, { children: [/* @__PURE__ */ s(i, { children: "Notes" }), d.notes.map((e) => /* @__PURE__ */ c("p", {
 				className: "text-sm",
 				children: ["⚠ ", e]
