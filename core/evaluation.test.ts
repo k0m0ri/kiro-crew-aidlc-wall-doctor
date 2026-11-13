@@ -426,6 +426,44 @@ describe("test foundation / review probes", () => {
       assert.equal(scoreFindings(checkReviewSystem(r)), null),
     );
   });
+  test("review keyword respects word boundaries ('preview' is not 'review')", () => {
+    const steeringKinds = (text: string): number => {
+      let n = 0;
+      withRepo({ ".kiro/steering/a.md": text, CODEOWNERS: "* @x" }, (r) => {
+        const f = checkReviewSystem(r)[0];
+        n =
+          f?.evidence.filter((e) => e.note?.startsWith("steering")).length ?? 0;
+      });
+      return n;
+    };
+    // preview-only (and similar substrings) must not fire the steering signal
+    for (const t of ["preview the page", "Previews and PREVIEW", "disapproval"])
+      assert.equal(steeringKinds(t), 0, t);
+    withRepo(
+      { ".kiro/steering/a.md": "preview only", CODEOWNERS: "* @x" },
+      (r) => assert.deepEqual(ids(checkReviewSystem(r)), ["V1:sign"]),
+    );
+    // genuine review/approval wording still fires
+    for (const t of [
+      "do a code review",
+      "Review.",
+      "(review)",
+      "reviews and reviewers",
+      "peer-reviewed",
+      "reviewing PRs",
+      "Approval needed",
+      "approvals",
+      "preview then review",
+      "PRのレビューを行う",
+      "承認が必要",
+      "プレビューのレビュー",
+    ])
+      assert.equal(steeringKinds(t), 1, t);
+    withRepo(
+      { ".kiro/steering/a.md": "code review", CODEOWNERS: "* @x" },
+      (r) => assert.deepEqual(ids(checkReviewSystem(r)), ["V1:info"]),
+    );
+  });
 });
 
 describe("end to end", () => {
