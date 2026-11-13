@@ -39,7 +39,7 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 
 ## 実測結果
 
-- **テスト:** `npm test` — 102 件中 102 件成功、失敗 0（この README 作成時に実測）。
+- **テスト:** `npm test` — 134 件中 134 件成功、失敗 0（この README 作成時に実測）。
 - **`dead-memo-cli` での治療**（死んだサンプルプロジェクト。作者が treat 実行で記録した値で、この README のために再実行したものではありません）: build の終了コード 2 → 0、規約スコア 0 → 70、判定「まだ早い」→「部分導入」。ただし結果は **Revival: NOT verified** のままです。build は直ったものの完全な復活は示せていない、という状態を、丸めずに正直に報告します。
 - **誤検知チェック:** 同梱の健全フィクスチャ（`fixtures/healthy-mini`）では死因濃厚の所見が 0 件（兆候 1 件: H5 deny ルールなし）、評価判定は「導入推奨」（規約100 / 要件100 / ハーネス85 / テスト基盤70 / レビュー85）。出典は [docs/diagnosis-core-notes.md](./docs/diagnosis-core-notes.md) と [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md)。
 - **実在リポジトリの実行で見つかった採点の不具合:** 28 spec の実在リポジトリを読み取り専用で評価したところ、同一チェックの所見が累積して要件軸が 0 になりました。現在は軸内で同一チェックIDごとに減点に上限があります（[docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md) 参照）。
