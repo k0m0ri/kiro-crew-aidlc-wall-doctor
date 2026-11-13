@@ -600,7 +600,12 @@ export function buildPlan(
       owner: "人",
       step: `破棄すべき資産を破棄して作り直す: ${discard.map((a) => `${a.path} [${a.evidence.join("/")}]`).join(", ")}`,
     });
-  if (verdict.key !== "adopt") {
+  if (verdict.key === "cannot-judge") {
+    plan.push({
+      owner: "人",
+      step: "診断できる材料が無いため判定不能。修正対象の弱い軸は無い。まず .kiro/steering・.kiro/specs・テスト・build 設定など診断材料になるファイルを用意してから再評価する",
+    });
+  } else if (verdict.key !== "adopt") {
     const fixes = foundationFixes(axes);
     const list = fixes
       .map(
@@ -652,17 +657,25 @@ export function evaluateFindings(
   diag: readonly Finding[],
   extra: Record<"tests" | "review", EvalFinding[]>,
   assetPaths: readonly string[],
+  noMaterial = false,
 ): Omit<EvaluationResult, "target" | "repoName" | "timestamp" | "targetState"> {
   const axes: AxisResult[] = EVAL_AXES.map(({ key, label }) => {
-    const findings: EvalFinding[] =
+    const raw: EvalFinding[] =
       key === "tests" || key === "review"
         ? extra[key]
         : diag.filter((f) => f.axis === key);
+    // No diagnostic material: an absence finding (e.g. C1/R1 "not found") is
+    // not evidence of a broken discipline, so it must not read as 死因濃厚
+    // next to a cannot-judge verdict. Ids and titles stay; severity is
+    // demoted to no-material. Scoring rules / firing conditions are untouched.
+    const findings: EvalFinding[] = noMaterial
+      ? raw.map((f) => ({ ...f, severity: "no-material" as const }))
+      : raw;
     return {
       key,
       label,
-      score: scoreFindings(findings),
-      projected: projectScore(findings),
+      score: noMaterial ? null : scoreFindings(findings),
+      projected: noMaterial ? null : projectScore(findings),
       excluded: excludedCount(findings),
       findings,
     };
@@ -687,6 +700,34 @@ export function evaluateFindings(
   };
 }
 
+/** Files that say nothing about how the project is built or run. */
+const META_FILES = new Set([
+  "readme",
+  "readme.md",
+  "readme.txt",
+  "license",
+  "license.md",
+  "license.txt",
+  "licence",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+  ".ds_store",
+  ".gitkeep",
+]);
+
+/**
+ * Entry gate (Issue #36): nothing to diagnose = no files other than meta
+ * files anywhere (.kiro/ included). An empty .kiro/ directory is not
+ * material; any non-meta file under .kiro/ is. Deliberately not a file-count
+ * threshold.
+ */
+export function hasNoDiagnosticMaterial(repo: Repo): boolean {
+  return repo
+    .walk("")
+    .every((p) => META_FILES.has((p.split("/").pop() ?? p).toLowerCase()));
+}
+
 export function runEvaluation(
   rootPath: string,
   now: Date = new Date(),
@@ -702,6 +743,7 @@ export function runEvaluation(
       diag.findings,
       { tests: checkTestFoundation(repo), review: checkReviewSystem(repo) },
       inventoryAssets(repo),
+      hasNoDiagnosticMaterial(repo),
     ),
   };
 }
