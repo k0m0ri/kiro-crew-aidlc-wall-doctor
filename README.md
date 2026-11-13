@@ -6,8 +6,8 @@ A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). A Japanese co
 
 ## What it does
 
-1. **Diagnosis** — static, read-only checks over the target repository: requirements/specs (R1–R5), steering conventions (C1–C4), and the agent harness (H1–H5). Every finding carries a severity and evidence (file paths and excerpts).
-2. **Harness evaluation** — scores five axes (conventions, requirements/specs, harness, test foundation, review setup), gives a verdict (ready / partial adoption / too early), and produces a migration diagnosis. The migration diagnosis is a report only; it changes nothing.
+1. **Diagnosis** — static, read-only checks over the target repository: requirements/specs (R1–R5), steering conventions (C1–C4), the agent harness (H1–H5), and architecture (A1–A4). Every finding carries a severity and evidence (file paths and excerpts).
+2. **Harness evaluation** — scores five axes (conventions, requirements/specs, harness, test foundation, review setup), gives a verdict (ready / partial adoption / too early, or cannot-judge when the target has no diagnostic material), and produces a migration diagnosis. The migration diagnosis is a report only; it changes nothing.
 3. **Treatment** — exactly two deterministic treatments, nothing else:
    - `fix-rename-miss`: fixes a half-finished rename that breaks `tsc`.
    - `rewrite-steering-tech`: regenerates `.kiro/steering/tech.md` from facts measured in the repository.
@@ -41,6 +41,7 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 - **Treatment on `dead-memo-cli`** (a dead sample project; figures recorded by the author from a treat run, not re-run for this README): build exit code 2 → 0, conventions score 0 → 70, verdict "too early" → "partial adoption". The result was still **Revival: NOT verified** — build was fixed but the project is not shown to be fully revived. The tool reports that honestly rather than rounding it up.
 - **False-positive check:** the bundled healthy fixture (`fixtures/healthy-mini`) yields 0 death-cause findings (one warning-level finding, H5: no deny rules) and an evaluation verdict of "ready" (conventions 100 / requirements 100 / harness 85 / test foundation 70 / review 85), as recorded in [docs/diagnosis-core-notes.md](./docs/diagnosis-core-notes.md) and [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md).
 - **Scoring bug found by a real-repo run:** a read-only evaluation of a 28-spec real repository drove the requirements axis to 0 because repeated findings of the same check accumulated. Deductions are now capped per check ID per axis (see [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md)).
+- **Self-diagnosis of this repository:** measured on 2026-11-13 at commit `c1eeb9821ed9b9447cb1215c02a11bb3dfe2b701` (main, before this change) with `npm run evaluate -- . --json /tmp/self.json`. Conventions 85 / requirements 60 / harness 100 / test foundation 100 / review 100, verdict "partial adoption". The requirements axis is low because R1 (death-cause: no Inception/spec documents) fires: there is no `.kiro/specs/` and no root-level requirements/PRD/spec document. Conventions loses 15 to C4 (a steering file with fewer than 10 non-empty lines). These values may change at HEAD. To reproduce, run the command from a checkout; `--out` and `--json` must point outside the target repository (here, outside this repo). No spec was added to raise the score.
 
 See [docs/treatment-loop-notes.md](./docs/treatment-loop-notes.md) for how the After numbers are produced.
 
@@ -61,6 +62,7 @@ A workflow for automatic Claude Code review (`.github/workflows/claude-review.ym
 
 ## Known limits
 
+- Self-diagnosis scores low on the requirements axis (60) because this repository has no spec; see [Measured results](#measured-results) for the measured values and how to reproduce them.
 - Evaluation is static analysis only. It does not run the target's build or tests, because it does not execute code from unknown repositories. (The treatment step does run install with scripts disabled, build, and test, but only inside a disposable copy.)
 - Treatment covers two deterministic kinds only. Semantic fixes — for example, implementing a search behavior that a spec describes but the code lacks — are out of scope.
 - There is no LLM-based semantic diagnosis, no automatic spec regeneration, and no patrol bot. These were cut from the MVP.
