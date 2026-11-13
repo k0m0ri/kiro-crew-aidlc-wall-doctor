@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, test } from "node:test";
@@ -659,5 +665,58 @@ describe("entry gate: no diagnostic material (Issue #36)", () => {
         ["review", 85, 100],
       ],
     );
+  });
+});
+
+describe("cannot-judge rendering and empty .kiro boundary (Issue #36)", () => {
+  const NOW = new Date("2026-01-01T00:00:00Z");
+  const noDeathCause = (res: ReturnType<typeof runEvaluation>): void => {
+    const md = renderEvaluationReport(res);
+    assert.ok(!md.includes("[死因濃厚]"), md);
+    assert.ok(!md.includes("弱い軸の基盤を直す"), md);
+    assert.ok(md.includes("判定不能"));
+    assert.ok(md.includes("死因としては数えていない"));
+    for (const a of res.axes)
+      for (const f of a.findings) assert.equal(f.severity, "no-material");
+    assert.ok(res.migration.plan.some((p) => p.step.includes("判定不能")));
+  };
+
+  test("empty directory report has no 死因濃厚 and explains cannot-judge", () => {
+    withRepo({}, (_r, dir) => noDeathCause(runEvaluation(dir, NOW)));
+  });
+
+  test("README-only report has no 死因濃厚 and explains cannot-judge", () => {
+    withRepo({ "README.md": "x" }, (_r, dir) =>
+      noDeathCause(runEvaluation(dir, NOW)),
+    );
+  });
+
+  test("scored repos still render 死因濃厚 (rendering change is scoped)", () => {
+    withRepo(
+      { "package.json": "{}", "src/i.ts": "export {};\n" },
+      (_r, dir) => {
+        const md = renderEvaluationReport(runEvaluation(dir, NOW));
+        assert.ok(md.includes("C1 [死因濃厚]"));
+      },
+    );
+  });
+
+  test("an empty .kiro/ directory alone is cannot-judge", () => {
+    withRepo({ "README.md": "x" }, (_r, dir) => {
+      mkdirSync(join(dir, ".kiro/steering"), { recursive: true });
+      mkdirSync(join(dir, ".kiro/specs"), { recursive: true });
+      const res = runEvaluation(dir, NOW);
+      assert.equal(res.verdict.key, "cannot-judge");
+      assert.ok(res.axes.every((a) => a.score === null));
+      noDeathCause(res);
+    });
+  });
+
+  test("a file under .kiro/ (steering/product.md) is scored normally", () => {
+    withRepo({ ".kiro/steering/product.md": "# p\n" }, (_r, dir) => {
+      const res = runEvaluation(dir, NOW);
+      assert.notEqual(res.verdict.key, "cannot-judge");
+      assert.ok(res.axes.some((a) => typeof a.score === "number"));
+    });
   });
 });

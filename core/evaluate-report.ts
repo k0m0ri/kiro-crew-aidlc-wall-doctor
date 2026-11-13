@@ -71,7 +71,14 @@ export function renderEvaluationReport(r: EvaluationResult): string {
     L.push("");
   }
 
-  if (r.verdict.key !== "adopt") {
+  if (r.verdict.key === "cannot-judge") {
+    L.push(
+      "## 導入前に直すべきこと",
+      "",
+      "診断できる材料が無いため判定不能（全軸 判定材料なし）。上記の指摘は「材料が無い」ことの記録であり、死因としては数えていない。まず診断材料になるファイルを用意して再評価すること。",
+      "",
+    );
+  } else if (r.verdict.key !== "adopt") {
     L.push("## 導入前に直すべきこと", "");
     if (r.verdict.key === "not-yet")
       L.push("**基盤を先に直すこと。プロセス移行より前に行う。**", "");
