@@ -50,6 +50,8 @@ const TREATMENT: Record<Axis, string> = {
     "spec再構築: requirements（例外・非機能・受け入れ条件）→ design → tasks を作り直し、未決事項と矛盾を解消して整合させる。",
   harness:
     "v3/KAS互換への再設定: エージェント定義・フック・MCP設定を Kiro CLI v3 / KAS 互換のスキーマへ再設定する。",
+  architecture:
+    "アーキテクチャ整理（提案のみ）: 設計判断の記録（ADR）の追加、ユニット間のスタック統一、共通機能の共有モジュール化、ユニット間契約（OpenAPI/proto/共有スキーマ）の明文化を人間が検討する。自動適用はしない。",
 };
 
 /** Top 1–2 findings (severity first, then different axes preferred) for the revival plan. */
