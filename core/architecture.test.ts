@@ -156,3 +156,108 @@ test("fixtures/healthy-mini: A1..A4 are all no-material", () => {
     ["A1:no-material", "A2:no-material", "A3:no-material", "A4:no-material"],
   );
 });
+
+test("A1: steering architecture heading counts as a design record", () => {
+  withRepo(
+    {
+      "a/package.json": pkg({ name: "a" }),
+      "b/package.json": pkg({ name: "b" }),
+      ".kiro/steering/structure.md": "# Notes\n\n## Architecture decisions\n",
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A1"), "info"),
+  );
+  withRepo(
+    {
+      "a/package.json": pkg({ name: "a" }),
+      "b/package.json": pkg({ name: "b" }),
+      ".kiro/steering/structure.md": "# Notes\n\nno headings of interest\n",
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A1"), "sign"),
+  );
+});
+
+test("A4 fires on dependencies-only inter-unit dependency", () => {
+  withRepo(
+    {
+      "a/package.json": pkg({ name: "a", dependencies: { b: "1" } }),
+      "b/package.json": pkg({ name: "b" }),
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A4"), "sign"),
+  );
+});
+
+test("A2: missing type equals commonjs; lint dependency vs config file is aligned", () => {
+  withRepo(
+    {
+      "a/package.json": pkg({ name: "a", type: "commonjs" }),
+      "b/package.json": pkg({ name: "b" }),
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A2"), "info"),
+  );
+  withRepo(
+    {
+      "a/package.json": pkg({
+        name: "a",
+        devDependencies: { eslint: "9" },
+      }),
+      "b/package.json": pkg({ name: "b" }),
+      "b/eslint.config.mjs": "export default [];",
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A2"), "info"),
+  );
+  withRepo(
+    {
+      "a/package.json": pkg({ name: "a", type: "module" }),
+      "b/package.json": pkg({ name: "b" }),
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A2"), "sign"),
+  );
+});
+
+test("A3: third-party 'common-tags' dependency is not a shared module", () => {
+  withRepo(
+    {
+      "a/package.json": pkg({
+        name: "a",
+        dependencies: { "common-tags": "1" },
+      }),
+      "a/logger.ts": "",
+      "b/package.json": pkg({ name: "b" }),
+      "b/logger.ts": "",
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A3"), "sign"),
+  );
+});
+
+test("A3: shared dependency or referenced shared directory resolves duplication", () => {
+  const base = {
+    "a/logger.ts": "",
+    "b/package.json": pkg({ name: "b" }),
+    "b/logger.ts": "",
+  };
+  withRepo(
+    {
+      ...base,
+      "a/package.json": pkg({ name: "a", dependencies: { "@x/shared": "1" } }),
+      "libs/shared/package.json": pkg({ name: "@x/shared" }),
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A3"), "info"),
+  );
+  withRepo(
+    {
+      ...base,
+      "a/package.json": pkg({ name: "a" }),
+      "a/index.ts": 'import { l } from "../shared/log.ts";',
+      "shared/log.ts": "",
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A3"), "info"),
+  );
+  withRepo(
+    {
+      ...base,
+      "a/package.json": pkg({ name: "a" }),
+      "shared/log.ts": "",
+    },
+    (repo) => assert.equal(sev(checkArchitecture(repo), "A3"), "sign"),
+  );
+});

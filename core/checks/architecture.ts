@@ -200,15 +200,16 @@ function measureStack(repo: Repo, u: Unit): Stack {
       : "なし");
   const entries = repo.list(u.dir);
   return {
-    module: type === "module" || type === "commonjs" ? type : "未指定",
+    // Node default when "type" is absent is commonjs.
+    module: type === "module" ? "module" : "commonjs",
     test,
     typescript:
       has("typescript") || entries.includes("tsconfig.json") ? "あり" : "なし",
+    // Either signal (dependency or config file) counts as "has lint".
     lint:
-      LINT_TOOLS.find(has) ??
-      (entries.some((e) => LINT_CONFIG.test(e))
-        ? "あり（設定ファイル）"
-        : "なし"),
+      LINT_TOOLS.some(has) || entries.some((e) => LINT_CONFIG.test(e))
+        ? "あり"
+        : "なし",
   };
 }
 
@@ -255,23 +256,68 @@ const DUP_KINDS: { kind: string; stems: string[] }[] = [
 
 const SHARED_NAME = /(?:^|[-_./])(?:shared|common)(?:$|[-_./])/i;
 
+/** Directories (repo-relative) that have a path segment named shared / common. */
+function sharedDirs(repo: Repo): string[] {
+  const dirs = new Set<string>();
+  for (const f of repo.walk("")) {
+    const segs = f.split("/").slice(0, -1);
+    segs.forEach((seg, i) => {
+      if (/^(?:shared|common)$/i.test(seg))
+        dirs.add(segs.slice(0, i + 1).join("/"));
+    });
+  }
+  return [...dirs].sort();
+}
+
 function hasSharedModule(repo: Repo, u: Units): boolean {
+  // (a) a unit depends on a repo-local shared package (package.json name).
+  const sharedPkgs = new Set<string>();
+  for (const f of repo.walk("")) {
+    if (f !== "package.json" && !f.endsWith("/package.json")) continue;
+    const r = parseJson(repo.read(f) ?? "");
+    const name = r.ok && isRecord(r.value) ? r.value["name"] : undefined;
+    if (typeof name !== "string") continue;
+    const dir = f.slice(0, Math.max(0, f.lastIndexOf("/")));
+    const last = dir.slice(dir.lastIndexOf("/") + 1);
+    if (
+      SHARED_NAME.test(name.replace(/^@[^/]+\//, "")) ||
+      SHARED_NAME.test(last)
+    )
+      sharedPkgs.add(name);
+  }
   for (const x of u.units) {
-    const short = x.name.replace(/^@[^/]+\//, "");
-    const last = x.dir.slice(x.dir.lastIndexOf("/") + 1);
-    if (SHARED_NAME.test(short) || SHARED_NAME.test(last)) return true;
-    const deps = Object.keys(
-      depsOf(x, ["dependencies", "devDependencies", "peerDependencies"]),
-    );
-    if (deps.some((d) => SHARED_NAME.test(d.replace(/^@[^/]+\//, ""))))
+    const deps = depsOf(x, [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+    ]);
+    if (Object.keys(deps).some((d) => d !== x.name && sharedPkgs.has(d)))
       return true;
   }
-  const isShared = (n: string): boolean => n === "shared" || n === "common";
-  for (const a of repo.list("")) {
-    if (!repo.isDir(a) || SKIP_DIRS.has(a)) continue;
-    if (isShared(a)) return true;
-    if (repo.list(a).some((b) => isShared(b) && repo.isDir(`${a}/${b}`)))
-      return true;
+  // (b) a shared / common directory exists in the repo and a unit references it.
+  const dirs = sharedDirs(repo);
+  if (dirs.length === 0) return false;
+  for (const x of u.units) {
+    if (dirs.some((d) => d === x.dir || x.dir.startsWith(`${d}/`))) continue;
+    const deps = depsOf(x, [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+    ]);
+    for (const v of Object.values(deps)) {
+      if (typeof v !== "string" || !/^(?:file|link|workspace):/.test(v))
+        continue;
+      const t = normalize(`${x.dir}/${v.replace(/^[a-z]+:/, "")}`);
+      if (dirs.some((d) => t === d || t.startsWith(`${d}/`))) return true;
+    }
+    for (const f of unitFiles(repo, x, u.units)) {
+      if (!SOURCE_EXT.test(f)) continue;
+      const dir = f.slice(0, Math.max(0, f.lastIndexOf("/")));
+      for (const m of (repo.read(f) ?? "").matchAll(IMPORT_RE)) {
+        const t = normalize(`${dir}/${m[1] ?? ""}`);
+        if (dirs.some((d) => t === d || t.startsWith(`${d}/`))) return true;
+      }
+    }
   }
   return false;
 }
