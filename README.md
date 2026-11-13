@@ -62,7 +62,7 @@ A workflow for automatic Claude Code review (`.github/workflows/claude-review.ym
 
 ## Known limits
 
-- Self-diagnosis scores low on the requirements axis (60) because this repository has no spec; see [Measured results](#measured-results) for the measured values and how to reproduce them.
+- Self-diagnosis scores low on the requirements axis (60) because this repository has no spec. Measured on 2026-11-13 at commit `c1eeb98`: conventions 85 / requirements 60 / harness 100 / test foundation 100 / review 100 (verdict: partial). These values may change at HEAD; see [Measured results](#measured-results) for the full hash and how to reproduce them.
 - Evaluation is static analysis only. It does not run the target's build or tests, because it does not execute code from unknown repositories. (The treatment step does run install with scripts disabled, build, and test, but only inside a disposable copy.)
 - Treatment covers two deterministic kinds only. Semantic fixes — for example, implementing a search behavior that a spec describes but the code lacks — are out of scope.
 - There is no LLM-based semantic diagnosis, no automatic spec regeneration, and no patrol bot. These were cut from the MVP.
