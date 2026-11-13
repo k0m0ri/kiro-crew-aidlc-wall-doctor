@@ -93,6 +93,7 @@ export function main(argv: string[], io: CliIO): number {
         )
         .join(" / "),
     "  ※ 対象リポジトリには何も変更していない",
+    "  ※ 静的プローブのみ。対象のコード・build・test は実行しておらず成否は未検証（治療ループの Revival verified とは別物）",
   ];
   io.out(lines.join("\n"));
   try {

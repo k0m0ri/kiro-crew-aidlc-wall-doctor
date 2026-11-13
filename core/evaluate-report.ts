@@ -15,6 +15,9 @@ export function renderEvaluationReport(r: EvaluationResult): string {
   L.push(`- 生成日時: ${r.timestamp}`);
   L.push(
     "- モード: **レポートのみ（report-only）**。対象リポジトリには何も変更していない。",
+  );
+  L.push(
+    "- 評価方法: **静的プローブのみ**（R・C・H・T・V の全軸）。対象リポジトリのコード・build・test は実行しておらず、build/test の成否は未検証。テスト基盤・レビュー体制の軸も設定やファイルの有無を見ているだけである。治療ループの「Revival verified」（build/test の終了コードで判定する実測）とは異なる。",
     "",
   );
 
