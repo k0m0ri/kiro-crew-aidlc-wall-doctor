@@ -279,7 +279,10 @@ export function checkReviewSystem(repo: Repo): EvalFinding[] {
     kinds.push({ kind: "レビュー/承認台帳", ev: { file: ledger[0] } });
   for (const f of repo.walk(".kiro/steering")) {
     const text = repo.read(f) ?? "";
-    const hit = /レビュー|承認|approval|review/i.exec(text);
+    // ASCII keywords need word boundaries so "preview" does not match
+    // "review"; \b is meaningless for Japanese, so those stay substring matches.
+    const hit =
+      /レビュー|承認|\b(?:approvals?|review(?:s|ers?|ed|ing)?)\b/i.exec(text);
     if (hit) {
       kinds.push({
         kind: "steeringのレビュー/承認記述",
