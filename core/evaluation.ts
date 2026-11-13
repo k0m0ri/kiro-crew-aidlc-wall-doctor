@@ -652,6 +652,7 @@ export function evaluateFindings(
   diag: readonly Finding[],
   extra: Record<"tests" | "review", EvalFinding[]>,
   assetPaths: readonly string[],
+  noMaterial = false,
 ): Omit<EvaluationResult, "target" | "repoName" | "timestamp" | "targetState"> {
   const axes: AxisResult[] = EVAL_AXES.map(({ key, label }) => {
     const findings: EvalFinding[] =
@@ -661,8 +662,8 @@ export function evaluateFindings(
     return {
       key,
       label,
-      score: scoreFindings(findings),
-      projected: projectScore(findings),
+      score: noMaterial ? null : scoreFindings(findings),
+      projected: noMaterial ? null : projectScore(findings),
       excluded: excludedCount(findings),
       findings,
     };
@@ -687,6 +688,34 @@ export function evaluateFindings(
   };
 }
 
+/** Files that say nothing about how the project is built or run. */
+const META_FILES = new Set([
+  "readme",
+  "readme.md",
+  "readme.txt",
+  "license",
+  "license.md",
+  "license.txt",
+  "licence",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+  ".ds_store",
+  ".gitkeep",
+]);
+
+/**
+ * Entry gate (Issue #36): nothing to diagnose = no files other than meta
+ * files AND no .kiro directory. Deliberately not a file-count threshold, and
+ * not keyed on .kiro alone (greenfield suitability evaluation must remain).
+ */
+export function hasNoDiagnosticMaterial(repo: Repo): boolean {
+  if (repo.exists(".kiro")) return false;
+  return repo
+    .walk("")
+    .every((p) => META_FILES.has((p.split("/").pop() ?? p).toLowerCase()));
+}
+
 export function runEvaluation(
   rootPath: string,
   now: Date = new Date(),
@@ -702,6 +731,7 @@ export function runEvaluation(
       diag.findings,
       { tests: checkTestFoundation(repo), review: checkReviewSystem(repo) },
       inventoryAssets(repo),
+      hasNoDiagnosticMaterial(repo),
     ),
   };
 }
