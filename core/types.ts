@@ -1,4 +1,4 @@
-export type Axis = "requirements" | "conventions" | "harness";
+export type Axis = "requirements" | "conventions" | "harness" | "architecture";
 
 /**
  * death-cause-likely : 死因濃厚（この所見だけでプロジェクトが止まりうる）
@@ -38,12 +38,18 @@ export interface DiagnosisResult {
   findings: Finding[];
 }
 
-export const AXES: readonly Axis[] = ["requirements", "conventions", "harness"];
+export const AXES: readonly Axis[] = [
+  "requirements",
+  "conventions",
+  "harness",
+  "architecture",
+];
 
 export const AXIS_LABEL: Record<Axis, string> = {
   requirements: "要件（Requirements）",
   conventions: "規約（Conventions）",
   harness: "ハーネス（Harness）",
+  architecture: "アーキテクチャ（Architecture）",
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = {

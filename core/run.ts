@@ -1,5 +1,6 @@
 import { openRepo } from "./repo.ts";
 import type { Repo } from "./repo.ts";
+import { checkArchitecture } from "./checks/architecture.ts";
 import { checkConventions } from "./checks/conventions.ts";
 import { checkHarness } from "./checks/harness.ts";
 import { checkRequirements } from "./checks/requirements.ts";
@@ -39,6 +40,7 @@ export function runDiagnosis(
       ...checkRequirements(repo),
       ...checkConventions(repo),
       ...checkHarness(repo),
+      ...checkArchitecture(repo),
     ],
   };
 }

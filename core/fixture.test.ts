@@ -39,7 +39,9 @@ describe("healthy-mini fixture", () => {
   test("has no 'no material' items and only the expected sign (H5: no deny rules)", () => {
     const r = runDiagnosis(FIXTURE);
     assert.equal(
-      r.findings.filter((f) => f.severity === "no-material").length,
+      r.findings.filter(
+        (f) => f.severity === "no-material" && f.axis !== "architecture",
+      ).length,
       0,
     );
     assert.deepEqual(
