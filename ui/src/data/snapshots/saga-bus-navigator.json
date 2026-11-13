@@ -1,8 +1,8 @@
 {
   "provenance": {
     "repository": "midnight480/saga-bus-navigator",
-    "measuredOn": "2026-11-11",
-    "engineCommit": "9fceb418d77ee8ff26d0501c73e8fa53594fbd7e",
+    "measuredOn": "2026-11-13",
+    "engineCommit": "acf841a6af8d11e7cfe80e3110ce2df50f307656",
     "targetCommit": "e04b1838406b0a9854a0c95327c50d93e119f70c",
     "targetCommitDate": "2026-11-01",
     "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)"
@@ -18,13 +18,13 @@
   },
   "diagnosis": {
     "death": 0,
-    "sign": 32,
-    "info": 59,
+    "sign": 34,
+    "info": 61,
     "noMaterial": 31
   },
   "evaluation": {
-    "target": "/projects/sandbox/_targets/saga-bus-navigator",
-    "timestamp": "2026-11-11T00:00:00.000Z",
+    "target": "<target>",
+    "timestamp": "2026-11-13T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",
@@ -107,7 +107,7 @@
             "V1"
           ],
           "evidenceDetail": [
-            "C3: steering が参照する 28 個のパスが存在しない（確認36件中） (.aidlc-rule-details)",
+            "C3: steering が参照する 25 個のパスが存在しない（確認32件中） (.aidlc-rule-details)",
             "V1: レビュー体制の記録が1種類のみ（薄い） (Approval)"
           ]
         },
@@ -125,13 +125,9 @@
         },
         {
           "path": ".kiro/steering/structure.md",
-          "classification": "手作業が要る",
-          "evidence": [
-            "C3"
-          ],
-          "evidenceDetail": [
-            "C3: steering が参照する 28 個のパスが存在しない（確認36件中） (saga-bus-navigator)"
-          ]
+          "classification": "残せる",
+          "evidence": [],
+          "evidenceDetail": []
         },
         {
           "path": ".kiro/steering/tech.md",
@@ -141,11 +137,11 @@
         }
       ],
       "difficulty": "中",
-      "difficultyRationale": "手作業が要る 2 件 + 破棄すべき 0 件 = 2 件（低: 0件 / 中: 1-3件 / 高: 4件以上）→ 中",
+      "difficultyRationale": "手作業が要る 1 件 + 破棄すべき 0 件 = 1 件（低: 0件 / 中: 1-3件 / 高: 4件以上）→ 中",
       "plan": [
         {
           "owner": "人",
-          "step": "手作業が要る資産を重大度順に修正する: .kiro/steering/aws-aidlc-rules/core-workflow.md [C3/V1] → .kiro/steering/structure.md [C3]"
+          "step": "手作業が要る資産を重大度順に修正する: .kiro/steering/aws-aidlc-rules/core-workflow.md [C3/V1]"
         },
         {
           "owner": "自動",

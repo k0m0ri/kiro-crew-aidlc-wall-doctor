@@ -6,8 +6,8 @@ var l = [
 	{
 		id: "dead-memo-cli",
 		measurement: {
-			generatedAt: "2026-11-11",
-			engineCommit: "9fceb41",
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -17,14 +17,14 @@ var l = [
 			"Diagnosis: untreated",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-11-11"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Untreated",
 		counts: {
 			death: 5,
 			sign: 9,
 			info: 4,
-			noMaterial: 0
+			noMaterial: 4
 		},
 		excluded: 2,
 		scores: {
@@ -69,8 +69,8 @@ var l = [
 	{
 		id: "kiro-mobile-bridge",
 		measurement: {
-			generatedAt: "2026-11-11",
-			engineCommit: "9fceb41",
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
 			targetCommit: "b4c49bd"
 		},
 		tabLabel: "A: kiro-mobile-bridge",
@@ -78,14 +78,14 @@ var l = [
 		meta: [
 			"1 spec",
 			"Last commit: 2026-04-05",
-			"Diagnosed read-only on 2026-11-11"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Real repository",
 		counts: {
 			death: 0,
 			sign: 4,
 			info: 7,
-			noMaterial: 3
+			noMaterial: 7
 		},
 		excluded: 0,
 		scores: {
@@ -101,8 +101,8 @@ var l = [
 	{
 		id: "saga-bus-navigator",
 		measurement: {
-			generatedAt: "2026-11-11",
-			engineCommit: "9fceb41",
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
 			targetCommit: "e04b183"
 		},
 		tabLabel: "B: saga-bus-navigator",
@@ -111,13 +111,13 @@ var l = [
 			"Active control repository",
 			"28 specs",
 			"Last commit: 2026-11-01",
-			"Diagnosed read-only on 2026-11-11"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Real repository",
 		counts: {
 			death: 0,
-			sign: 32,
-			info: 59,
+			sign: 34,
+			info: 61,
 			noMaterial: 31
 		},
 		excluded: 29,
@@ -135,8 +135,8 @@ var l = [
 	{
 		id: "dead-link-cli",
 		measurement: {
-			generatedAt: "2026-11-12",
-			engineCommit: "c96aeff",
+			generatedAt: "2026-11-13",
+			engineCommit: "acf841a",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -147,14 +147,14 @@ var l = [
 			"Treatment: revival verified",
 			"1 spec",
 			"Last commit: 2026-11-12",
-			"Diagnosed read-only on 2026-11-12"
+			"Diagnosed read-only on 2026-11-13"
 		],
 		status: "Revival verified",
 		counts: {
 			death: 4,
 			sign: 5,
 			info: 1,
-			noMaterial: 6
+			noMaterial: 10
 		},
 		excluded: 1,
 		scores: {

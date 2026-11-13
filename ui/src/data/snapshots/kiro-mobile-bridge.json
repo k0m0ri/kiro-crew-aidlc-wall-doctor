@@ -1,8 +1,8 @@
 {
   "provenance": {
     "repository": "4regab/kiro-mobile-bridge",
-    "measuredOn": "2026-11-11",
-    "engineCommit": "9fceb418d77ee8ff26d0501c73e8fa53594fbd7e",
+    "measuredOn": "2026-11-13",
+    "engineCommit": "acf841a6af8d11e7cfe80e3110ce2df50f307656",
     "targetCommit": "b4c49bd8cec3c35dc929cc2fec3a697204e1b741",
     "targetCommitDate": "2026-04-05",
     "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)"
@@ -18,11 +18,11 @@
     "death": 0,
     "sign": 4,
     "info": 7,
-    "noMaterial": 3
+    "noMaterial": 7
   },
   "evaluation": {
-    "target": "/projects/sandbox/_targets/kiro-mobile-bridge",
-    "timestamp": "2026-11-11T00:00:00.000Z",
+    "target": "<target>",
+    "timestamp": "2026-11-13T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",
@@ -134,7 +134,7 @@
             "C3"
           ],
           "evidenceDetail": [
-            "C3: steering が参照する 9 個のパスが存在しない（確認14件中） (.kiro/agents)"
+            "C3: steering が参照する 9 個のパスが存在しない（確認15件中） (.kiro/agents)"
           ]
         },
         {
@@ -145,13 +145,9 @@
         },
         {
           "path": ".kiro/steering/structure.md",
-          "classification": "手作業が要る",
-          "evidence": [
-            "C3"
-          ],
-          "evidenceDetail": [
-            "C3: steering が参照する 9 個のパスが存在しない（確認14件中） (kiro-mobile-bridge)"
-          ]
+          "classification": "残せる",
+          "evidence": [],
+          "evidenceDetail": []
         },
         {
           "path": ".kiro/steering/tech.md",
@@ -160,16 +156,16 @@
             "C3"
           ],
           "evidenceDetail": [
-            "C3: steering が参照する 9 個のパスが存在しない（確認14件中） (services/cdp.js)"
+            "C3: steering が参照する 9 個のパスが存在しない（確認15件中） (services/cdp.js)"
           ]
         }
       ],
       "difficulty": "高",
-      "difficultyRationale": "手作業が要る 6 件 + 破棄すべき 0 件 = 6 件（低: 0件 / 中: 1-3件 / 高: 4件以上）→ 高",
+      "difficultyRationale": "手作業が要る 5 件 + 破棄すべき 0 件 = 5 件（低: 0件 / 中: 1-3件 / 高: 4件以上）→ 高",
       "plan": [
         {
           "owner": "人",
-          "step": "手作業が要る資産を重大度順に修正する: .kiro/hooks/strict-code-review.kiro.hook [H3] → .kiro/settings/mcp.json [H5] → .kiro/steering/agent.md [V1] → .kiro/steering/kiro-cli-reference.md [C3] → .kiro/steering/structure.md [C3] → .kiro/steering/tech.md [C3]"
+          "step": "手作業が要る資産を重大度順に修正する: .kiro/hooks/strict-code-review.kiro.hook [H3] → .kiro/settings/mcp.json [H5] → .kiro/steering/agent.md [V1] → .kiro/steering/kiro-cli-reference.md [C3] → .kiro/steering/tech.md [C3]"
         },
         {
           "owner": "人",

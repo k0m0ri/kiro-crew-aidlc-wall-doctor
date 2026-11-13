@@ -1,8 +1,8 @@
 {
   "provenance": {
     "repository": "k0m0ri/dead-link-cli",
-    "measuredOn": "2026-11-12",
-    "engineCommit": "c96aeffb41abbdf80e765439efa25f75ce68f900",
+    "measuredOn": "2026-11-13",
+    "engineCommit": "acf841a6af8d11e7cfe80e3110ce2df50f307656",
     "targetCommit": "12b0933968dc0d609415aad532336215501ffb5b",
     "targetCommitDate": "2026-11-12",
     "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)",
@@ -26,11 +26,11 @@
     "death": 4,
     "sign": 5,
     "info": 1,
-    "noMaterial": 6
+    "noMaterial": 10
   },
   "evaluation": {
-    "target": "/projects/sandbox/_targets/dead-link-cli",
-    "timestamp": "2026-11-12T00:00:00.000Z",
+    "target": "<target>",
+    "timestamp": "2026-11-13T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",

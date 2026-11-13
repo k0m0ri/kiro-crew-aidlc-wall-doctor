@@ -1,8 +1,8 @@
 {
   "provenance": {
     "repository": "k0m0ri/dead-memo-cli",
-    "measuredOn": "2026-11-11",
-    "engineCommit": "9fceb418d77ee8ff26d0501c73e8fa53594fbd7e",
+    "measuredOn": "2026-11-13",
+    "engineCommit": "acf841a6af8d11e7cfe80e3110ce2df50f307656",
     "targetCommit": "b59c49a035acf6b1fc0ef7bcc036e64c989dc8cb",
     "targetCommitDate": "2026-11-10",
     "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)",
@@ -25,11 +25,11 @@
     "death": 5,
     "sign": 9,
     "info": 4,
-    "noMaterial": 0
+    "noMaterial": 4
   },
   "evaluation": {
-    "target": "/projects/sandbox/_targets/dead-memo-cli",
-    "timestamp": "2026-11-11T00:00:00.000Z",
+    "target": "<target>",
+    "timestamp": "2026-11-13T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",
