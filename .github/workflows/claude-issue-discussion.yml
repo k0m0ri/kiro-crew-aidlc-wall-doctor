@@ -1,0 +1,50 @@
+name: Claude Issue Discussion
+
+# Runs only when the "claude-discuss" label is added to an issue.
+# Muse (the orchestrator) applies the label when an issue warrants
+# Claude's adversarial second opinion alongside Kiro's review.
+
+on:
+  issues:
+    types: [labeled]
+
+concurrency:
+  group: claude-discuss-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  discuss:
+    if: github.event.label.name == 'claude-discuss'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Claude discussion comment
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: "kiro-agent"
+          prompt: |
+            REPO: ${{ github.repository }}
+            ISSUE NUMBER: ${{ github.event.issue.number }}
+
+            You are joining a design discussion on this GitHub issue. Read the issue in full, including every existing comment (Kiro, the project's implementer, may already have commented).
+
+            Post ONE comment on the issue with:
+            1. Your assessment of the proposal: is it feasible with the current codebase, and what would it take?
+            2. An adversarial pass: holes, false-positive/false-negative risks, edge cases, and ways the proposal could mislead users of the diagnosis report. Give concrete scenarios, not general concerns.
+            3. Points of agreement or disagreement with the comments already in the thread, addressed specifically rather than repeated.
+            4. Open questions that genuinely need the project owner's decision.
+
+            Be specific and concise. Do not implement anything and do not modify files; this is discussion only.
+          claude_args: |
+            --max-turns 10
+            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue comment:*)"
