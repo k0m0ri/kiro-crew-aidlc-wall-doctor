@@ -8,6 +8,10 @@ on:
   issues:
     types: [labeled]
 
+concurrency:
+  group: claude-discuss-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 jobs:
   discuss:
     if: github.event.label.name == 'claude-discuss'
@@ -18,12 +22,13 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Claude discussion comment
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: "kiro-agent"
@@ -42,4 +47,4 @@ jobs:
             Be specific and concise. Do not implement anything and do not modify files; this is discussion only.
           claude_args: |
             --max-turns 10
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*)"
+            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue comment:*)"
