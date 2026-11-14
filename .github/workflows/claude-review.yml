@@ -36,6 +36,8 @@ jobs:
 
             Perform a code review of this pull request with the following focus areas, which are this project's invariants:
 
+            **Stance: adversarial verification.** Do not review to confirm the change looks reasonable; review to break it. Assume the implementation contains defects and hunt for them. For every changed function, check, or rule, actively look for: inputs or repository states that make it produce wrong results; false positives and false negatives in detection logic; boundary conditions and edge cases the tests do not cover; silent failures (swallowed errors, defaults that mask missing data); and claims in the PR description, comments, or documentation that the code does not actually satisfy. For each suspected hole, give the concrete failure scenario (input or state, then the wrong outcome); if you cannot construct a concrete scenario, do not report it as a defect. Rank findings by severity.
+            
             1. **Target safety** — the diagnosis/treatment code must never modify a target repository: all writes stay inside the treated copy or throwaway scratch copies, and any treatment is applied only to explicitly approved proposal ids.
             2. **Secrets** — the diff must contain no secrets, tokens, passwords, or credential material of any kind. Flag anything that looks like one.
             3. **Tests** — new behavior needs tests; existing test expectations must not be weakened, deleted, or loosened to make a change pass.
