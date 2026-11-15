@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Badge, Btn, Card, CardTitle, PageHeader } from "@kirocrew/app-sdk/ui";
+import { Btn, Card, CardTitle, PageHeader } from "@kirocrew/app-sdk/ui";
 import { DATASETS } from "./data/dashboard-data";
 import { AXIS_KEYS, AXIS_LABELS, type Dataset, type Score } from "./data/types";
 
@@ -81,7 +81,7 @@ const FLOW = [
 
 function Flow() {
   return (
-    <div style={{ ...GRID, marginTop: 8 }}>
+    <div style={{ ...GRID, marginTop: 16 }}>
       {FLOW.map(([n, title, text]) => (
         <div
           key={n}
@@ -329,93 +329,125 @@ function AfterPanel({ d }: { d: Dataset }) {
   );
 }
 
-function Treatment({ d }: { d: Dataset }) {
-  const [approved, setApproved] = useState<Record<string, boolean>>({});
+function Proposals({
+  d,
+  approved,
+  setApproved,
+}: {
+  d: Dataset;
+  approved: Record<string, boolean>;
+  setApproved: (
+    f: (s: Record<string, boolean>) => Record<string, boolean>,
+  ) => void;
+}) {
   const t = d.treatment;
   if (!t) {
     return (
-      <>
-        <SectionHeading
-          title="Health scores"
-          hint="Five axes, each 0–100 (higher is healthier). Axes with no material are excluded."
-        />
-        <ScoreCards d={d} approved={false} />
-      </>
+      <Card>
+        <p className="text-sm text-muted">
+          No treatment has been proposed for this target. Nothing can be
+          approved or applied.
+        </p>
+      </Card>
     );
   }
   const allApproved = t.proposals.every((p) => approved[p.id]);
   return (
-    <>
-      <SectionHeading
-        title="Health scores"
-        hint="Five axes, each 0–100 (higher is healthier). After values appear once all treatments are approved."
-      />
-      <ScoreCards d={d} approved={allApproved} />
-      <SectionHeading
-        title="Treatment proposals"
-        hint="Proposed fixes. Nothing is applied until a human approves each one."
-      />
-      <Card>
-        {t.proposals.map((p) => (
-          <div
-            key={p.id}
-            style={{ display: "flex", alignItems: "center", gap: 12 }}
-            className="mb-2"
-          >
-            <div style={{ flex: 1 }}>
-              <p className="text-sm">
-                <strong>{p.id}</strong> {p.name}
-              </p>
-              <p className="text-sm text-muted">{p.detail}</p>
-            </div>
-            {approved[p.id] ? (
-              <Badge>Approved (demo display)</Badge>
-            ) : (
-              <Btn onClick={() => setApproved((s) => ({ ...s, [p.id]: true }))}>
-                Approve
-              </Btn>
-            )}
+    <Card>
+      {t.proposals.map((p) => (
+        <div
+          key={p.id}
+          style={{ display: "flex", alignItems: "center", gap: 12 }}
+          className="mb-2"
+        >
+          <div style={{ flex: 1 }}>
+            <p className="text-sm">
+              <strong>{p.id}</strong> {p.name}
+            </p>
+            <p className="text-sm text-muted">{p.detail}</p>
           </div>
-        ))}
-        {!allApproved && (
-          <p className="text-sm text-muted">
-            Approve all proposals to show the Before/After comparison. (Local
-            state only; no Gateway call.)
-          </p>
-        )}
-      </Card>
-      {allApproved && (
-        <>
-          <SectionHeading
-            title="Before / After"
-            hint="Measured results after treating a copy of the project. This is the proof of revival."
-          />
-          <AfterPanel d={d} />
-        </>
+          {approved[p.id] ? (
+            <Pill tone="green">Approved (demo display)</Pill>
+          ) : (
+            <Btn onClick={() => setApproved((s) => ({ ...s, [p.id]: true }))}>
+              Approve
+            </Btn>
+          )}
+        </div>
+      ))}
+      {!allApproved && (
+        <p className="text-sm text-muted">
+          Approve all proposals to show the measured Before/After below. (Local
+          state only; no Gateway call.)
+        </p>
       )}
-    </>
+    </Card>
   );
+}
+
+function Outcome({ d, allApproved }: { d: Dataset; allApproved: boolean }) {
+  const t = d.treatment;
+  if (!t) {
+    return (
+      <Card>
+        <p className="text-sm text-muted">
+          Not treated, so there is nothing to compare yet.
+        </p>
+      </Card>
+    );
+  }
+  if (!allApproved) {
+    return (
+      <Card>
+        <p className="text-sm text-muted">
+          Pending: the comparison is shown once every proposal is approved.
+        </p>
+      </Card>
+    );
+  }
+  return <AfterPanel d={d} />;
 }
 
 export default function WallDoctor() {
   const [id, setId] = useState(DATASETS[0].id);
+  const [approved, setApproved] = useState<Record<string, boolean>>({});
   const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
+  const allApproved = d.treatment
+    ? d.treatment.proposals.every((p) => approved[`${d.id}:${p.id}`])
+    : false;
+  // Approval state is kept per target so switching tabs never leaks it.
+  const scoped = Object.fromEntries(
+    Object.entries(approved)
+      .filter(([k]) => k.startsWith(`${d.id}:`))
+      .map(([k]) => [k.slice(d.id.length + 1), true]),
+  );
+  const setScoped = (
+    f: (s: Record<string, boolean>) => Record<string, boolean>,
+  ) =>
+    setApproved((all) => {
+      const next = f(scoped);
+      const others = Object.fromEntries(
+        Object.entries(all).filter(([k]) => !k.startsWith(`${d.id}:`)),
+      );
+      return {
+        ...others,
+        ...Object.fromEntries(
+          Object.entries(next).map(([k, v]) => [`${d.id}:${k}`, v]),
+        ),
+      };
+    });
   return (
     <>
       <PageHeader
         title="AI-DLC Wall Doctor"
-        subtitle="Diagnose why a Kiro project died, then revive a copy under human approval"
+        subtitle="Diagnoses why a Kiro project died, needs your approval before treating a copy, and proves the result with measured Before/After."
       />
       <div className="px-6 pb-8 overflow-y-auto flex-1 min-h-0">
-        <SectionHeading
-          title="How it works"
-          hint="Every revival follows the same four steps."
-        />
         <Flow />
 
         <SectionHeading
-          title="Patient"
-          hint="The project being examined. Pick a target below."
+          title="1. What is this patient?"
+          hint="Which project you are looking at and its current state. Pick a target."
         />
         <div className="flex gap-2 mb-4" role="tablist">
           {DATASETS.map((x) => (
@@ -432,8 +464,8 @@ export default function WallDoctor() {
         </p>
 
         <SectionHeading
-          title="Diagnosis"
-          hint="Static checks of the project. Death causes are the strongest evidence of why work stalled; signs are weaker hints."
+          title="2. Why did it die?"
+          hint="Findings by severity: death causes are the strongest evidence of why work stalled, signs are weaker hints."
         />
         <Findings d={d} />
         {d.notes && (
@@ -448,9 +480,24 @@ export default function WallDoctor() {
             </Card>
           </div>
         )}
-        <div key={d.id}>
-          <Treatment d={d} />
-        </div>
+
+        <SectionHeading
+          title="3. How strong is the harness?"
+          hint="Measured maturity on five axes, 0–100 (higher is healthier). Axes with no material are excluded, not scored zero. Use this to decide whether reviving is worth the investment."
+        />
+        <ScoreCards d={d} approved={allApproved} />
+
+        <SectionHeading
+          title="4. What can be done?"
+          hint="Proposed fixes. They run on a copy only, and nothing happens until a human approves each one."
+        />
+        <Proposals d={d} approved={scoped} setApproved={setScoped} />
+
+        <SectionHeading
+          title="5. Did the treatment work?"
+          hint="Measured Before/After on the copy, with an honest verified / NOT verified verdict."
+        />
+        <Outcome d={d} allApproved={allApproved} />
       </div>
     </>
   );
