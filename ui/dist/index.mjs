@@ -214,194 +214,228 @@ var l = [
 	harness: "Harness",
 	testFoundation: "Test foundation",
 	review: "Review"
-}, f = {
-	conventions: "規約",
-	requirements: "要件",
-	harness: "ハーネス",
-	testFoundation: "テスト基盤",
-	review: "レビュー体制"
-}, p = "no material (excluded)";
-function m({ children: e }) {
-	return /* @__PURE__ */ c("span", {
-		className: "text-xs text-muted",
-		children: [" ", e]
+}, f = "no material (excluded)", p = {
+	green: {
+		fg: "#4ade80",
+		bg: "rgba(74,222,128,.14)",
+		border: "#4ade80"
+	},
+	gray: {
+		fg: "#a1a1aa",
+		bg: "rgba(161,161,170,.14)",
+		border: "#71717a"
+	},
+	red: {
+		fg: "#f87171",
+		bg: "rgba(248,113,113,.14)",
+		border: "#f87171"
+	},
+	yellow: {
+		fg: "#facc15",
+		bg: "rgba(250,204,21,.14)",
+		border: "#facc15"
+	},
+	blue: {
+		fg: "#60a5fa",
+		bg: "rgba(96,165,250,.14)",
+		border: "#60a5fa"
+	}
+};
+function m({ tone: e, children: t }) {
+	let n = p[e];
+	return /* @__PURE__ */ s("span", {
+		style: {
+			display: "inline-block",
+			padding: "2px 10px",
+			borderRadius: 999,
+			border: `1px solid ${n.border}`,
+			background: n.bg,
+			color: n.fg,
+			fontSize: 12,
+			fontWeight: 600,
+			whiteSpace: "nowrap"
+		},
+		children: t
 	});
 }
-function h(e) {
-	return e === void 0 ? "—" : e === null ? p : String(e);
+var h = {
+	ready: "green",
+	"partial adoption": "yellow",
+	"too early": "red",
+	"cannot judge": "gray"
+};
+function g(e) {
+	return e === void 0 ? "—" : e === null ? f : String(e);
 }
-function g({ d: e, approved: t }) {
-	let n = t ? e.treatment?.after.scores : void 0;
+function _(e) {
+	return e >= 70 ? "green" : e >= 40 ? "yellow" : "red";
+}
+function v({ title: e, hint: t }) {
+	return /* @__PURE__ */ c("div", {
+		style: { margin: "32px 0 12px" },
+		children: [/* @__PURE__ */ s("h2", {
+			style: {
+				fontSize: 18,
+				fontWeight: 600,
+				margin: 0
+			},
+			children: e
+		}), /* @__PURE__ */ s("p", {
+			className: "text-sm text-muted",
+			style: { margin: "4px 0 0" },
+			children: t
+		})]
+	});
+}
+var y = {
+	display: "grid",
+	gap: 16,
+	gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))"
+}, b = [
+	[
+		"1",
+		"Diagnose",
+		"Find why the target project died (read-only)."
+	],
+	[
+		"2",
+		"Approve",
+		"A human reviews and approves each treatment."
+	],
+	[
+		"3",
+		"Treat a copy",
+		"Fixes are applied to a copy, never the original."
+	],
+	[
+		"4",
+		"Prove",
+		"Measured Before/After shows whether it revived."
+	]
+];
+function x() {
 	return /* @__PURE__ */ s("div", {
-		className: "grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mb-6",
-		children: u.map((t) => /* @__PURE__ */ c(r, { children: [
-			/* @__PURE__ */ c(i, { children: [d[t], /* @__PURE__ */ s(m, { children: f[t] })] }),
-			/* @__PURE__ */ c("p", {
-				className: "text-sm",
-				children: ["Before: ", /* @__PURE__ */ s("strong", { children: h(e.scores[t]) })]
-			}),
-			n && /* @__PURE__ */ c("p", {
-				className: "text-sm",
-				children: [
-					"After:",
-					" ",
-					/* @__PURE__ */ s("strong", { children: t in n ? h(n[t]) : "— (not re-measured)" })
-				]
-			})
-		] }, t))
+		style: {
+			...y,
+			marginTop: 8
+		},
+		children: b.map(([e, t, n]) => /* @__PURE__ */ c("div", {
+			style: {
+				border: "1px solid rgba(255,255,255,.12)",
+				borderRadius: 10,
+				padding: 14,
+				background: "rgba(255,255,255,.03)"
+			},
+			children: [
+				/* @__PURE__ */ c("div", {
+					style: {
+						color: p.blue.fg,
+						fontWeight: 700,
+						fontSize: 12
+					},
+					children: ["STEP ", e]
+				}),
+				/* @__PURE__ */ s("div", {
+					style: {
+						fontWeight: 600,
+						margin: "2px 0"
+					},
+					children: t
+				}),
+				/* @__PURE__ */ s("div", {
+					className: "text-sm text-muted",
+					children: n
+				})
+			]
+		}, e))
 	});
 }
-function _({ d: e }) {
-	let n = e.treatment;
-	if (!n) return null;
-	let a = n.after;
+function S(e) {
+	return e.treatment ? e.treatment.revival.verified ? {
+		tone: "green",
+		label: "Revival verified"
+	} : {
+		tone: "gray",
+		label: "NOT verified"
+	} : {
+		tone: "gray",
+		label: "Untreated"
+	};
+}
+function C({ d: e }) {
+	let t = S(e);
 	return /* @__PURE__ */ c(r, { children: [
-		/* @__PURE__ */ c(i, { children: ["After (measured on a copy, demo display)", n.revival.verified && /* @__PURE__ */ c(o, { children: [" ", /* @__PURE__ */ s(t, { children: "Revival verified" })] })] }),
-		/* @__PURE__ */ c("p", {
-			className: "text-sm",
+		/* @__PURE__ */ c(i, { children: ["Patient: ", e.targetName] }),
+		/* @__PURE__ */ c("div", {
+			style: {
+				display: "flex",
+				gap: 8,
+				flexWrap: "wrap",
+				margin: "4px 0 8px"
+			},
 			children: [
-				"build exit: ",
-				a.build.before,
-				" → ",
-				a.build.after
-			]
-		}),
-		/* @__PURE__ */ c("p", {
-			className: "text-sm",
-			children: [
-				"test exit: ",
-				a.test.before,
-				" → ",
-				a.test.after,
-				a.test.before === a.test.after ? " (unchanged)" : ""
-			]
-		}),
-		/* @__PURE__ */ c("p", {
-			className: "text-sm",
-			children: [
-				"conventions: ",
-				h(e.scores.conventions),
-				" → ",
-				h(a.scores.conventions)
-			]
-		}),
-		/* @__PURE__ */ c("p", {
-			className: "text-sm",
-			children: [
-				"verdict: ",
-				e.verdict,
-				" → ",
-				a.verdict
-			]
-		}),
-		/* @__PURE__ */ c("p", {
-			className: "text-sm",
-			children: [
-				"death causes: ",
-				e.counts.death,
-				" → ",
-				a.deathCount
-			]
-		}),
-		/* @__PURE__ */ c("p", {
-			className: "text-sm",
-			children: [
-				"Revival:",
-				" ",
-				/* @__PURE__ */ s(t, { children: n.revival.verified ? "VERIFIED" : "NOT verified" })
+				/* @__PURE__ */ c(m, {
+					tone: e.counts.death > 0 ? "red" : "green",
+					children: [
+						e.counts.death,
+						" death cause",
+						e.counts.death === 1 ? "" : "s"
+					]
+				}),
+				/* @__PURE__ */ c(m, {
+					tone: h[e.verdict] ?? "gray",
+					children: ["Verdict: ", e.verdict]
+				}),
+				/* @__PURE__ */ c(m, {
+					tone: t.tone,
+					children: ["Treatment: ", t.label]
+				})
 			]
 		}),
 		/* @__PURE__ */ s("p", {
 			className: "text-sm text-muted",
-			children: n.revival.note
+			children: e.meta.join(" · ")
 		})
 	] });
 }
-function v({ d: a }) {
-	let [l, u] = e({}), d = a.treatment;
-	if (!d) return /* @__PURE__ */ s(g, {
-		d: a,
-		approved: !1
-	});
-	let f = d.proposals.every((e) => l[e.id]);
-	return /* @__PURE__ */ c(o, { children: [
-		/* @__PURE__ */ s(g, {
-			d: a,
-			approved: f
-		}),
-		/* @__PURE__ */ c(r, { children: [
-			/* @__PURE__ */ s(i, { children: "Treatment proposals" }),
-			d.proposals.map((e) => /* @__PURE__ */ c("div", {
-				className: "flex items-center gap-3 mb-2",
-				children: [/* @__PURE__ */ c("div", {
-					className: "flex-1",
-					children: [/* @__PURE__ */ c("p", {
-						className: "text-sm",
-						children: [
-							/* @__PURE__ */ s("strong", { children: e.id }),
-							" ",
-							e.name
-						]
-					}), /* @__PURE__ */ s("p", {
-						className: "text-sm text-muted",
-						children: e.detail
-					})]
-				}), l[e.id] ? /* @__PURE__ */ s(t, { children: "Approved (demo display)" }) : /* @__PURE__ */ s(n, {
-					onClick: () => u((t) => ({
-						...t,
-						[e.id]: !0
-					})),
-					children: "Approve"
-				})]
-			}, e.id)),
-			!f && /* @__PURE__ */ s("p", {
-				className: "text-sm text-muted",
-				children: "Approve all proposals to show the After panel. (Local state only; no Gateway call.)"
-			})
-		] }),
-		f && /* @__PURE__ */ s("div", {
-			className: "mt-6",
-			children: /* @__PURE__ */ s(_, { d: a })
-		})
-	] });
-}
-function y({ d: e }) {
+function w({ d: e }) {
+	let t = [
+		[
+			"Death cause",
+			e.counts.death,
+			"red"
+		],
+		[
+			"Sign",
+			e.counts.sign,
+			"yellow"
+		],
+		[
+			"Info",
+			e.counts.info,
+			"blue"
+		],
+		[
+			"No material",
+			e.counts.noMaterial,
+			"gray"
+		]
+	];
 	return /* @__PURE__ */ c("div", {
-		className: "grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mb-6",
+		style: y,
 		children: [/* @__PURE__ */ c(r, { children: [
 			/* @__PURE__ */ s(i, { children: "Findings" }),
-			/* @__PURE__ */ c("p", {
+			t.map(([e, t, n]) => /* @__PURE__ */ c("p", {
 				className: "text-sm",
-				children: [
-					"Death cause: ",
-					e.counts.death,
-					/* @__PURE__ */ s(m, { children: "死因濃厚" })
-				]
-			}),
-			/* @__PURE__ */ c("p", {
-				className: "text-sm",
-				children: [
-					"Sign: ",
-					e.counts.sign,
-					/* @__PURE__ */ s(m, { children: "兆候" })
-				]
-			}),
-			/* @__PURE__ */ c("p", {
-				className: "text-sm",
-				children: [
-					"Info: ",
-					e.counts.info,
-					/* @__PURE__ */ s(m, { children: "情報" })
-				]
-			}),
-			/* @__PURE__ */ c("p", {
-				className: "text-sm",
-				children: [
-					"No material: ",
-					e.counts.noMaterial,
-					/* @__PURE__ */ s(m, { children: "判定材料なし" })
-				]
-			}),
+				style: {
+					display: "flex",
+					justifyContent: "space-between"
+				},
+				children: [/* @__PURE__ */ s(m, {
+					tone: n,
+					children: e
+				}), /* @__PURE__ */ s("strong", { children: t })]
+			}, e)),
 			/* @__PURE__ */ c("p", {
 				className: "text-sm text-muted",
 				children: ["Duplicates excluded from scores: ", e.excluded]
@@ -410,29 +444,259 @@ function y({ d: e }) {
 			/* @__PURE__ */ s(i, { children: "Verdict" }),
 			/* @__PURE__ */ s("p", {
 				className: "text-sm",
-				children: /* @__PURE__ */ s(t, { children: e.verdict })
+				children: /* @__PURE__ */ s(m, {
+					tone: h[e.verdict] ?? "gray",
+					children: e.verdict
+				})
 			}),
 			e.migrationDifficulty && /* @__PURE__ */ c("p", {
 				className: "text-sm",
 				children: [
-					"Migration difficulty: ",
-					/* @__PURE__ */ s(t, { children: e.migrationDifficulty }),
-					/* @__PURE__ */ s(m, { children: "移行難易度" })
+					"Migration difficulty:",
+					" ",
+					/* @__PURE__ */ s(m, {
+						tone: "gray",
+						children: e.migrationDifficulty
+					})
 				]
 			})
 		] })]
 	});
 }
-function b() {
+function T({ value: e }) {
+	if (e == null) return /* @__PURE__ */ s("div", {
+		className: "text-sm text-muted",
+		children: e === null ? f : "— (not re-measured)"
+	});
+	let t = p[_(e)];
+	return /* @__PURE__ */ c("div", {
+		style: {
+			display: "flex",
+			alignItems: "center",
+			gap: 8
+		},
+		role: "img",
+		"aria-label": `${e} out of 100`,
+		children: [/* @__PURE__ */ s("div", {
+			style: {
+				flex: 1,
+				height: 8,
+				borderRadius: 4,
+				background: "rgba(255,255,255,.1)",
+				overflow: "hidden"
+			},
+			children: /* @__PURE__ */ s("div", { style: {
+				width: `${Math.max(0, Math.min(100, e))}%`,
+				height: "100%",
+				background: t.fg
+			} })
+		}), /* @__PURE__ */ s("strong", {
+			className: "text-sm",
+			style: {
+				minWidth: 28,
+				textAlign: "right"
+			},
+			children: e
+		})]
+	});
+}
+function E({ d: e, approved: t }) {
+	let n = t ? e.treatment?.after.scores : void 0;
+	return /* @__PURE__ */ s("div", {
+		style: y,
+		children: u.map((t) => /* @__PURE__ */ c(r, { children: [
+			/* @__PURE__ */ s(i, { children: d[t] }),
+			/* @__PURE__ */ s("div", {
+				className: "text-xs text-muted",
+				children: "Before"
+			}),
+			/* @__PURE__ */ s(T, { value: e.scores[t] }),
+			n && /* @__PURE__ */ c(o, { children: [/* @__PURE__ */ s("div", {
+				className: "text-xs text-muted",
+				style: { marginTop: 8 },
+				children: "After"
+			}), /* @__PURE__ */ s(T, { value: t in n ? n[t] : void 0 })] })
+		] }, t))
+	});
+}
+function D({ label: e, before: t, after: n }) {
+	let r = t !== n;
+	return /* @__PURE__ */ c("div", {
+		style: {
+			display: "grid",
+			gridTemplateColumns: "1fr 1fr 1fr",
+			gap: 8,
+			padding: "6px 0",
+			borderBottom: "1px solid rgba(255,255,255,.08)",
+			alignItems: "center"
+		},
+		children: [
+			/* @__PURE__ */ s("span", {
+				className: "text-sm text-muted",
+				children: e
+			}),
+			/* @__PURE__ */ s("span", {
+				className: "text-sm",
+				children: t
+			}),
+			/* @__PURE__ */ c("span", {
+				className: "text-sm",
+				style: {
+					fontWeight: 600,
+					color: r ? p.green.fg : void 0
+				},
+				children: [n, r ? "" : " (unchanged)"]
+			})
+		]
+	});
+}
+function O({ d: e }) {
+	let t = e.treatment;
+	if (!t) return null;
+	let n = t.after;
+	return /* @__PURE__ */ c(r, { children: [
+		/* @__PURE__ */ c(i, { children: [
+			"Before vs After (measured on a copy, demo display)",
+			" ",
+			/* @__PURE__ */ s(m, {
+				tone: t.revival.verified ? "green" : "gray",
+				children: t.revival.verified ? "Revival verified" : "NOT verified"
+			})
+		] }),
+		/* @__PURE__ */ c("div", {
+			style: {
+				display: "grid",
+				gridTemplateColumns: "1fr 1fr 1fr",
+				gap: 8,
+				paddingBottom: 4,
+				borderBottom: "1px solid rgba(255,255,255,.2)"
+			},
+			children: [
+				/* @__PURE__ */ s("span", {
+					className: "text-xs text-muted",
+					children: "Metric"
+				}),
+				/* @__PURE__ */ s("span", {
+					className: "text-xs text-muted",
+					children: "Before"
+				}),
+				/* @__PURE__ */ s("span", {
+					className: "text-xs text-muted",
+					children: "After"
+				})
+			]
+		}),
+		/* @__PURE__ */ s(D, {
+			label: "Build exit code",
+			before: String(n.build.before),
+			after: String(n.build.after)
+		}),
+		/* @__PURE__ */ s(D, {
+			label: "Test exit code",
+			before: String(n.test.before),
+			after: String(n.test.after)
+		}),
+		/* @__PURE__ */ s(D, {
+			label: "Conventions score",
+			before: g(e.scores.conventions),
+			after: g(n.scores.conventions)
+		}),
+		/* @__PURE__ */ s(D, {
+			label: "Verdict",
+			before: e.verdict,
+			after: n.verdict
+		}),
+		/* @__PURE__ */ s(D, {
+			label: "Death causes",
+			before: String(e.counts.death),
+			after: String(n.deathCount)
+		}),
+		/* @__PURE__ */ s("p", {
+			className: "text-sm text-muted",
+			style: { marginTop: 10 },
+			children: t.revival.note
+		})
+	] });
+}
+function k({ d: i }) {
+	let [a, l] = e({}), u = i.treatment;
+	if (!u) return /* @__PURE__ */ c(o, { children: [/* @__PURE__ */ s(v, {
+		title: "Health scores",
+		hint: "Five axes, each 0–100 (higher is healthier). Axes with no material are excluded."
+	}), /* @__PURE__ */ s(E, {
+		d: i,
+		approved: !1
+	})] });
+	let d = u.proposals.every((e) => a[e.id]);
+	return /* @__PURE__ */ c(o, { children: [
+		/* @__PURE__ */ s(v, {
+			title: "Health scores",
+			hint: "Five axes, each 0–100 (higher is healthier). After values appear once all treatments are approved."
+		}),
+		/* @__PURE__ */ s(E, {
+			d: i,
+			approved: d
+		}),
+		/* @__PURE__ */ s(v, {
+			title: "Treatment proposals",
+			hint: "Proposed fixes. Nothing is applied until a human approves each one."
+		}),
+		/* @__PURE__ */ c(r, { children: [u.proposals.map((e) => /* @__PURE__ */ c("div", {
+			style: {
+				display: "flex",
+				alignItems: "center",
+				gap: 12
+			},
+			className: "mb-2",
+			children: [/* @__PURE__ */ c("div", {
+				style: { flex: 1 },
+				children: [/* @__PURE__ */ c("p", {
+					className: "text-sm",
+					children: [
+						/* @__PURE__ */ s("strong", { children: e.id }),
+						" ",
+						e.name
+					]
+				}), /* @__PURE__ */ s("p", {
+					className: "text-sm text-muted",
+					children: e.detail
+				})]
+			}), a[e.id] ? /* @__PURE__ */ s(t, { children: "Approved (demo display)" }) : /* @__PURE__ */ s(n, {
+				onClick: () => l((t) => ({
+					...t,
+					[e.id]: !0
+				})),
+				children: "Approve"
+			})]
+		}, e.id)), !d && /* @__PURE__ */ s("p", {
+			className: "text-sm text-muted",
+			children: "Approve all proposals to show the Before/After comparison. (Local state only; no Gateway call.)"
+		})] }),
+		d && /* @__PURE__ */ c(o, { children: [/* @__PURE__ */ s(v, {
+			title: "Before / After",
+			hint: "Measured results after treating a copy of the project. This is the proof of revival."
+		}), /* @__PURE__ */ s(O, { d: i })] })
+	] });
+}
+function A() {
 	let [t, u] = e(l[0].id), d = l.find((e) => e.id === t) ?? l[0];
 	return /* @__PURE__ */ c(o, { children: [/* @__PURE__ */ s(a, {
 		title: "AI-DLC Wall Doctor",
-		subtitle: `Target: ${d.targetName} — ${d.meta.join(" · ")}`
+		subtitle: "Diagnose why a Kiro project died, then revive a copy under human approval"
 	}), /* @__PURE__ */ c("div", {
 		className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0",
 		children: [
+			/* @__PURE__ */ s(v, {
+				title: "How it works",
+				hint: "Every revival follows the same four steps."
+			}),
+			/* @__PURE__ */ s(x, {}),
+			/* @__PURE__ */ s(v, {
+				title: "Patient",
+				hint: "The project being examined. Pick a target below."
+			}),
 			/* @__PURE__ */ s("div", {
-				className: "flex gap-2 mb-6",
+				className: "flex gap-2 mb-4",
 				role: "tablist",
 				children: l.map((e) => /* @__PURE__ */ s(n, {
 					onClick: () => u(e.id),
@@ -440,9 +704,9 @@ function b() {
 					children: e.tabLabel
 				}, e.id))
 			}),
-			/* @__PURE__ */ s(y, { d }),
+			/* @__PURE__ */ s(C, { d }),
 			/* @__PURE__ */ c("p", {
-				className: "text-xs text-muted mb-6",
+				className: "text-xs text-muted mt-2",
 				"data-testid": "measurement",
 				children: [
 					"Measured: ",
@@ -455,15 +719,20 @@ function b() {
 					d.measurement.targetCommit
 				]
 			}),
-			d.notes && /* @__PURE__ */ c(r, { children: [/* @__PURE__ */ s(i, { children: "Notes" }), d.notes.map((e) => /* @__PURE__ */ c("p", {
-				className: "text-sm",
-				children: ["⚠ ", e]
-			}, e))] }),
-			/* @__PURE__ */ s("div", {
-				className: "mt-6",
-				children: /* @__PURE__ */ s(v, { d })
-			}, d.id)
+			/* @__PURE__ */ s(v, {
+				title: "Diagnosis",
+				hint: "Static checks of the project. Death causes are the strongest evidence of why work stalled; signs are weaker hints."
+			}),
+			/* @__PURE__ */ s(w, { d }),
+			d.notes && /* @__PURE__ */ s("div", {
+				className: "mt-4",
+				children: /* @__PURE__ */ c(r, { children: [/* @__PURE__ */ s(i, { children: "Notes" }), d.notes.map((e) => /* @__PURE__ */ c("p", {
+					className: "text-sm",
+					children: ["⚠ ", e]
+				}, e))] })
+			}),
+			/* @__PURE__ */ s("div", { children: /* @__PURE__ */ s(k, { d }) }, d.id)
 		]
 	})] });
 }
-export { b as default };
+export { A as default };

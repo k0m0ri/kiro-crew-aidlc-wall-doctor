@@ -11,22 +11,13 @@ export const AXIS_KEYS = [
 ] as const;
 export type AxisKey = (typeof AXIS_KEYS)[number];
 
-/** Primary (English) axis names. */
+/** English axis names shown in the dashboard. */
 export const AXIS_LABELS: Record<AxisKey, string> = {
   conventions: "Conventions",
   requirements: "Requirements",
   harness: "Harness",
   testFoundation: "Test foundation",
   review: "Review",
-};
-
-/** Small supplementary Japanese annotations. */
-export const AXIS_LABELS_JA: Record<AxisKey, string> = {
-  conventions: "規約",
-  requirements: "要件",
-  harness: "ハーネス",
-  testFoundation: "テスト基盤",
-  review: "レビュー体制",
 };
 
 /** Same wording as the README. */
