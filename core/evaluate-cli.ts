@@ -1,8 +1,14 @@
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isInside } from "./cli.ts";
+import {
+  BASELINE_LINE,
+  evaluationJson,
+  classCounts,
+  runAdoptionEvaluation,
+} from "./adoption.ts";
 import { renderEvaluationReport } from "./evaluate-report.ts";
-import { CLASS_LABEL, runEvaluation, toJson } from "./evaluation.ts";
+import { DISPLAY_CLASS_LABEL } from "./inventory.ts";
 import type { CliIO } from "./cli.ts";
 
 export const USAGE =
@@ -68,30 +74,36 @@ export function main(argv: string[], io: CliIO): number {
   }
   let result;
   try {
-    result = runEvaluation(target, io.now?.() ?? new Date());
+    result = runAdoptionEvaluation(target, io.now?.() ?? new Date());
   } catch (e) {
     io.err(
       `error: evaluation failed: ${e instanceof Error ? e.message : String(e)}`,
     );
     return 1;
   }
+  const ad = result.adoption;
+  const cc = classCounts(ad.inventory);
+  const inScope = ad.inventory.filter((x) => !x.outOfScope).length;
+  const outOfScope = ad.inventory.length - inScope;
   const lines = [
-    `Wall Doctor — ハーネス評価（report-only）: ${result.repoName}`,
+    `Wall Doctor — AI-DLC 導入障壁（report-only）: ${result.repoName}`,
+    `  ${BASELINE_LINE}`,
     `  path   : ${result.target}`,
-    `  verdict: ${result.verdict.label}`,
-    ...result.verdict.reasons.map((x) => `    - ${x}`),
-    "  axes:",
+    `  verdict: ${ad.verdict.label}（暫定・未実測）`,
+    ...ad.verdict.reasons.map((x) => `    - ${x}`),
+    `  障壁: 総数 ${ad.counts.total} / 自動 ${ad.counts.auto} / 人判断 ${ad.counts.human} / 未確認（対象固有）${ad.counts.unconfirmedTarget} / 未確認（ツール側）${ad.counts.unconfirmedTool}`,
+    `  失われるもの: ${ad.lost.length} 件（障壁には数えない）`,
+    ...(ad.aidlc.note ? [`  注記: ${ad.aidlc.note}`] : []),
+    "  axes（補助表示）:",
     ...result.axes.map(
       (a) => `    ${a.label}: ${a.score === null ? "判定材料なし" : a.score}`,
     ),
-    `  移行難易度: ${result.migration.difficulty}（${result.migration.difficultyRationale}）`,
-    `  資産: ${result.migration.assets.length} 件 ` +
-      (["keep", "auto", "manual", "discard"] as const)
-        .map(
-          (c) =>
-            `${CLASS_LABEL[c]}=${result.migration.assets.filter((a) => a.classification === c).length}`,
-        )
-        .join(" / "),
+    `  資産: ${inScope} 件 ` +
+      (Object.keys(cc) as (keyof typeof cc)[])
+        .map((k) => `${DISPLAY_CLASS_LABEL[k]}=${cc[k]}`)
+        .join(" / ") +
+      (outOfScope > 0 ? `（別に対象外の検出 ${outOfScope} 件）` : ""),
+    "  ※ 判定は障壁・対象固有の未確認が 0 件か、人判断の C2 障壁が同一 steering に 2 件以上かで決める。件数の閾値は使わない",
     "  ※ 対象リポジトリには何も変更していない",
     "  ※ 静的プローブのみ。対象のコード・build・test は実行しておらず成否は未検証（治療ループの Revival verified とは別物）",
   ];
@@ -106,7 +118,11 @@ export function main(argv: string[], io: CliIO): number {
     if (args.json !== undefined) {
       const p = resolve(args.json);
       mkdirSync(dirname(p), { recursive: true });
-      writeFileSync(p, JSON.stringify(toJson(result), null, 2) + "\n", "utf8");
+      writeFileSync(
+        p,
+        JSON.stringify(evaluationJson(result), null, 2) + "\n",
+        "utf8",
+      );
       io.out(`json written: ${p}`);
     }
   } catch (e) {
