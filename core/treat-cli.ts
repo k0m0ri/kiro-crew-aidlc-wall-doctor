@@ -180,6 +180,24 @@ export function renderTreatmentReport(r: ReportInput): string {
         ...list(t.steeringSections.kept),
         "- Replaced sections (superseded by measured facts):",
         ...list(t.steeringSections.replaced),
+        "- Preserved rule lines (extracted from replaced sections, kept verbatim; only what the rule-line extractor recognizes):",
+        ...(t.steeringSections.preserved.length === 0
+          ? ["  - (none)"]
+          : t.steeringSections.preserved.flatMap((p) =>
+              p.rules.map((r) => `  - [${p.heading}] ${r}`),
+            )),
+        "- Superseded lines (claim a measured fact, replaced by the measured facts; re-add after fixing if still needed):",
+        ...(t.steeringSections.superseded.length === 0
+          ? ["  - (none)"]
+          : t.steeringSections.superseded.flatMap((d) =>
+              d.lines.map((l) => `  - [${d.heading}] ${l}`),
+            )),
+        "- Deleted lines (neither a measured-fact claim nor an extracted rule):",
+        ...(t.steeringSections.dropped.length === 0
+          ? ["  - (none)"]
+          : t.steeringSections.dropped.flatMap((d) =>
+              d.lines.map((l) => `  - [${d.heading}] ${l}`),
+            )),
         "",
       );
     }

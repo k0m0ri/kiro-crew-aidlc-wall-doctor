@@ -2,7 +2,7 @@
   "provenance": {
     "repository": "k0m0ri/dead-memo-cli",
     "measuredOn": "2026-11-17",
-    "engineCommit": "2f4488d59e492c9412401bffd989b5db14b0ca9e",
+    "engineCommit": "a9a119452d4c34ef911f419534d4996c45f4a735",
     "targetCommit": "b59c49a035acf6b1fc0ef7bcc036e64c989dc8cb",
     "targetCommitDate": "2026-11-10",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",

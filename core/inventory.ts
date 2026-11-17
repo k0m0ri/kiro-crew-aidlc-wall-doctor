@@ -163,7 +163,7 @@ function conf(tool: string[] = [], target: string[] = []): Confidence {
  * wording in Japanese and English. Rules phrased without such wording are
  * missed, so a count means "what could be extracted", never a full list.
  */
-const RULE_RE =
+export const RULE_RE =
   /禁止|してはならない|しないこと|すること|してください|しない(?:[。.、]|$)|べき|必ず|常に|使わない|使用しない|避ける|\b(?:must|never|always|shall|should|required|forbidden|prohibited|do not|don't|avoid)\b/i;
 
 export function extractRuleLines(text: string): string[] {

@@ -5,7 +5,9 @@ import {
   checkC2,
   checkC3,
   checkC4,
+  extractModuleClaim,
   extractPathRefs,
+  extractTestFrameworkClaims,
 } from "./checks/conventions.ts";
 import {
   checkH1,
@@ -715,6 +717,91 @@ describe("harness axis", () => {
         "bin/server.sh": "#!/bin/sh\n",
       },
       (repo) => assert.equal(checkH4(repo)[0]?.severity, "info"),
+    );
+  });
+});
+
+describe("C2 probe (c): negation is judged per clause", () => {
+  test("extractTestFrameworkClaims splits at ';'", () => {
+    assert.deepEqual(extractTestFrameworkClaims("Use Vitest; Jest is banned"), [
+      "Vitest",
+    ]);
+    assert.deepEqual(
+      extractTestFrameworkClaims("Always use Jest; never skip tests"),
+      ["Jest"],
+    );
+    assert.deepEqual(extractTestFrameworkClaims("Jest は禁止"), []);
+    assert.deepEqual(extractTestFrameworkClaims("Use Jest；Mocha is banned"), [
+      "Jest",
+    ]);
+  });
+
+  test("checkC2 does not flag 'Use Vitest; Jest is banned' in a Vitest repo, flags the claimed clause", () => {
+    const pkg = JSON.stringify({ devDependencies: { vitest: "3.0.0" } });
+    withRepo(
+      {
+        "package.json": pkg,
+        ".kiro/steering/tech.md": "# T\nUse Vitest; Jest is banned\n",
+      },
+      (repo) => {
+        assert.ok(
+          checkC2(repo).every((f) => f.severity !== "death-cause-likely"),
+        );
+      },
+    );
+    withRepo(
+      {
+        "package.json": pkg,
+        ".kiro/steering/tech.md": "# T\nAlways use Jest; never skip tests\n",
+      },
+      (repo) => {
+        assert.ok(
+          checkC2(repo).some(
+            (f) => f.severity === "death-cause-likely" && /Jest/.test(f.title),
+          ),
+        );
+      },
+    );
+  });
+});
+
+describe("C2 probe (b): negation is judged per clause", () => {
+  test("extractModuleClaim splits at ';'", () => {
+    assert.equal(extractModuleClaim("Use ESM; CommonJS is banned"), "esm");
+    assert.equal(
+      extractModuleClaim("Always use CommonJS; never skip tests"),
+      "commonjs",
+    );
+    assert.equal(extractModuleClaim("CommonJS は禁止"), undefined);
+  });
+
+  test("checkC2 does not flag 'Use ESM; CommonJS is banned' in an ESM repo, flags the claimed clause", () => {
+    const pkg = JSON.stringify({ type: "module" });
+    withRepo(
+      {
+        "package.json": pkg,
+        ".kiro/steering/tech.md": "# T\nUse ESM; CommonJS is banned\n",
+      },
+      (repo) => {
+        assert.ok(
+          checkC2(repo).every((f) => f.severity !== "death-cause-likely"),
+        );
+      },
+    );
+    withRepo(
+      {
+        "package.json": pkg,
+        ".kiro/steering/tech.md":
+          "# T\nAlways use CommonJS; never skip tests\n",
+      },
+      (repo) => {
+        assert.ok(
+          checkC2(repo).some(
+            (f) =>
+              f.severity === "death-cause-likely" && /CommonJS/.test(f.title),
+          ),
+        );
+      },
     );
   });
 });
