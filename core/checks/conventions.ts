@@ -154,15 +154,24 @@ export function extractNodeClaims(line: string): number[] {
   ].map((m) => Number(m[1]));
 }
 
-/** Module system a steering line claims (C2 probe (b)); undefined when ambiguous or negated. */
+/**
+ * Module system a steering line claims (C2 probe (b)); undefined when
+ * ambiguous or negated. Negation is judged per clause (split at ";"), like the
+ * other extractors, and the keywords match case-insensitively.
+ */
 export function extractModuleClaim(
   line: string,
 ): "commonjs" | "esm" | undefined {
-  const cjs = /CommonJS|\bCJS\b|\brequire\(/.test(line);
-  const esm = /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(
-    line,
-  );
-  if (cjs === esm || NEGATION_RE.test(line)) return undefined;
+  let cjs = false;
+  let esm = false;
+  for (const clause of clausesOf(line)) {
+    if (/CommonJS|\bCJS\b|\brequire\(/i.test(clause)) cjs = true;
+    if (
+      /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(clause)
+    )
+      esm = true;
+  }
+  if (cjs === esm) return undefined;
   return cjs ? "commonjs" : "esm";
 }
 
@@ -217,7 +226,7 @@ export function extractTypeScriptClaims(line: string): number[] {
   const out: number[] = [];
   for (const clause of clausesOf(line))
     for (const m of clause.matchAll(
-      /\b(?:TypeScript|TS)\s*(?:v|version\s*)?(\d{1,2})(?:\.\d+)*/gi,
+      /\b(?:TypeScript|TS)\s*(?:v|version\s*)?(\d{1,2})(?!\d)(?:\.\d+)*/gi,
     ))
       out.push(Number(m[1]));
   return out;

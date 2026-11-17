@@ -1105,3 +1105,90 @@ describe("rule lines are judged against every measured fact (round 4)", () => {
     );
   });
 });
+
+describe("headings, TS codes and lowercase module names (round 5)", () => {
+  test("a contradicting heading is not written back as a label (also on re-apply)", () => {
+    const md = [
+      "# Tech",
+      "",
+      "## Testing (Jest)",
+      "- Never mock the database.",
+      "",
+    ].join("\n");
+    withFixture({ ...FILES, [TECH_MD]: md }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      assert.ok(
+        t.steeringSections!.superseded.some((x) =>
+          x.lines.includes("## Testing (Jest)"),
+        ),
+      );
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const out = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.doesNotMatch(out, /Jest/);
+      assert.match(out, /- Never mock the database\./);
+      const noDeath = (d: string) =>
+        checkC2(openRepo(d)).every((f) => f.severity !== "death-cause-likely");
+      assert.ok(noDeath(copy));
+      const copy2 = join(tmp, "copy2");
+      const plan2 = planTreatments(runDiagnosis(copy), failing);
+      const t2 = plan2.proposals.find(
+        (p) => p.kind === "rewrite-steering-tech",
+      );
+      if (t2) {
+        applyTreatments(plan2, [t2.id], copy, copy2);
+        assert.doesNotMatch(readFileSync(join(copy2, TECH_MD), "utf8"), /Jest/);
+        assert.ok(noDeath(copy2));
+      }
+    });
+  });
+
+  test("a heading that does not contradict stays the label", () => {
+    withRepo({ "package.json": JSON.stringify({ type: "module" }) }, (repo) => {
+      const p = planTechSections(
+        ["# T", "", "## Conventions (ESM)", "- Never mock the database."].join(
+          "\n",
+        ),
+        repo,
+      );
+      assert.equal(p.preserved[0]!.heading, "## Conventions (ESM)");
+    });
+  });
+
+  test("TS2322 is not a TypeScript 23 claim; the section stays kept", () => {
+    const md = [
+      "# Tech",
+      "",
+      "## Errors",
+      "- See TS2322 in the build log",
+      "",
+    ].join("\n");
+    withRepo(
+      {
+        "package.json": JSON.stringify({
+          type: "module",
+          devDependencies: { typescript: "5.9.2" },
+        }),
+      },
+      (repo) => {
+        const p = planTechSections(md, repo);
+        assert.ok(p.kept.some((k) => k.heading === "## Errors"));
+        assert.ok(!p.replaced.some((k) => k.heading === "## Errors"));
+      },
+    );
+  });
+
+  test("lowercase commonjs is superseded under ESM", () => {
+    withRepo({ "package.json": JSON.stringify({ type: "module" }) }, (repo) => {
+      const p = planTechSections(
+        ["# T", "", "## Style", "- Always use commonjs"].join("\n"),
+        repo,
+      );
+      assert.deepEqual(
+        p.superseded.flatMap((x) => x.lines),
+        ["- Always use commonjs"],
+      );
+    });
+  });
+});

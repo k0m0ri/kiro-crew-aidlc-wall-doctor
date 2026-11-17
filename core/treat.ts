@@ -587,6 +587,9 @@ export function measureFacts(repo: Repo): string[] {
   return facts;
 }
 
+/** Label for a replaced section whose own heading contradicts a measured fact. */
+export const NEUTRAL_SECTION_LABEL = "a replaced section";
+
 export const PRESERVED_RULES_HEADING =
   "## Rules preserved from replaced sections";
 
@@ -835,7 +838,19 @@ export function planTechSections(
   };
   for (const s of analyzed) {
     const g = PRESERVED_GROUP_RE.exec(s.heading);
-    const heading = g ? g[1]! : s.heading;
+    let heading = g ? g[1]! : s.heading;
+    // A heading that contradicts a measured fact must not come back as a
+    // "### From" label (it would be a C2 death cause): use a neutral label and
+    // list the heading text under superseded.
+    if (
+      !g &&
+      repo !== undefined &&
+      s.heading !== "(preamble)" &&
+      lineContradictsReality(repo, s.heading)
+    ) {
+      add(superseded, NEUTRAL_SECTION_LABEL, [s.heading]);
+      heading = NEUTRAL_SECTION_LABEL;
+    }
     const a = analyzeReplacedSection(s, repo);
     if (a.rules.length > 0) {
       const hit = preserved.find((x) => x.heading === heading);
