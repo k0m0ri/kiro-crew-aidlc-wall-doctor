@@ -8,12 +8,12 @@ A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). What gets res
 
 ## Status
 
-| Item | State |
-| --- | --- |
+| Item                                             | State                                                                                                                                                                   |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Premise change (adoption barriers for AI-DLC v2) | Implemented: taxonomy (#54), snapshot re-measurement (#56), `rewrite-steering-tech` keeps existing rule lines (#57), dashboard restructure (#58), submission text (#59) |
-| Tests | 276 passed / 276 (`npm test`) |
-| Datasets | 4 recorded; 2 carry a treatment record (see [Datasets](#datasets)) |
-| Merge gates | `gate` and `zizmor` jobs of CI, plus a coordinator review that checks the raw diff |
+| Tests                                            | 276 passed / 276 (`npm test`)                                                                                                                                           |
+| Datasets                                         | 4 recorded; 2 carry a treatment record (see [Datasets](#datasets))                                                                                                      |
+| Merge gates                                      | `gate` and `zizmor` jobs of CI, plus a coordinator review that checks the raw diff                                                                                      |
 
 ### Known issues
 
@@ -44,12 +44,12 @@ Wall Doctor detects the barriers to moving an existing project onto AI-DLC v2, j
 
 The dashboard shows four recorded datasets (measured 2026-11-17). All four get the provisional adoption verdict "conditional". Two also carry a treatment record.
 
-| Dataset | Kind | Barriers | Assets in inventory | Treatment record |
-| --- | --- | --- | --- | --- |
-| `dead-link-cli` | Author's sample (decayed harness) | 4 | 3 | Yes: **Revival verified** |
-| `dead-memo-cli` | Author's sample (decayed harness) | 4 | 10 | Yes: **Revival NOT verified** |
-| `4regab/kiro-mobile-bridge` | Real repository | 2 | 91 | No |
-| `midnight480/saga-bus-navigator` | Real repository | 1 | 99 | No |
+| Dataset                          | Kind                              | Barriers | Assets in inventory | Treatment record              |
+| -------------------------------- | --------------------------------- | -------- | ------------------- | ----------------------------- |
+| `dead-link-cli`                  | Author's sample (decayed harness) | 4        | 3                   | Yes: **Revival verified**     |
+| `dead-memo-cli`                  | Author's sample (decayed harness) | 4        | 10                  | Yes: **Revival NOT verified** |
+| `4regab/kiro-mobile-bridge`      | Real repository                   | 2        | 91                  | No                            |
+| `midnight480/saga-bus-navigator` | Real repository                   | 1        | 99                  | No                            |
 
 ## How to run
 
