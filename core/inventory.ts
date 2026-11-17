@@ -40,7 +40,8 @@ export type AssetKind =
   | "claude-command"
   | "claude-hook"
   | "aidlc"
-  | "codex";
+  | "codex"
+  | "other";
 export type ConfidenceLevel =
   "confirmed" | "tool-unconfirmed" | "target-unconfirmed";
 
@@ -163,7 +164,7 @@ function conf(tool: string[] = [], target: string[] = []): Confidence {
  * missed, so a count means "what could be extracted", never a full list.
  */
 const RULE_RE =
-  /禁止|してはならない|しないこと|すること|してください|しない(?:[。.、]|$)|べき|必ず|常に|使わない|使用しない|避ける|\b(?:must|never|always|shall|should|required?|forbidden|prohibited|do not|don't|avoid)\b/i;
+  /禁止|してはならない|しないこと|すること|してください|しない(?:[。.、]|$)|べき|必ず|常に|使わない|使用しない|避ける|\b(?:must|never|always|shall|should|required|forbidden|prohibited|do not|don't|avoid)\b/i;
 
 export function extractRuleLines(text: string): string[] {
   const out: string[] = [];
@@ -181,18 +182,29 @@ interface SectionSpan {
   end: number;
 }
 
+/**
+ * Line indexes (0-based) of real headings, using the same fence tracking as
+ * splitTechSections (headings inside code fences are not headings).
+ */
+function headingLineIndexes(lines: readonly string[]): number[] {
+  const out: number[] = [];
+  let fence: string | undefined;
+  lines.forEach((line, i) => {
+    const f = /^\s*(```|~~~)/.exec(line);
+    if (f)
+      fence = fence === undefined ? f[1] : fence === f[1] ? undefined : fence;
+    if (fence === undefined && !f && /^#{1,6}\s/.test(line)) out.push(i);
+  });
+  return out;
+}
+
 /** splitTechSections + 1-based line ranges, so findings can be mapped to sections. */
 export function sectionSpans(md: string): SectionSpan[] {
   const lines = md.split(/\r?\n/);
-  let cursor = 0;
+  const headings = headingLineIndexes(lines);
+  let k = 0;
   return splitTechSections(md).map((s) => {
-    let start = 0;
-    if (s.heading !== "(preamble)") {
-      let i = cursor;
-      while (i < lines.length && (lines[i] ?? "").trim() !== s.heading) i++;
-      start = i < lines.length ? i : cursor;
-      cursor = start + 1;
-    }
+    const start = s.heading === "(preamble)" ? 0 : (headings[k++] ?? 0);
     return {
       heading: s.heading,
       text: s.text,
@@ -200,6 +212,28 @@ export function sectionSpans(md: string): SectionSpan[] {
       end: start + s.text.split("\n").length,
     };
   });
+}
+
+/**
+ * A line that is itself a prohibition / instruction about the marker ("TBD を
+ * 残さないこと") is a rule, not an unresolved marker.
+ */
+const MARKER_RULE_RE =
+  /ない(?:こと|でください|よう)|\b(?:not|no|never|without)\b[^.。]*\b(?:TBD|TODO)\b|\b(?:TBD|TODO)\b[^.。]*\b(?:not|forbidden|prohibited)\b/i;
+
+export function isRuleSentence(text: string): boolean {
+  return RULE_RE.test(text) || MARKER_RULE_RE.test(text);
+}
+
+/** 1-based lines of an R3 evidence entry whose text is a real unresolved marker. */
+export function markerLines(
+  repo: Repo,
+  e: { file?: string; line?: number; lines?: number[] },
+): number[] {
+  const nums = e.lines ?? (e.line !== undefined ? [e.line] : []);
+  if (e.file === undefined) return nums;
+  const text = (repo.read(e.file) ?? "").split(/\r?\n/);
+  return nums.filter((n) => !isRuleSentence(text[n - 1] ?? ""));
 }
 
 const headingLabel = (h: string): string =>
@@ -277,11 +311,14 @@ function markdownSections(
     const inSection = (n: number | undefined): boolean =>
       n !== undefined && n >= s.start && n <= s.end;
     const hits = mine.filter((f) =>
-      f.evidence.some(
-        (e) =>
-          e.file === path &&
-          (inSection(e.line) || (e.lines ?? []).some(inSection)),
-      ),
+      f.evidence.some((e) => {
+        if (e.file !== path) return false;
+        const nums =
+          f.id === "R3"
+            ? markerLines(repo, e)
+            : [...(e.lines ?? []), ...(e.line !== undefined ? [e.line] : [])];
+        return nums.some(inSection);
+      }),
     );
     const hasRules = rules.length > 0;
     // A fact-only section of tech.md that only C2 contradicts can be
@@ -336,6 +373,21 @@ const QUALITY_GATE_RE =
   /\b(lint|test|tests|build|typecheck|tsc|check|eslint|vitest|jest|pytest)\b/i;
 const WRITEISH_RE =
   /\b(format|fmt|fix|write|prettier|sed|rm|mv|cp|tee)\b|--fix|--write|\bgit\s+(add|commit|push|checkout|reset|stash)\b|>>?\s*\S/i;
+const READ_ONLY_RE = /(?:--check|--dry-run|:check)(?![\w-])/;
+
+/**
+ * Does the command write files? Read-only gates (`format:check`,
+ * `prettier --check`) and redirects that only discard or merge streams
+ * (`2>&1`, `> /dev/null`) do not count.
+ */
+export function isWritingCommand(cmd: string): boolean {
+  const cleaned = cmd
+    .replace(/\d*>&\d+/g, " ")
+    .replace(/&?\d*>>?\s*\/dev\/null/g, " ");
+  if (/--write|--fix|:fix\b/.test(cleaned)) return true;
+  if (READ_ONLY_RE.test(cleaned)) return false;
+  return WRITEISH_RE.test(cleaned);
+}
 
 const str = (v: unknown): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -399,82 +451,147 @@ function parseHooks(
   return undefined;
 }
 
-function hookAssets(
+/**
+ * Files H3 treats as hook definitions: .kiro/hooks/*.json, .kiro/hooks/*.hook
+ * and *.kiro.hook anywhere. Anything else under .kiro/hooks is not a hook.
+ */
+export function kiroHookFiles(repo: Repo): string[] {
+  const found = new Set<string>();
+  for (const n of repo.list(".kiro/hooks")) {
+    const p = `.kiro/hooks/${n}`;
+    if ((n.endsWith(".json") || n.endsWith(".hook")) && repo.isFile(p))
+      found.add(p);
+  }
+  for (const f of repo.walk("")) if (f.endsWith(".kiro.hook")) found.add(f);
+  return [...found].sort();
+}
+
+interface ParsedHooks {
+  path: string;
+  entries?: HookEntry[];
+  /** Why the file could not be interpreted (undefined when it was). */
+  error?: string;
+}
+
+function readHooks(
   repo: Repo,
   path: string,
   flavor: "kiro" | "claude",
+): ParsedHooks {
+  const text = repo.read(path);
+  if (text === undefined) return { path, error: "ファイルを読めない" };
+  const parsed = parseJson(text);
+  if (!parsed.ok) return { path, error: "JSON として parse できない" };
+  const entries = parseHooks(parsed.value, flavor);
+  if (entries === undefined)
+    return { path, error: "hooks の形式を解釈できない" };
+  return { path, entries };
+}
+
+/** trigger -> ids of writing hooks (`path#index`), over every Kiro hook file. */
+function collectWriters(parsed: readonly ParsedHooks[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const p of parsed)
+    (p.entries ?? []).forEach((e, i) => {
+      if (e.kind === "command" && isWritingCommand(e.command ?? "")) {
+        const list = out.get(e.trigger) ?? [];
+        list.push(`${p.path}#${i}`);
+        out.set(e.trigger, list);
+      }
+    });
+  return out;
+}
+
+function hookAssets(
+  p: ParsedHooks,
+  flavor: "kiro" | "claude",
   findings: readonly F[],
+  writers: Map<string, string[]>,
 ): InventoryAsset[] {
+  const { path } = p;
   const origin: Origin = flavor;
   const kind: AssetKind = flavor === "kiro" ? "hook" : "claude-hook";
-  const unreadable = (why: string): InventoryAsset[] => [
-    mkAsset({
-      path,
-      origin,
-      kind,
-      receptacle: "none",
-      state: "unconfirmed",
-      confidence: conf([], [why]),
-      findings: idsOf(
-        findings.filter(
-          (f) => f.id === "H3" && f.evidence.some((e) => e.file === path),
-        ),
-      ),
-    }),
-  ];
-  const text = repo.read(path);
-  if (text === undefined) return unreadable("ファイルを読めない");
-  const parsed = parseJson(text);
-  if (!parsed.ok) return unreadable("JSON として parse できない");
-  const entries = parseHooks(parsed.value, flavor);
-  if (entries === undefined) return unreadable("hooks の形式を解釈できない");
-  if (entries.length === 0) {
+  const h3All = findings.filter(
+    (f) => f.id === "H3" && f.evidence.some((e) => e.file === path),
+  );
+  const h3Bad = h3All.filter(
+    (f) => f.severity === "death-cause-likely" || f.severity === "sign",
+  );
+  const claudeNote =
+    "導入先ハーネスが kiro のため Claude 側の hooks は適用されない（内容を解釈できなくても確認対象にしない）";
+  if (flavor === "claude") {
+    if (p.entries === undefined || p.entries.length === 0)
+      return [
+        mkAsset({
+          path,
+          origin,
+          kind,
+          receptacle: "as-is",
+          state: "ready",
+          detail: [
+            p.error !== undefined
+              ? `${p.error}。${claudeNote}`
+              : "hooks の定義なし（permissions など hooks 以外の設定のみ）",
+          ],
+        }),
+      ];
+    return p.entries.map((e) =>
+      mkAsset({
+        path,
+        section: e.name,
+        origin,
+        kind,
+        receptacle: "none",
+        state: "ready",
+        lostOnAdoption: true,
+        detail: [claudeNote],
+      }),
+    );
+  }
+  if (p.entries === undefined)
     return [
       mkAsset({
         path,
         origin,
         kind,
-        receptacle: flavor === "kiro" ? "as-is" : "none",
-        state: "ready",
-        detail: ["hook の定義なし"],
+        receptacle: "none",
+        state: "unconfirmed",
+        confidence: conf([], [p.error ?? "解釈できない"]),
+        findings: idsOf(h3All),
       }),
     ];
-  }
-  const h3 = idsOf(
-    findings.filter(
-      (f) => f.id === "H3" && f.evidence.some((e) => e.file === path),
-    ),
-  );
-  const writers = new Map<string, number>();
-  for (const e of entries)
-    if (e.kind === "command" && WRITEISH_RE.test(e.command ?? ""))
-      writers.set(e.trigger, (writers.get(e.trigger) ?? 0) + 1);
-  return entries.map((e) => {
-    const base = { path, section: e.name, origin, kind, findings: h3 };
-    if (flavor === "claude") {
-      return mkAsset({
-        ...base,
-        receptacle: "none",
-        state: e.kind === "unknown" ? "unconfirmed" : "ready",
-        confidence:
-          e.kind === "unknown"
-            ? conf([], ["hook の内容を解釈できない"])
-            : conf(),
-        lostOnAdoption: true,
-        detail: [
-          "導入先ハーネスが kiro のため Claude 側の hooks は適用されない",
-        ],
-      });
-    }
-    if (e.kind === "unknown") {
+  if (p.entries.length === 0)
+    return [
+      mkAsset({
+        path,
+        origin,
+        kind,
+        receptacle: "as-is",
+        state: h3Bad.length > 0 ? "fixable-human" : "ready",
+        findings: idsOf(h3Bad),
+        detail: ["hook の定義なし", ...h3Bad.map((f) => `${f.id}: ${f.title}`)],
+      }),
+    ];
+  return p.entries.map((e, i) => {
+    const base = {
+      path,
+      section: e.name,
+      origin,
+      kind,
+      findings: idsOf(h3Bad),
+    };
+    const h3Detail = h3Bad.map(
+      (f) => `${f.id}: ${f.title}（発火しない可能性がある）`,
+    );
+    if (e.kind === "unknown")
       return mkAsset({
         ...base,
         receptacle: "none",
         state: "unconfirmed",
         confidence: conf([], ["hook の action を解釈できない"]),
+        detail: h3Detail,
       });
-    }
-    if (e.kind === "prompt") {
+    if (e.kind === "prompt")
       return mkAsset({
         ...base,
         receptacle: "memory",
@@ -483,27 +600,33 @@ function hookAssets(
         lostOnAdoption: true,
         detail: [
           "規則を注入する型の hook。memory 層の規則として再表現するかは人が判断する",
+          ...h3Detail,
         ],
       });
-    }
     const cmd = e.command ?? "";
-    const writes = WRITEISH_RE.test(cmd);
+    const writes = isWritingCommand(cmd);
     const gate = QUALITY_GATE_RE.test(cmd) && !writes;
     const tool = [TOOL_HOOK_CONFLICT, ...(gate ? [TOOL_SENSORS] : [])];
-    const conflict = writes && (writers.get(e.trigger) ?? 0) > 0;
+    // A conflict candidate shares its trigger with ANOTHER writing hook.
+    const others = (writers.get(e.trigger) ?? []).filter(
+      (id) => id !== `${path}#${i}`,
+    );
+    const conflict = others.length > 0;
     return mkAsset({
       ...base,
       receptacle: "as-is",
-      state: "ready",
+      // A hook H3 says may not fire cannot be "loaded as is".
+      state: h3Bad.length > 0 ? "fixable-human" : "ready",
       confidence: conf(tool),
       conflictCandidate: conflict,
       detail: [
         `trigger ${e.trigger}: ${gate ? "品質ゲート型" : writes ? "書き込み系" : "command"}`,
         ...(conflict
           ? [
-              `競合候補: 同じ trigger（${e.trigger}）で書き込み系 command を持つ（断定ではない）`,
+              `競合候補: 同じ trigger（${e.trigger}）に別の書き込み系 hook がある（断定ではない）`,
             ]
           : []),
+        ...h3Detail,
       ],
     });
   });
@@ -574,8 +697,11 @@ function specAssets(repo: Repo, findings: readonly F[]): InventoryAsset[] {
 
 export interface AidlcInstall {
   present: boolean;
+  /** Chosen deterministically: shallowest, then aidlc-version.ts first, then path order. */
   version?: string;
   source?: string;
+  /** Every distinct version found (more than one means it is ambiguous). */
+  versions: string[];
   memoryFiles: string[];
 }
 
@@ -583,25 +709,35 @@ const VERSION_FILE_RE = /(^|\/)(aidlc-version\.ts|VERSION|version\.txt)$/;
 const VERSION_RE =
   /AIDLC_VERSION\s*=\s*["']([^"']+)["']|^\s*v?(\d+\.\d+\.\d+)\s*$/m;
 
+const versionRank = (p: string): [number, number, string] => [
+  p.split("/").length,
+  /aidlc-version\.ts$/.test(p) ? 0 : 1,
+  p,
+];
+
 /** Find an installed AI-DLC and its version (never throws; unknown = undefined). */
 export function detectAidlc(repo: Repo): AidlcInstall {
-  if (!repo.isDir("aidlc")) return { present: false, memoryFiles: [] };
+  if (!repo.isDir("aidlc"))
+    return { present: false, versions: [], memoryFiles: [] };
   const files = repo.walk("aidlc").slice(0, 5000);
-  let version: string | undefined;
-  let source: string | undefined;
-  for (const f of files.filter((p) => VERSION_FILE_RE.test(p))) {
+  const candidates = files
+    .filter((p) => VERSION_FILE_RE.test(p))
+    .sort((x, y) => {
+      const a = versionRank(x);
+      const b = versionRank(y);
+      return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]);
+    });
+  const found: { v: string; f: string }[] = [];
+  for (const f of candidates) {
     const m = VERSION_RE.exec(repo.read(f) ?? "");
     const v = m?.[1] ?? m?.[2];
-    if (v !== undefined) {
-      version = v;
-      source = f;
-      break;
-    }
+    if (v !== undefined) found.push({ v, f });
   }
   return {
     present: true,
-    version,
-    source,
+    version: found[0]?.v,
+    source: found[0]?.f,
+    versions: [...new Set(found.map((x) => x.v))],
     memoryFiles: files.filter((p) => /\/memory\/[^/]+\.md$/.test(p)),
   };
 }
@@ -634,7 +770,22 @@ export function buildInventory(
 
   out.push(...specAssets(repo, findings));
 
+  const otherFile = (p: string, origin: Origin, what: string): InventoryAsset =>
+    mkAsset({
+      path: p,
+      origin,
+      kind: "other",
+      receptacle: "as-is",
+      state: "ready",
+      detail: [`${what}（読み取った上で、移行対象ではないと確認済み）`],
+    });
+
   for (const p of repo.walk(".kiro/agents")) {
+    // H1 reads only top-level *.json as agent definitions.
+    if (!/^\.kiro\/agents\/[^/]+\.json$/.test(p)) {
+      out.push(otherFile(p, "kiro", "agent 定義以外のファイル"));
+      continue;
+    }
     const broken = findings.some(
       (f) =>
         f.id === "H1" &&
@@ -661,15 +812,35 @@ export function buildInventory(
     );
   }
 
+  const hookFiles = new Set(kiroHookFiles(repo));
+  const parsedHooks = [...hookFiles].map((p) => readHooks(repo, p, "kiro"));
+  const writers = collectWriters(parsedHooks);
+  for (const ph of parsedHooks)
+    out.push(...hookAssets(ph, "kiro", findings, writers));
   for (const p of repo.walk(".kiro/hooks"))
-    out.push(...hookAssets(repo, p, "kiro", findings));
+    if (!hookFiles.has(p))
+      out.push(otherFile(p, "kiro", "hook 以外のファイル"));
 
   for (const p of repo.walk(".kiro/settings")) {
+    // H4 reads only top-level *.json.
+    if (!/^\.kiro\/settings\/[^/]+\.json$/.test(p)) {
+      out.push(otherFile(p, "kiro", "設定 JSON 以外のファイル"));
+      continue;
+    }
     const mine = findings.filter(
       (f) =>
         f.id === "H4" &&
         (f.severity === "death-cause-likely" || f.severity === "sign") &&
         f.evidence.some((e) => e.file === p),
+    );
+    // death-cause: a relative command that does not exist (a barrier).
+    // sign: only unverifiable (absolute path / PATH command) or unreadable.
+    const dead = mine.filter((f) => f.severity === "death-cause-likely");
+    const unverifiable = mine.filter((f) => f.severity === "sign");
+    const target = unverifiable.map((f) =>
+      /parseできない/.test(f.title)
+        ? "JSON として parse できない（MCP の有無と無関係に読めない）"
+        : `${f.title}（このリポジトリ内では検証できない）`,
     );
     out.push(
       mkAsset({
@@ -677,7 +848,13 @@ export function buildInventory(
         origin: "kiro",
         kind: "setting",
         receptacle: "as-is",
-        state: mine.length > 0 ? "fixable-human" : "ready",
+        state:
+          target.length > 0
+            ? "unconfirmed"
+            : dead.length > 0
+              ? "fixable-human"
+              : "ready",
+        confidence: conf([], target),
         findings: idsOf(mine),
         detail: [
           "設定は AI-DLC が保持する設計（manifest ハッシュ管理）",
@@ -714,7 +891,14 @@ export function buildInventory(
   for (const p of repo.walk(".claude/commands"))
     out.push(claudeUnit(p, "claude-command"));
   if (repo.isFile(".claude/settings.json"))
-    out.push(...hookAssets(repo, ".claude/settings.json", "claude", findings));
+    out.push(
+      ...hookAssets(
+        readHooks(repo, ".claude/settings.json", "claude"),
+        "claude",
+        findings,
+        writers,
+      ),
+    );
 
   // Existing AI-DLC.
   const aidlc = detectAidlc(repo);

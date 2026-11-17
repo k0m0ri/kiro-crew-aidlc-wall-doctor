@@ -3,12 +3,11 @@ import { dirname, resolve } from "node:path";
 import { isInside } from "./cli.ts";
 import {
   BASELINE_LINE,
-  adoptionToJson,
+  evaluationJson,
   classCounts,
   runAdoptionEvaluation,
 } from "./adoption.ts";
 import { renderEvaluationReport } from "./evaluate-report.ts";
-import { toJson } from "./evaluation.ts";
 import { DISPLAY_CLASS_LABEL } from "./inventory.ts";
 import type { CliIO } from "./cli.ts";
 
@@ -84,6 +83,8 @@ export function main(argv: string[], io: CliIO): number {
   }
   const ad = result.adoption;
   const cc = classCounts(ad.inventory);
+  const inScope = ad.inventory.filter((x) => !x.outOfScope).length;
+  const outOfScope = ad.inventory.length - inScope;
   const lines = [
     `Wall Doctor — AI-DLC 導入障壁（report-only）: ${result.repoName}`,
     `  ${BASELINE_LINE}`,
@@ -97,10 +98,12 @@ export function main(argv: string[], io: CliIO): number {
     ...result.axes.map(
       (a) => `    ${a.label}: ${a.score === null ? "判定材料なし" : a.score}`,
     ),
-    `  資産: ${ad.inventory.length} 件 ` +
+    `  資産: ${inScope} 件 ` +
       (Object.keys(cc) as (keyof typeof cc)[])
         .map((k) => `${DISPLAY_CLASS_LABEL[k]}=${cc[k]}`)
-        .join(" / "),
+        .join(" / ") +
+      (outOfScope > 0 ? `（別に対象外の検出 ${outOfScope} 件）` : ""),
+    "  ※ 判定は障壁・対象固有の未確認が 0 件か、人判断の C2 障壁が同一 steering に 2 件以上かで決める。件数の閾値は使わない",
     "  ※ 対象リポジトリには何も変更していない",
     "  ※ 静的プローブのみ。対象のコード・build・test は実行しておらず成否は未検証（治療ループの Revival verified とは別物）",
   ];
@@ -117,14 +120,7 @@ export function main(argv: string[], io: CliIO): number {
       mkdirSync(dirname(p), { recursive: true });
       writeFileSync(
         p,
-        JSON.stringify(
-          {
-            ...(toJson(result) as object),
-            adoption: adoptionToJson(result.adoption),
-          },
-          null,
-          2,
-        ) + "\n",
+        JSON.stringify(evaluationJson(result), null, 2) + "\n",
         "utf8",
       );
       io.out(`json written: ${p}`);

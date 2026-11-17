@@ -11,13 +11,21 @@
  *
  * Read-only on the target.
  */
-import { hasNoDiagnosticMaterial, runEvaluation } from "./evaluation.ts";
+import {
+  checkReviewSystem,
+  checkTestFoundation,
+  evaluateFindings,
+  hasNoDiagnosticMaterial,
+  inventoryAssets,
+  toJson,
+} from "./evaluation.ts";
 import type { EvaluationResult } from "./evaluation.ts";
 import {
   TOOL_DENY,
   buildInventory,
   detectAidlc,
   displayClass,
+  markerLines,
 } from "./inventory.ts";
 import type {
   AidlcInstall,
@@ -26,6 +34,7 @@ import type {
   InventoryAsset,
 } from "./inventory.ts";
 import { openRepo } from "./repo.ts";
+import type { Repo } from "./repo.ts";
 import { runDiagnosis } from "./run.ts";
 import type { Finding } from "./types.ts";
 
@@ -53,8 +62,6 @@ export interface Barrier {
   title: string;
   asset?: string;
   remediation: "auto" | "human";
-  /** Counts only under a condition (H4: MCP used; A2: stack divergence). */
-  conditional: boolean;
 }
 
 export interface LostItem {
@@ -140,6 +147,7 @@ function c2Statement(findings: readonly Finding[]): string | undefined {
 function deriveBarriers(
   findings: readonly Finding[],
   assets: readonly InventoryAsset[],
+  repo: Repo | undefined,
 ): Barrier[] {
   const out = new Map<string, Barrier>();
   const add = (b: Barrier): void => {
@@ -170,7 +178,6 @@ function deriveBarriers(
           title: f.title,
           asset: file,
           remediation: autoAt(file, e?.line) ? "auto" : "human",
-          conditional: false,
         });
         break;
       }
@@ -185,24 +192,30 @@ function deriveBarriers(
             title: `${file}: 存在しないパス参照 ${n} 件（memory へ移す前に正しい参照先を決める）`,
             asset: file,
             remediation: "human",
-            conditional: false,
           });
         break;
       }
       case "R3": {
-        for (const e of f.evidence)
-          if (isSteering(e.file))
-            add({
-              key: `R3:${e.file}`,
-              id: "R3",
-              title: `${e.file}: steering に未決マーカー ${e.value ?? ""}（未決の規則は Mandated にできない）`,
-              asset: e.file,
-              remediation: "human",
-              conditional: false,
-            });
+        for (const e of f.evidence) {
+          if (!isSteering(e.file)) continue;
+          // A line that is itself a rule about the marker is not unresolved.
+          const n = repo ? markerLines(repo, e).length : (e.lines?.length ?? 1);
+          if (n === 0) continue;
+          add({
+            key: `R3:${e.file}`,
+            id: "R3",
+            title: `${e.file}: steering に未決マーカーが ${n} 行（未決の規則は Mandated にできない）`,
+            asset: e.file,
+            remediation: "human",
+          });
+        }
         break;
       }
       case "H4": {
+        // Only a relative command that does not exist (death-cause) stops
+        // adoption. Unverifiable / unreadable settings are target-specific
+        // unconfirmed items (see the inventory), not barriers.
+        if (f.severity !== "death-cause-likely") break;
         const e = f.evidence[0];
         const name = /mcpServers\.(.+)\.command/.exec(e?.value ?? "")?.[1];
         add({
@@ -211,17 +224,18 @@ function deriveBarriers(
           title: f.title,
           asset: e?.file,
           remediation: "human",
-          conditional: true,
         });
         break;
       }
       case "A2":
+        // Only a multi-dimension divergence (death-cause) is a barrier;
+        // a single-dimension divergence stays an auxiliary display.
+        if (f.severity !== "death-cause-likely") break;
         add({
           key: "A2",
           id: "A2",
           title: f.title,
           remediation: "human",
-          conditional: true,
         });
         break;
       default:
@@ -272,6 +286,7 @@ function deriveLost(assets: readonly InventoryAsset[]): LostItem[] {
 function deriveUnconfirmed(
   findings: readonly Finding[],
   assets: readonly InventoryAsset[],
+  packageJson: "present" | "missing",
 ): UnconfirmedItem[] {
   const out: UnconfirmedItem[] = [];
   const label = (a: InventoryAsset): string =>
@@ -282,17 +297,37 @@ function deriveUnconfirmed(
     for (const m of a.confidence.target)
       out.push({ scope: "target", message: m, assets: [label(a)] });
 
-  // Steering exists but C2 had no material to compare against.
-  const steering = live.filter((a) => a.kind === "steering");
-  if (
-    steering.length > 0 &&
-    findings.some((f) => f.id === "C2" && f.severity === "no-material")
-  )
+  // C2 had steering .md files but no package.json material to compare with.
+  // No package.json at all is a limit of this tool (it only measures reality
+  // from package.json), so it is tool-side. An existing but unreadable
+  // package.json is specific to the target.
+  const c2Blind = findings.some(
+    (f) =>
+      f.id === "C2" &&
+      f.severity === "no-material" &&
+      f.evidence[0]?.file === "package.json",
+  );
+  const steeringMd = [
+    ...new Set(
+      live
+        .filter((a) => a.kind === "steering" && a.path.endsWith(".md"))
+        .map((a) => a.path),
+    ),
+  ];
+  const c2Tool: UnconfirmedItem[] = [];
+  if (c2Blind && packageJson === "missing")
+    c2Tool.push({
+      scope: "tool",
+      message:
+        "package.json が無く、steering と実態の矛盾（Node版・モジュール方式・テストFW）を検査できない（このツールは package.json だけを実態の基準にしている）",
+      assets: steeringMd,
+    });
+  else if (c2Blind)
     out.push({
       scope: "target",
       message:
-        "steering と実態の矛盾を判定する材料が無い（package.json が無い/読めない）",
-      assets: [...new Set(steering.map((a) => a.path))],
+        "package.json はあるが読めない/解釈できず、steering と実態の矛盾を検査できない",
+      assets: steeringMd,
     });
 
   const tool = new Map<string, Set<string>>();
@@ -318,21 +353,27 @@ function deriveUnconfirmed(
     );
   for (const [message, set] of tool)
     out.push({ scope: "tool", message, assets: [...set] });
+  out.push(...c2Tool);
   return out;
 }
 
 // ----------------------------------------------------------------- verdict
 
-/** Steering files whose C2 death-cause count is 2 or more (old classifyAsset discard condition). */
-function contradictedSteering(findings: readonly Finding[]): string[] {
+/**
+ * Steering files with two or more human-judgement C2 barriers, after
+ * duplicates are folded (the same keys the barrier list shows). Barriers
+ * that the tool can fix automatically never push a file to まだ無理.
+ */
+function contradictedSteering(barriers: readonly Barrier[]): string[] {
   const n = new Map<string, number>();
-  for (const f of findings) {
-    if (f.id !== "C2" || f.severity !== "death-cause-likely") continue;
-    const file = f.evidence[0]?.file;
-    if (isSteering(file))
-      n.set(file as string, (n.get(file as string) ?? 0) + 1);
+  for (const b of barriers) {
+    if (b.id !== "C2" || b.remediation !== "human" || !isSteering(b.asset))
+      continue;
+    n.set(b.asset as string, (n.get(b.asset as string) ?? 0) + 1);
   }
-  return [...n].filter(([, c]) => c >= 2).map(([p, c]) => `${p}（${c} 件）`);
+  return [...n]
+    .filter(([, c]) => c >= 2)
+    .map(([p, c]) => `${p}（人判断の C2 障壁 ${c} 件）`);
 }
 
 export function computeAdoptionVerdict(input: {
@@ -354,7 +395,7 @@ export function computeAdoptionVerdict(input: {
     ]);
   if (input.contradicted.length > 0)
     return mk("not-feasible", [
-      `移行元ルールの矛盾が多く、memory に載せる前に作り直しが要る: ${input.contradicted.join(", ")}（C2 の死因が 1 ファイルに 2 件以上）`,
+      `移行元ルールの矛盾が多く、memory に載せる前に作り直しが要る: ${input.contradicted.join(", ")}（人判断の C2 障壁が 1 ファイルに 2 件以上）`,
     ]);
   const { barriers } = input;
   const toolNote =
@@ -395,7 +436,10 @@ const NON_BARRIER_NOTE: Record<string, string> = {
 function deriveAuxiliary(findings: readonly Finding[]): AuxiliaryItem[] {
   const out: AuxiliaryItem[] = [];
   for (const f of findings) {
-    const note = NON_BARRIER_NOTE[f.id];
+    const note =
+      f.id === "A2" && f.severity === "sign"
+        ? "スタック乖離が 1 次元だけなので補助表示（複数次元の乖離だけが障壁）"
+        : NON_BARRIER_NOTE[f.id];
     if (note === undefined || !BAD(f)) continue;
     out.push({ id: f.id, severity: f.severity, title: f.title, note });
   }
@@ -438,16 +482,25 @@ export function evaluateAdoption(input: {
     severity: Finding["severity"];
     title: string;
   }[];
+  /** Used to tell "no package.json" (tool limit) from "unreadable" (target). */
+  packageJson?: "present" | "missing";
+  /** Lets R3 look at the evidence lines themselves. */
+  repo?: Repo;
 }): AdoptionResult {
   const assets = input.noMaterial ? [] : input.assets;
   const findings = input.noMaterial ? [] : input.findings;
-  const barriers = deriveBarriers(findings, assets);
+  const barriers = deriveBarriers(findings, assets, input.repo);
   const lost = deriveLost(assets);
-  const unconfirmed = deriveUnconfirmed(findings, assets);
+  const unconfirmed = deriveUnconfirmed(
+    findings,
+    assets,
+    input.packageJson ?? "present",
+  );
   const tgt = unconfirmed.filter((u) => u.scope === "target").length;
   const tool = unconfirmed.filter((u) => u.scope === "tool").length;
   const v = input.aidlc.version;
-  const mismatch = v !== undefined && v !== AIDLC_BASELINE_VERSION;
+  const versions = input.aidlc.versions;
+  const mismatch = versions.some((x) => x !== AIDLC_BASELINE_VERSION);
   return {
     baseline: { version: AIDLC_BASELINE_VERSION, harness: TARGET_HARNESS },
     aidlc: {
@@ -457,16 +510,18 @@ export function evaluateAdoption(input: {
         ? undefined
         : v === undefined
           ? "aidlc/ があるが導入済みの版を特定できなかった。基準版との一致は未確認"
-          : mismatch
-            ? `aidlc/ の版 ${v} が基準版 ${AIDLC_BASELINE_VERSION} と一致しない。この判定は基準版の知識に基づく`
-            : undefined,
+          : versions.length > 1
+            ? `aidlc/ に複数の版候補（${versions.join(", ")}）があり、版を一意に決められない（採用: ${v}）。基準版 ${AIDLC_BASELINE_VERSION} との一致は未確認`
+            : mismatch
+              ? `aidlc/ の版 ${v} が基準版 ${AIDLC_BASELINE_VERSION} と一致しない。この判定は基準版の知識に基づく`
+              : undefined,
     },
     verdict: computeAdoptionVerdict({
       noMaterial: input.noMaterial,
       barriers,
       unconfirmedTarget: tgt,
       unconfirmedTool: tool,
-      contradicted: contradictedSteering(findings),
+      contradicted: contradictedSteering(barriers),
     }),
     counts: {
       total: barriers.length,
@@ -503,14 +558,26 @@ export function classCounts(
   return c;
 }
 
+/** Runs the diagnosis once and feeds both the legacy axis result and the new layer. */
 export function runAdoptionEvaluation(
   rootPath: string,
   now: Date = new Date(),
 ): AdoptionEvaluation {
-  const base = runEvaluation(rootPath, now);
   const diag = runDiagnosis(rootPath, now);
   const repo = openRepo(rootPath);
   const noMaterial = hasNoDiagnosticMaterial(repo);
+  const base: EvaluationResult = {
+    target: diag.repoPath,
+    repoName: diag.repoName,
+    timestamp: diag.generatedAt,
+    targetState: diag.targetState,
+    ...evaluateFindings(
+      diag.findings,
+      { tests: checkTestFoundation(repo), review: checkReviewSystem(repo) },
+      inventoryAssets(repo),
+      noMaterial,
+    ),
+  };
   const tests = base.axes.find((a) => a.key === "tests")?.findings ?? [];
   return {
     ...base,
@@ -520,9 +587,14 @@ export function runAdoptionEvaluation(
       noMaterial,
       aidlc: detectAidlc(repo),
       testFindings: tests,
+      packageJson: repo.exists("package.json") ? "present" : "missing",
+      repo,
     }),
   };
 }
+
+export const DECISION_RULE_NOTE =
+  "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用";
 
 export function adoptionToJson(a: AdoptionResult): unknown {
   return {
@@ -531,17 +603,20 @@ export function adoptionToJson(a: AdoptionResult): unknown {
     verdict: a.verdict.label,
     provisional: a.verdict.provisional,
     verdictReasons: a.verdict.reasons,
+    decisionRule: DECISION_RULE_NOTE,
     counts: a.counts,
     c2Statement: a.c2Statement ?? null,
     aidlc: {
       present: a.aidlc.present,
       version: a.aidlc.version ?? null,
+      versions: a.aidlc.versions,
       mismatch: a.aidlc.mismatch,
       note: a.aidlc.note ?? null,
     },
     barriers: a.barriers,
     lost: a.lost,
     unconfirmed: a.unconfirmed,
+    auxiliary: a.auxiliary,
     kiroFollow: a.kiroFollow,
     construction: a.construction,
     inventory: a.inventory.map((x) => ({
@@ -553,10 +628,34 @@ export function adoptionToJson(a: AdoptionResult): unknown {
       receptacle: x.receptacle,
       state: x.state,
       confidence: x.confidence.level,
+      confidenceDetail: {
+        tool: x.confidence.tool,
+        target: x.confidence.target,
+      },
       displayClass: displayClass(x.receptacle, x.state),
       findings: x.findings,
+      detail: x.detail,
+      lines: x.lines ?? null,
+      ruleLines: x.ruleLines ?? null,
+      conflictCandidate: x.conflictCandidate ?? null,
+      spec: x.spec ?? null,
       outOfScope: x.outOfScope,
       lostOnAdoption: x.lostOnAdoption,
     })),
+  };
+}
+
+/**
+ * The evaluate JSON. The top-level `verdict` / `verdictKey` / `axes` /
+ * `migration` keep their old premise (5-axis score, "dead project revival");
+ * `verdictPremise` says so. The adoption-barrier verdict is `adoption.verdict`.
+ */
+export function evaluationJson(r: AdoptionEvaluation): unknown {
+  return {
+    ...(toJson(r) as object),
+    verdictPremise: "legacy-axis-score",
+    verdictPremiseNote:
+      "トップレベルの verdict / verdictKey / axes / migration は旧前提（5軸スコア・蘇生）の補助情報。AI-DLC 導入障壁の判定は adoption.verdict / adoption.verdictKey",
+    adoption: adoptionToJson(r.adoption),
   };
 }

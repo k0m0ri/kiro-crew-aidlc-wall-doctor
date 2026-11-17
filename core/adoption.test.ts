@@ -8,12 +8,19 @@ import {
   AIDLC_BASELINE_VERSION,
   BASELINE_LINE,
   evaluateAdoption,
+  evaluationJson,
   runAdoptionEvaluation,
 } from "./adoption.ts";
 import type { AdoptionResult } from "./adoption.ts";
 import { main } from "./evaluate-cli.ts";
 import { renderEvaluationReport } from "./evaluate-report.ts";
-import { displayClass, extractRuleLines } from "./inventory.ts";
+import { runEvaluation, toJson } from "./evaluation.ts";
+import {
+  displayClass,
+  extractRuleLines,
+  isWritingCommand,
+  sectionSpans,
+} from "./inventory.ts";
 import type { InventoryAsset } from "./inventory.ts";
 import { withRepo } from "./test-helpers.ts";
 import type { Finding } from "./types.ts";
@@ -43,7 +50,7 @@ const synthetic = (findings: Finding[]): AdoptionResult =>
     findings,
     assets: [],
     noMaterial: false,
-    aidlc: { present: false, memoryFiles: [] },
+    aidlc: { present: false, versions: [], memoryFiles: [] },
     testFindings: [],
   });
 
@@ -202,7 +209,9 @@ describe("inventory", () => {
     const about = asset(a, ".kiro/steering/rules.md", "About");
     assert.equal(about.receptacle, "kb");
     assert.equal(about.state, "ready");
-    assert.ok(about.lines && about.lines[0] < about.lines[1] + 1);
+    // "# Rules" is line 1, "## Style" spans 3-5, "## About" spans 7-8.
+    assert.deepEqual(style.lines, [3, 5]);
+    assert.deepEqual(about.lines, [7, 8]);
     // memory-bound rules are lost on adoption, but they are not a barrier.
     assert.ok(a.lost.some((l) => l.section === "Style"));
     assert.equal(a.barriers.length, 0);
@@ -286,15 +295,48 @@ describe("barriers and verdict", () => {
     assert.equal(a.verdict.key, "adoptable");
   });
 
-  test("two C2 contradictions in one steering file is まだ無理", () => {
+  test("two human-judgement C2 barriers in one steering file is まだ無理", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/steering/tech.md":
+        "# Tech\n\n## Runtime\nNode 14 を使う。\nCommonJS (require) を使う。必ず守ること。\n",
+    });
+    assert.equal(a.verdict.key, "not-feasible");
+    assert.equal(a.verdict.label, "まだ無理");
+    const c2Human = a.barriers.filter(
+      (b) => b.id === "C2" && b.remediation === "human",
+    );
+    assert.equal(c2Human.length, 2);
+    // The reason's count is the same number the barrier list shows.
+    assert.match(
+      a.verdict.reasons.join("\n"),
+      /tech\.md（人判断の C2 障壁 2 件）/,
+    );
+    assert.equal(a.counts.total, 2);
+    assert.equal(a.counts.human, 2);
+  });
+
+  test("two C2 contradictions that are all auto-fixable stay 条件付き可能", () => {
     const a = run({
       "package.json": PKG,
       ".kiro/steering/tech.md":
         "# Tech\n\n## Runtime\nNode 14 を使う。\nCommonJS (require) を使う。\n",
     });
-    assert.equal(a.verdict.key, "not-feasible");
-    assert.equal(a.verdict.label, "まだ無理");
-    assert.match(a.verdict.reasons.join("\n"), /tech\.md（2 件）/);
+    assert.equal(a.verdict.key, "conditional");
+    assert.equal(a.counts.total, 2);
+    assert.equal(a.counts.auto, 2);
+    assert.equal(a.counts.human, 0);
+  });
+
+  test("the same C2 claim written twice is folded into one barrier", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/steering/tech.md":
+        "# Tech\n\n## Runtime\nNode 14 を使う。必ず守ること。\n\n## Again\nNode 14 を使う。必ず守ること。\n",
+    });
+    // Same file, same probe, same claim text: one stable key.
+    assert.equal(a.barriers.filter((b) => b.id === "C2").length, 1);
+    assert.equal(a.verdict.key, "conditional");
   });
 
   test("one C2 contradiction in each of two files is not まだ無理", () => {
@@ -380,7 +422,7 @@ describe("barriers and verdict", () => {
     );
   });
 
-  test("H4 (missing MCP command) is a conditional human barrier", () => {
+  test("H4 death-cause (missing relative MCP command) is a human barrier", () => {
     const a = run({
       "package.json": PKG,
       ".kiro/settings/mcp.json": JSON.stringify({
@@ -388,9 +430,40 @@ describe("barriers and verdict", () => {
       }),
     });
     const h4 = a.barriers.find((b) => b.id === "H4");
-    assert.equal(h4?.conditional, true);
     assert.equal(h4?.remediation, "human");
     assert.equal(a.verdict.key, "conditional");
+    assert.equal(a.counts.unconfirmedTarget, 0);
+  });
+
+  test("H4 sign (absolute path / PATH command) is target-specific unconfirmed, not a barrier", () => {
+    for (const command of ["/opt/bin/server", "my-mcp-server"]) {
+      const a = run({
+        "package.json": PKG,
+        ".kiro/settings/mcp.json": JSON.stringify({
+          mcpServers: { x: { command } },
+        }),
+      });
+      assert.equal(a.barriers.length, 0, command);
+      assert.equal(a.counts.unconfirmedTarget, 1, command);
+      assert.equal(a.verdict.key, "conditional", command);
+      assert.equal(
+        asset(a, ".kiro/settings/mcp.json").confidence.level,
+        "target-unconfirmed",
+      );
+    }
+  });
+
+  test("an unparseable settings file is not an MCP barrier; it is unconfirmed", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/settings/other.json": "{oops",
+    });
+    assert.equal(a.barriers.filter((b) => b.id === "H4").length, 0);
+    assert.equal(a.counts.unconfirmedTarget, 1);
+    assert.match(
+      a.unconfirmed.map((u) => u.message).join("\n"),
+      /parse できない/,
+    );
   });
 
   test("H1 / H3 / H5 / C4 / H2 findings are not barriers", () => {
@@ -409,17 +482,25 @@ describe("barriers and verdict", () => {
     assert.ok(a.auxiliary.length >= 5);
   });
 
-  test("A2 (stack divergence) is a conditional barrier; A1/A3/A4 are not", () => {
+  test("A2 death-cause (multi-dimension divergence) is a barrier; A1/A3/A4 are not", () => {
     const a = synthetic([
-      finding("A2", "sign", "ユニット間のスタック乖離"),
+      finding("A2", "death-cause-likely", "ユニット間のスタック乖離 2 次元"),
       finding("A1", "sign"),
       finding("A3", "sign"),
       finding("A4", "death-cause-likely"),
     ]);
     assert.equal(a.barriers.length, 1);
     assert.equal(a.barriers[0]?.id, "A2");
-    assert.equal(a.barriers[0]?.conditional, true);
     assert.equal(a.verdict.key, "conditional");
+  });
+
+  test("A2 sign (one-dimension divergence) is auxiliary only", () => {
+    const a = synthetic([
+      finding("A2", "sign", "ユニット間のスタック乖離 1 次元"),
+    ]);
+    assert.equal(a.barriers.length, 0);
+    assert.equal(a.verdict.key, "adoptable");
+    assert.ok(a.auxiliary.some((x) => x.id === "A2"));
   });
 
   test("H5 deny present is listed as a tool-side conflict candidate", () => {
@@ -448,32 +529,145 @@ describe("unconfirmed: tool-side vs target-specific", () => {
     assert.equal(asset(a, ".kiro/hooks/x.json").state, "unconfirmed");
   });
 
-  test("steering without package.json: C2 cannot be judged -> target-specific", () => {
+  test("no package.json: C2 cannot be checked -> tool-side, not target-specific", () => {
     const a = run({
       "src/a.ts": "export {};\n",
       ".kiro/steering/t.md": "# T\n\n## Runtime\nNode 22.\n",
     });
+    assert.equal(a.counts.unconfirmedTarget, 0);
+    assert.equal(a.counts.unconfirmedTool, 1);
+    assert.match(
+      a.unconfirmed.map((u) => u.message).join("\n"),
+      /package\.json が無く/,
+    );
+    assert.equal(a.verdict.key, "adoptable");
+  });
+
+  test("package.json exists but is unreadable: C2 blind spot is target-specific", () => {
+    const a = run({
+      "package.json": "{oops",
+      ".kiro/steering/t.md": "# T\n\n## Runtime\nNode 22.\n",
+    });
     assert.equal(a.counts.unconfirmedTarget, 1);
+    assert.match(a.unconfirmed.map((u) => u.message).join("\n"), /読めない/);
     assert.equal(a.verdict.key, "conditional");
   });
 
-  test("a writing hook on the same trigger is a conflict candidate, not a verdict input", () => {
+  test("steering without any .md and no package.json raises nothing", () => {
+    const a = run({
+      "src/a.ts": "export {};\n",
+      ".kiro/steering/notes.txt": "x",
+    });
+    assert.equal(a.counts.unconfirmedTarget, 0);
+    assert.equal(a.counts.unconfirmedTool, 0);
+    assert.equal(a.verdict.key, "adoptable");
+  });
+
+  const hookFile = (
+    ...hooks: { name: string; trigger: string; command: string }[]
+  ): string =>
+    JSON.stringify({
+      version: "v1",
+      hooks: hooks.map((h) => ({
+        name: h.name,
+        trigger: h.trigger,
+        action: { type: "command", command: h.command },
+      })),
+    });
+
+  test("conflict candidate = ANOTHER writing hook on the same trigger", () => {
+    const two = run({
+      "package.json": PKG,
+      ".kiro/hooks/h.json": hookFile(
+        { name: "fmt", trigger: "PostFileSave", command: "prettier --write ." },
+        { name: "fix", trigger: "PostFileSave", command: "eslint . --fix" },
+        { name: "other", trigger: "Stop", command: "rm -rf tmp" },
+      ),
+    });
+    const f = (n: string) =>
+      asset(two, ".kiro/hooks/h.json", n).conflictCandidate;
+    assert.equal(f("fmt"), true);
+    assert.equal(f("fix"), true);
+    assert.equal(f("other"), false);
+    assert.equal(two.verdict.key, "adoptable");
+  });
+
+  test("a lone writing hook does not conflict with itself", () => {
     const a = run({
       "package.json": PKG,
-      ".kiro/hooks/h.json": JSON.stringify({
-        version: "v1",
-        hooks: [
-          {
-            name: "fmt",
-            trigger: "PostFileSave",
-            action: { type: "command", command: "prettier --write ." },
-          },
-        ],
+      ".kiro/hooks/h.json": hookFile({
+        name: "fmt",
+        trigger: "PostFileSave",
+        command: "prettier --write .",
       }),
     });
-    assert.equal(asset(a, ".kiro/hooks/h.json", "fmt").conflictCandidate, true);
-    assert.equal(a.verdict.key, "adoptable");
+    assert.equal(
+      asset(a, ".kiro/hooks/h.json", "fmt").conflictCandidate,
+      false,
+    );
     assert.ok(a.counts.unconfirmedTool >= 1);
+  });
+
+  test("a quality gate next to a writer on the same trigger is flagged; the writer is not", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/hooks/a.json": hookFile({
+        name: "fmt",
+        trigger: "PostFileSave",
+        command: "prettier --write .",
+      }),
+      ".kiro/hooks/b.json": hookFile({
+        name: "gate",
+        trigger: "PostFileSave",
+        command: "npm test",
+      }),
+    });
+    assert.equal(
+      asset(a, ".kiro/hooks/a.json", "fmt").conflictCandidate,
+      false,
+    );
+    assert.equal(
+      asset(a, ".kiro/hooks/b.json", "gate").conflictCandidate,
+      true,
+    );
+  });
+
+  test("read-only gates and stream redirects are not writing commands", () => {
+    for (const c of [
+      "npm run format:check",
+      "prettier --check .",
+      "npm test 2>&1",
+      "npm run lint > /dev/null 2>&1",
+      "npm test &> /dev/null",
+      "eslint . --max-warnings 0",
+    ])
+      assert.equal(isWritingCommand(c), false, c);
+    for (const c of [
+      "npm run format",
+      "prettier --write .",
+      "eslint . --fix",
+      "npm run lint:fix",
+      "npm test > out.txt",
+      "git add -A",
+    ])
+      assert.equal(isWritingCommand(c), true, c);
+  });
+
+  test("H3 sign (the hook may not fire) is not 'そのまま載る'", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/hooks/legacy.json": hookFile({
+        name: "old",
+        trigger: "fileEdited",
+        command: "npm test",
+      }),
+    });
+    const h = asset(a, ".kiro/hooks/legacy.json", "old");
+    assert.ok(h.findings.includes("H3"));
+    assert.equal(h.state, "fixable-human");
+    assert.equal(displayClass(h.receptacle, h.state), "manual");
+    // Not a barrier either: H3 is Kiro-side health.
+    assert.equal(a.barriers.length, 0);
   });
 
   test("a prompt-type hook is a memory candidate and lost until migrated", () => {
@@ -584,5 +778,357 @@ describe("report and CLI", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("review fixes: what counts as an asset", () => {
+  test("files under .kiro/hooks that are not hooks are confirmed 'other' files", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/hooks/README.md": "# hooks\n",
+      ".kiro/hooks/.gitkeep": "",
+      ".kiro/hooks/notes/x.txt": "x",
+    });
+    for (const p of [
+      ".kiro/hooks/README.md",
+      ".kiro/hooks/.gitkeep",
+      ".kiro/hooks/notes/x.txt",
+    ]) {
+      const x = asset(a, p);
+      assert.equal(x.kind, "other", p);
+      assert.equal(x.confidence.level, "confirmed", p);
+      assert.equal(x.state, "ready", p);
+      assert.match(x.detail.join(""), /hook 以外のファイル/);
+    }
+    assert.equal(a.counts.unconfirmedTarget, 0);
+    assert.equal(a.verdict.key, "adoptable");
+  });
+
+  test("legacy .hook files are hooks like H3 treats them", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/hooks/old.hook": JSON.stringify({
+        name: "old",
+        when: { type: "fileEdited" },
+        then: { type: "runCommand", command: "npm test" },
+      }),
+    });
+    assert.equal(asset(a, ".kiro/hooks/old.hook", "old").kind, "hook");
+  });
+
+  test("a hook that cannot be read is still target-specific unconfirmed", () => {
+    const a = run({ "package.json": PKG, ".kiro/hooks/bad.json": "{oops" });
+    assert.equal(a.counts.unconfirmedTarget, 1);
+  });
+
+  test("agents: only top-level *.json are agent definitions", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/agents/dev.json": "{}",
+      ".kiro/agents/prompts/dev.md": "# prompt\n",
+      ".kiro/agents/README.md": "x",
+    });
+    assert.equal(asset(a, ".kiro/agents/dev.json").kind, "agent");
+    for (const p of [".kiro/agents/prompts/dev.md", ".kiro/agents/README.md"]) {
+      const x = asset(a, p);
+      assert.equal(x.kind, "other", p);
+      assert.equal(x.lostOnAdoption, false, p);
+    }
+    assert.deepEqual(
+      a.lost.map((l) => l.path),
+      [".kiro/agents/dev.json"],
+    );
+  });
+
+  test("Claude hooks that cannot be interpreted are not unconfirmed (kiro target)", () => {
+    const a = run({
+      "package.json": PKG,
+      ".claude/settings.json": JSON.stringify({
+        hooks: {
+          UserPromptSubmit: [
+            { hooks: [{ type: "prompt", prompt: "be nice" }] },
+          ],
+          Stop: [],
+        },
+      }),
+    });
+    const hooks = a.inventory.filter((x) => x.kind === "claude-hook");
+    assert.equal(hooks.length, 2);
+    for (const h of hooks) {
+      assert.equal(h.confidence.level, "confirmed");
+      assert.notEqual(h.state, "unconfirmed");
+    }
+    assert.equal(a.counts.unconfirmedTarget, 0);
+    assert.equal(a.verdict.key, "adoptable");
+  });
+
+  test("an unparseable .claude/settings.json is not unconfirmed either", () => {
+    const a = run({ "package.json": PKG, ".claude/settings.json": "{oops" });
+    assert.equal(a.counts.unconfirmedTarget, 0);
+    assert.equal(a.verdict.key, "adoptable");
+  });
+
+  test("a .claude/settings.json without hooks is not counted as 破棄", () => {
+    const a = run({
+      "package.json": PKG,
+      ".claude/settings.json": JSON.stringify({
+        permissions: { allow: ["Bash(npm test)"] },
+      }),
+    });
+    const x = asset(a, ".claude/settings.json");
+    assert.notEqual(displayClass(x.receptacle, x.state), "discard");
+    assert.equal(x.lostOnAdoption, false);
+  });
+});
+
+describe("review fixes: rule and marker detection", () => {
+  test("require / require( are not 'required'", () => {
+    assert.deepEqual(
+      extractRuleLines("# H\nCommonJS (require) を使う。\n"),
+      [],
+    );
+    assert.deepEqual(extractRuleLines("# H\nconst x = require('x');\n"), []);
+    assert.deepEqual(extractRuleLines("# H\nA license header is required.\n"), [
+      "A license header is required.",
+    ]);
+  });
+
+  test("the dead-repo case (Node 14 + CommonJS, no rule wording) is now 条件付き可能 with 2 auto barriers", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/steering/tech.md":
+        "Node 14 を使う。\nCommonJS (require) を使う。\n",
+      ".kiro/agents/bad.json": "{oops",
+    });
+    assert.equal(a.verdict.key, "conditional");
+    assert.deepEqual(
+      [a.counts.total, a.counts.auto, a.counts.human],
+      [2, 2, 0],
+    );
+  });
+
+  test("R3: a line that is itself a rule about TBD is not an unresolved marker", () => {
+    const rule = run({
+      "package.json": PKG,
+      ".kiro/steering/p.md": "# P\n\n## Spec\nTBD を残さないこと。\n",
+    });
+    assert.equal(rule.barriers.filter((b) => b.id === "R3").length, 0);
+    assert.equal(rule.verdict.key, "adoptable");
+    const mixed = run({
+      "package.json": PKG,
+      ".kiro/steering/p.md":
+        "# P\n\n## Spec\nTBD を残さないこと。\nTBD: decide the style.\n",
+    });
+    const b = mixed.barriers.filter((x) => x.id === "R3");
+    assert.equal(b.length, 1);
+    assert.match(b[0]?.title ?? "", /1 行/);
+  });
+});
+
+describe("review fixes: section ranges respect code fences", () => {
+  test("a '#' line inside a fence is not a heading and does not shift later ranges", () => {
+    const md = [
+      "# Top", // 1
+      "", // 2
+      "## A", // 3
+      "```sh", // 4
+      "## not a heading", // 5
+      "```", // 6
+      "text", // 7
+      "", // 8
+      "## B", // 9
+      "text", // 10
+    ].join("\n");
+    const spans = sectionSpans(md).map((s) => [s.heading, s.start, s.end]);
+    assert.deepEqual(spans, [
+      ["# Top", 1, 1],
+      ["## A", 3, 7],
+      ["## B", 9, 10],
+    ]);
+  });
+
+  test("a finding after a fenced '#' line lands in the right section", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/steering/tech.md":
+        "# Tech\n\n## Setup\n```sh\n## Node 99\n```\n\n## Runtime\nNode 14 を使う。\n",
+    });
+    const hit = a.inventory.filter(
+      (x) => x.path === ".kiro/steering/tech.md" && x.findings.includes("C2"),
+    );
+    assert.deepEqual(
+      hit.map((x) => x.section),
+      ["Runtime"],
+    );
+  });
+});
+
+describe("review fixes: output and plumbing", () => {
+  const files = {
+    "package.json": PKG,
+    ".kiro/specs/one/requirements.md": "# r\n",
+    ".kiro/specs/one/design.md": "# d\n",
+    ".kiro/specs/one/tasks.md": "- [x] a\n- [ ] b\n",
+    ".kiro/hooks/h.json": JSON.stringify({
+      version: "v1",
+      hooks: [
+        {
+          name: "fmt",
+          trigger: "PostFileSave",
+          action: { type: "command", command: "prettier --write ." },
+        },
+        {
+          name: "fix",
+          trigger: "PostFileSave",
+          action: { type: "command", command: "eslint . --fix" },
+        },
+      ],
+    }),
+    ".kiro/steering/p.md": "# P\n\n## Rules\nNever commit secrets.\n",
+    "AGENTS.md": "# a\n",
+  };
+
+  test("the report prints spec documents and progress", () => {
+    const md = withRepo(files, (_r, dir) =>
+      renderEvaluationReport(runAdoptionEvaluation(dir, NOW)),
+    );
+    assert.ok(md.includes("### spec の文書と進行度"));
+    assert.match(
+      md,
+      /\.kiro\/specs\/one \| あり \| あり \| あり \| 進行中（1\/2）/,
+    );
+    assert.match(md, /Rules\] L3-4/);
+  });
+
+  test("the JSON carries spec info, detail, lines, conflictCandidate and auxiliary", () => {
+    const j = withRepo(
+      files,
+      (_r, dir) =>
+        evaluationJson(runAdoptionEvaluation(dir, NOW)) as {
+          adoption: {
+            auxiliary: unknown[];
+            decisionRule: string;
+            inventory: {
+              path: string;
+              section: string | null;
+              spec: unknown;
+              detail: string[];
+              lines: number[] | null;
+              conflictCandidate: boolean | null;
+              confidenceDetail: { tool: string[]; target: string[] };
+            }[];
+          };
+        },
+    );
+    const inv = j.adoption.inventory;
+    const spec = inv.find((x) => x.path === ".kiro/specs/one");
+    assert.deepEqual(spec?.spec, {
+      requirements: true,
+      design: true,
+      tasks: true,
+      progress: { done: 1, total: 2 },
+      stage: "進行中",
+    });
+    const rules = inv.find((x) => x.section === "Rules");
+    assert.deepEqual(rules?.lines, [3, 4]);
+    assert.ok((rules?.detail.length ?? 0) > 0);
+    const fmt = inv.find((x) => x.section === "fmt");
+    assert.equal(fmt?.conflictCandidate, true);
+    assert.ok(fmt?.confidenceDetail.tool.length);
+    assert.ok(Array.isArray(j.adoption.auxiliary));
+    assert.match(j.adoption.decisionRule, /閾値は使わない/);
+  });
+
+  test("the decision wording says what actually decides the verdict", () => {
+    const md = withRepo(files, (_r, dir) =>
+      renderEvaluationReport(runAdoptionEvaluation(dir, NOW)),
+    );
+    assert.ok(!md.includes("件数は表示のみで、判定には使っていない"));
+    assert.match(md, /0 件かどうか/);
+    assert.match(md, /同一 steering に 2 件以上/);
+  });
+
+  test("CLI asset count matches its breakdown; out-of-scope Codex is counted apart", () => {
+    const out: string[] = [];
+    withRepo(files, (_r, dir) =>
+      main([dir], {
+        out: (s) => out.push(s),
+        err: () => {},
+        now: () => NOW,
+      }),
+    );
+    const line = out
+      .join("\n")
+      .split("\n")
+      .find((l) => l.includes("資産:"));
+    assert.ok(line);
+    const total = Number(/資産: (\d+) 件/.exec(line)?.[1]);
+    const sum = [...line.matchAll(/=(\d+)/g)].reduce(
+      (n, m) => n + Number(m[1]),
+      0,
+    );
+    assert.equal(total, sum);
+    assert.match(line, /別に対象外の検出 1 件/);
+  });
+
+  test("the legacy part of the JSON says it is the old premise", () => {
+    const j = withRepo(
+      files,
+      (_r, dir) =>
+        evaluationJson(runAdoptionEvaluation(dir, NOW)) as Record<
+          string,
+          unknown
+        >,
+    );
+    assert.equal(j.verdictPremise, "legacy-axis-score");
+    assert.match(String(j.verdictPremiseNote), /旧前提/);
+    assert.ok("adoption" in j);
+    assert.ok(
+      ["adopt", "partial", "not-yet", "cannot-judge"].includes(
+        String(j.verdictKey),
+      ),
+    );
+  });
+
+  test("one diagnosis feeds both layers and the legacy result is identical to runEvaluation", () => {
+    // toJson reads only the legacy fields, so the extra `adoption` is ignored.
+    assert.deepEqual(
+      toJson(runAdoptionEvaluation(FIXTURE, NOW)),
+      toJson(runEvaluation(FIXTURE, NOW)),
+    );
+    withRepo(
+      {
+        "package.json": PKG,
+        ".kiro/steering/tech.md": "Node 14 を使う。\n",
+        ".kiro/agents/bad.json": "{oops",
+      },
+      (_r, dir) =>
+        assert.deepEqual(
+          toJson(runAdoptionEvaluation(dir, NOW)),
+          toJson(runEvaluation(dir, NOW)),
+        ),
+    );
+  });
+
+  test("the version file of aidlc/ is chosen deterministically (shallowest first)", () => {
+    const files = {
+      "package.json": PKG,
+      "aidlc/z/deep/aidlc-version.ts":
+        'export const AIDLC_VERSION = "2.9.0";\n',
+      "aidlc/aidlc-version.ts": 'export const AIDLC_VERSION = "2.11.4";\n',
+      "aidlc/VERSION": "2.10.0\n",
+    };
+    const a = run(files);
+    assert.equal(a.aidlc.version, "2.11.4");
+    assert.equal(a.aidlc.source, "aidlc/aidlc-version.ts");
+    assert.deepEqual([...a.aidlc.versions].sort(), [
+      "2.10.0",
+      "2.11.4",
+      "2.9.0",
+    ]);
+    assert.equal(a.aidlc.mismatch, true);
+    assert.match(a.aidlc.note ?? "", /複数の版候補/);
+    // Same input, same answer.
+    assert.deepEqual(run(files).aidlc, a.aidlc);
   });
 });

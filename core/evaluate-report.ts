@@ -1,4 +1,9 @@
-import { BASELINE_LINE, PROVISIONAL_NOTE, classCounts } from "./adoption.ts";
+import {
+  BASELINE_LINE,
+  DECISION_RULE_NOTE,
+  PROVISIONAL_NOTE,
+  classCounts,
+} from "./adoption.ts";
 import type { AdoptionResult } from "./adoption.ts";
 import { CAP_RATIONALE, CLASS_LABEL, foundationFixes } from "./evaluation.ts";
 import type { EvaluationResult } from "./evaluation.ts";
@@ -174,7 +179,7 @@ function renderAdoption(
   L.push(
     `障壁（導入を止めるもの）: 総数 ${c.total} / 自動 ${c.auto} / 人判断 ${c.human} / 未確認（対象固有）${c.unconfirmedTarget} / 未確認（ツール側）${c.unconfirmedTool}`,
     "",
-    "件数は表示のみで、判定には使っていない。",
+    `${DECISION_RULE_NOTE}。`,
     "",
   );
   if (a.c2Statement) L.push(`規則と実態の突き合わせ: ${a.c2Statement}`, "");
@@ -190,13 +195,9 @@ function renderAdoption(
     L.push("## 導入前に直すべきこと", "");
     const steps: string[] = [];
     for (const b of a.barriers.filter((x) => x.remediation === "auto"))
-      steps.push(
-        `[自動] ${b.id} ${b.title}${b.conditional ? "（条件付き）" : ""}`,
-      );
+      steps.push(`[自動] ${b.id} ${b.title}`);
     for (const b of a.barriers.filter((x) => x.remediation === "human"))
-      steps.push(
-        `[人判断] ${b.id} ${b.title}${b.conditional ? "（条件付き）" : ""}`,
-      );
+      steps.push(`[人判断] ${b.id} ${b.title}`);
     for (const u of a.unconfirmed.filter((x) => x.scope === "target"))
       steps.push(`[確認] ${u.message}: ${u.assets.join(", ")}`);
     if (steps.length === 0) L.push("（止める障壁も、対象固有の未確認も無い）");
@@ -207,10 +208,10 @@ function renderAdoption(
   L.push("## 障壁（導入を止めるもの）", "");
   if (a.barriers.length === 0) L.push("（無し）", "");
   else {
-    L.push("| チェック | 内容 | 対処 | 条件付き |", "|---|---|---|---|");
+    L.push("| チェック | 内容 | 対処 |", "|---|---|---|");
     for (const b of a.barriers)
       L.push(
-        `| ${b.id} | ${cell(b.title)} | ${b.remediation === "auto" ? "自動" : "人判断"} | ${b.conditional ? "はい" : "-"} |`,
+        `| ${b.id} | ${cell(b.title)} | ${b.remediation === "auto" ? "自動" : "人判断"} |`,
       );
     L.push("");
   }
@@ -273,7 +274,9 @@ function renderAdoption(
     "|---|---|---|---|---|---|---|",
   );
   for (const x of a.inventory) {
-    const name = x.section ? `${x.path} [${x.section}]` : x.path;
+    const name =
+      (x.section ? `${x.path} [${x.section}]` : x.path) +
+      (x.lines ? ` L${x.lines[0]}-${x.lines[1]}` : "");
     if (x.outOfScope) {
       L.push(
         `| ${cell(name)} | - | - | - | - | 検出したが対象外 | ${cell(x.detail.join("; "))} |`,
@@ -287,6 +290,26 @@ function renderAdoption(
   if (a.inventory.length === 0)
     L.push("| （対象の資産なし） | - | - | - | - | - | - |");
   L.push("");
+
+  const specs = a.inventory.filter((x) => x.spec);
+  if (specs.length > 0) {
+    L.push("### spec の文書と進行度", "");
+    L.push(
+      "| spec | requirements | design | tasks | 進行度 |",
+      "|---|---|---|---|---|",
+    );
+    const yn = (b: boolean): string => (b ? "あり" : "なし");
+    for (const x of specs) {
+      const sp = x.spec as NonNullable<typeof x.spec>;
+      const prog = sp.progress
+        ? `${sp.stage}（${sp.progress.done}/${sp.progress.total}）`
+        : sp.stage;
+      L.push(
+        `| ${cell(x.path)} | ${yn(sp.requirements)} | ${yn(sp.design)} | ${yn(sp.tasks)} | ${prog} |`,
+      );
+    }
+    L.push("");
+  }
 
   renderAxes(L, r, "## 軸別の評価（補助表示）");
   L.push(
