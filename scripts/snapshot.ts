@@ -547,14 +547,35 @@ export function checkNewLayer(name: string, s: Snapshot): string[] {
   const f: unknown = s.findings;
   if (a === undefined) p.push(`${name}: adoption block is missing`);
   else if (!isObj(a)) p.push(`${name}: adoption block is not an object`);
-  else p.push(...checkAdoptionBlock(name, a as Partial<AdoptionJson>));
+  else
+    p.push(
+      ...checkAdoptionBlock(name, a as Partial<AdoptionJson>, hasNoMaterial(s)),
+    );
   if (f === undefined) p.push(`${name}: findings list is missing`);
   else if (!isArr(f)) p.push(`${name}: findings is not a list`);
   else p.push(...checkFindingsBlock(name, s, f as FindingDetail[]));
   return p;
 }
 
-function checkAdoptionBlock(name: string, a: Partial<AdoptionJson>): string[] {
+/**
+ * True when the snapshot is of a target with no diagnostic material. The
+ * evaluation then reports every axis as no-material (score null), see
+ * evaluateFindings; any target with material has at least one scored axis.
+ * Undefined when the evaluation block is unreadable.
+ */
+function hasNoMaterial(s: Snapshot): boolean | undefined {
+  const axes: unknown = (
+    s.evaluation as Partial<Snapshot["evaluation"]> | undefined
+  )?.axes;
+  if (!isArr(axes) || axes.length === 0) return undefined;
+  return axes.every((x) => isObj(x) && x["score"] === null);
+}
+
+function checkAdoptionBlock(
+  name: string,
+  a: Partial<AdoptionJson>,
+  noMaterial: boolean | undefined,
+): string[] {
   const p: string[] = [];
   const missing: string[] = (
     ["counts", "barriers", "unconfirmed", "lost", "inventory", "aidlc"] as const
@@ -607,7 +628,9 @@ function checkAdoptionBlock(name: string, a: Partial<AdoptionJson>): string[] {
   const tool = unconfirmed.filter((u) => u.scope === "tool").length;
   if (target !== counts.unconfirmedTarget || tool !== counts.unconfirmedTool)
     p.push(`${name}: adoption.unconfirmed does not match counts`);
-  p.push(...checkVerdict(name, a, barriers as BarrierLike[], counts));
+  p.push(
+    ...checkVerdict(name, a, barriers as BarrierLike[], counts, noMaterial),
+  );
   const lostAssets = inventory.filter((x) => x.lostOnAdoption && !x.outOfScope);
   if (lost.length !== lostAssets.length)
     p.push(
@@ -627,13 +650,15 @@ interface BarrierLike {
  * computeAdoptionVerdict, see DECISION_RULE_NOTE): adoptable only with no
  * barrier and no target-specific unconfirmed item; not-feasible only when one
  * steering file has two or more human-judgement C2 barriers (and the reverse,
- * except for undeterminable, which has precedence).
+ * except for undeterminable, which has precedence); undeterminable exactly
+ * when the target has no diagnostic material.
  */
 function checkVerdict(
   name: string,
   a: Partial<AdoptionJson>,
   barriers: BarrierLike[],
   counts: Record<string, unknown>,
+  noMaterial: boolean | undefined,
 ): string[] {
   const p: string[] = [];
   const key = a.verdictKey as AdoptionVerdictKey;
@@ -642,6 +667,16 @@ function checkVerdict(
     p.push(
       `${name}: adoption.verdict "${a.verdict}" does not match verdictKey "${key}" (${ADOPTION_VERDICT_LABEL[key]})`,
     );
+  if (noMaterial !== undefined) {
+    if (key === "undeterminable" && !noMaterial)
+      p.push(
+        `${name}: verdict undeterminable but the target has diagnostic material (some axis is scored)`,
+      );
+    if (key !== "undeterminable" && noMaterial)
+      p.push(
+        `${name}: the target has no diagnostic material (every axis is no-material) but the verdict is ${key}, not undeterminable`,
+      );
+  }
   const perFile = new Map<string, number>();
   for (const b of barriers)
     if (

@@ -583,3 +583,68 @@ describe("targetCheckout", () => {
     }
   });
 });
+
+describe("undeterminable is for targets without diagnostic material only", () => {
+  const readmeOnly = (): Snapshot => {
+    const { dir, cleanup } = makeRepo({ "README.md": "# hello\n" });
+    try {
+      const now = new Date("2026-11-17T00:00:00Z");
+      return {
+        provenance: {
+          repository: "x/readme-only",
+          measuredOn: "2026-11-17",
+          engineCommit: A,
+          targetCommit: B,
+          targetCommitDate: "2026-11-17",
+          method: "test",
+        },
+        display: {
+          id: "readme-only",
+          tabLabel: "r",
+          targetName: "readme-only",
+          status: "s",
+          meta: [],
+        },
+        ...measure(runDiagnosis(dir, now), runAdoptionEvaluation(dir, now)),
+      };
+    } finally {
+      cleanup();
+    }
+  };
+
+  test("a README-only target is undeterminable and passes", () => {
+    const s = readmeOnly();
+    assert.equal(s.adoption.verdictKey, "undeterminable");
+    assert.ok(s.evaluation.axes.every((a) => a.score === null));
+    assert.deepEqual(checkNewLayer("x", s), []);
+  });
+
+  test("another verdict for a target without material is flagged", () => {
+    const s = readmeOnly();
+    s.adoption.verdictKey = "adoptable";
+    s.adoption.verdict = "導入可能";
+    assert.ok(
+      checkNewLayer("x", s).some((p) => p.includes("not undeterminable")),
+    );
+  });
+
+  test("undeterminable for a target with material is flagged", () => {
+    for (const s of readSnapshots()) {
+      const t = structuredClone(s);
+      t.adoption.verdictKey = "undeterminable";
+      t.adoption.verdict = "判定不能";
+      assert.ok(
+        checkNewLayer("x", t).some((p) =>
+          p.includes("has diagnostic material"),
+        ),
+        s.display.id,
+      );
+    }
+  });
+
+  test("an unreadable evaluation block does not throw", () => {
+    const s = structuredClone(readSnapshots()[0] as Snapshot);
+    (s as unknown as Record<string, unknown>)["evaluation"] = { axes: "x" };
+    assert.doesNotThrow(() => checkNewLayer("x", s));
+  });
+});
