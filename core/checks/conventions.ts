@@ -131,7 +131,7 @@ function nodeReality(repo: Repo, pkg: Pkg): NodeReality | undefined {
   return undefined;
 }
 
-const NEGATION_RE =
+export const NEGATION_RE =
   /not\b|n['’]t\b|\bno\b|no longer|without|skip|deprecated|banned?\b|forbid|ではなく|不使用|使わない|使用しない|禁止|非推奨|避け|avoid|instead of|never/i;
 
 const TEST_FRAMEWORKS: { name: string; re: RegExp; dep: RegExp }[] = [

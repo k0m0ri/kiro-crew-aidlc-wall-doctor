@@ -23,8 +23,10 @@ import {
   collectExports,
   nearMatches,
   copyRepo,
+  planTechSections,
   planTreatments,
   PRESERVED_RULES_HEADING,
+  renderTechMd,
   replaceIdentifier,
   TECH_MD,
 } from "./treat.ts";
@@ -765,5 +767,114 @@ describe("rewrite-steering-tech preserves rules of replaced sections", () => {
         /Deleted lines[^\n]*\n {2}- \[## Testing\] Ask Dana/,
       );
     });
+  });
+
+  const STALE_RULES = [
+    "# Tech",
+    "",
+    "## Conventions",
+    "- You must use Node 16",
+    "- Always use CommonJS",
+    "- Always write tests with Jest",
+    "- Never mock the database.",
+    "",
+  ].join("\n");
+
+  test("rule-shaped stale fact claims are superseded, not preserved, and leave no C2 death cause", () => {
+    withFixture({ ...FILES, [TECH_MD]: STALE_RULES }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      assert.deepEqual(t.steeringSections!.preserved, [
+        { heading: "## Conventions", rules: ["- Never mock the database."] },
+      ]);
+      assert.deepEqual(t.steeringSections!.superseded, [
+        {
+          heading: "## Conventions",
+          lines: [
+            "- You must use Node 16",
+            "- Always use CommonJS",
+            "- Always write tests with Jest",
+          ],
+        },
+      ]);
+      assert.match(t.description, /supersedes 3 line/);
+      assert.match(
+        t.diff,
+        /# Superseded lines[^\n]*\n#   \[## Conventions\] - You must use Node 16/,
+      );
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const md = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.doesNotMatch(md, /Node 16|CommonJS|Jest/);
+      assert.ok(
+        checkC2(openRepo(copy)).every(
+          (f) => f.severity !== "death-cause-likely",
+        ),
+      );
+    });
+  });
+
+  test("every line of a replaced section lands in exactly one list, verbatim", () => {
+    const md = [
+      "## Testing",
+      "- Jest is banned",
+      "  - Indented Never mock Node",
+      "  # indented heading-like note",
+      "Ask Dana.",
+      "```",
+      "# inside fence with node",
+      "```",
+      "",
+    ].join("\n");
+    {
+      const s = planTechSections(md);
+      const all = [
+        ...s.preserved.flatMap((p) => p.rules),
+        ...s.superseded.flatMap((p) => p.lines),
+        ...s.dropped.flatMap((p) => p.lines),
+      ];
+      assert.deepEqual(
+        all.sort(),
+        [
+          "  # indented heading-like note",
+          "  - Indented Never mock Node",
+          "# inside fence with node",
+          "- Jest is banned",
+          "Ask Dana.",
+        ].sort(),
+      );
+      assert.ok(
+        s.superseded.flatMap((p) => p.lines).includes("- Jest is banned"),
+      );
+    }
+  });
+
+  test("applying the rewrite twice does not duplicate or nest the preserved block", () => {
+    const facts = ["Node.js: `>=22` (package.json engines.node)"];
+    const extra = "\n## Style\nPrefer small functions.\n";
+    const apply = (md: string): string => {
+      const p = planTechSections(md);
+      return renderTechMd(
+        facts,
+        p.kept.map((k) => k.text),
+        p.preserved,
+      );
+    };
+    const first = apply(RULED + extra);
+    const second = apply(first);
+    assert.equal(second, first);
+    assert.equal(apply(second), first);
+    assert.equal(second.split(PRESERVED_RULES_HEADING).length - 1, 1);
+    assert.equal(second.split("# Tech Rules").length - 1, 1);
+    assert.equal(second.split("### From").length - 1, 1);
+    assert.equal(second.split("- Jest は禁止").length - 1, 1);
+    assert.equal(second.split("## Style").length - 1, 1);
+    const p = planTechSections(first);
+    assert.deepEqual(p.preserved, [
+      {
+        heading: "## Testing",
+        rules: ["- Jest は禁止", "- Never mock the database."],
+      },
+    ]);
   });
 });
