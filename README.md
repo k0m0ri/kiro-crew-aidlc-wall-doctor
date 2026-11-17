@@ -1,8 +1,24 @@
 # AI-DLC Wall Doctor
 
+[![CI](https://github.com/k0m0ri/kiro-crew-aidlc-wall-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/k0m0ri/kiro-crew-aidlc-wall-doctor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 > A dashboard of the barriers to adopting AI-DLC v2 in an existing project. It reads the project's existing harness (Kiro SDD specs, custom steering, custom agents), judges whether adoption is feasible, classifies each asset, and shows the next action.
 
 A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). What gets resurrected is not the project itself but its outdated development harness: moving it to AI-DLC v2 ([awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)) is how it evolves and comes back to life. A Japanese companion version is available in [README.ja.md](./README.ja.md).
+
+## Status
+
+| Item | State |
+| --- | --- |
+| Premise change (adoption barriers for AI-DLC v2) | Implemented: taxonomy (#54), snapshot re-measurement (#56), `rewrite-steering-tech` keeps existing rule lines (#57), dashboard restructure (#58), submission text (#59) |
+| Tests | 276 passed / 276 (`npm test`) |
+| Datasets | 4 recorded; 2 carry a treatment record (see [Datasets](#datasets)) |
+| Merge gates | `gate` and `zizmor` jobs of CI, plus a coordinator review that checks the raw diff |
+
+### Known issues
+
+- **Claude automatic review is failing.** Since 2026-11-17, runs of `claude-review.yml` have repeatedly ended with an execution error (`is_error`), and no review output has been produced. Until it is fixed, merges are decided from the `gate` / `zizmor` CI results and a coordinator review against the raw diff.
+- The cause has not been identified. To isolate it, a change that resets the model setting in the Claude workflows to the default (a revert of PR #53) is in progress as PR #60, which is open and not yet merged.
 
 ## Premise
 
@@ -23,6 +39,17 @@ Wall Doctor detects the barriers to moving an existing project onto AI-DLC v2, j
 
 4. **Measured verification** — in the treated copy it runs build, test, re-diagnosis, and re-evaluation, and prints Before/After side by side, so the effect of removing a barrier is measured. The report ends with either `Revival verified` or `Revival NOT verified` (verified only if build and test both exit 0). Projected scores are never presented as results.
 5. **Dashboard** — the UI shows the verdict, barriers, asset classification and next actions for four recorded datasets (two of them also carry a treatment record with measured Before/After).
+
+## Datasets
+
+The dashboard shows four recorded datasets (measured 2026-11-17). All four get the provisional adoption verdict "conditional". Two also carry a treatment record.
+
+| Dataset | Kind | Barriers | Assets in inventory | Treatment record |
+| --- | --- | --- | --- | --- |
+| `dead-link-cli` | Author's sample (decayed harness) | 4 | 3 | Yes: **Revival verified** |
+| `dead-memo-cli` | Author's sample (decayed harness) | 4 | 10 | Yes: **Revival NOT verified** |
+| `4regab/kiro-mobile-bridge` | Real repository | 2 | 91 | No |
+| `midnight480/saga-bus-navigator` | Real repository | 1 | 99 | No |
 
 ## How to run
 
@@ -66,7 +93,7 @@ Dependency policy:
 - Install scripts are disabled (`ignore-scripts=true`, and `--ignore-scripts` for installs in target copies).
 - `package-lock.json` is committed; CI installs with `npm ci` and verifies signatures with `npm audit signatures`.
 
-A workflow for automatic Claude Code review (`.github/workflows/claude-review.yml`) is in place, but it is not active yet: it needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret, which has not been registered. Until that is done, the maintainer reviews every PR.
+For the current state of the automatic Claude Code review workflow (`.github/workflows/claude-review.yml`), see [Known issues](#known-issues). The maintainer reviews every PR.
 
 ## Known limits
 
