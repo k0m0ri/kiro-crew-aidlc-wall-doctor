@@ -144,6 +144,88 @@ const TEST_FRAMEWORKS: { name: string; re: RegExp; dep: RegExp }[] = [
   { name: "Mocha", re: /\bmocha\b/i, dep: /^mocha$/ },
 ];
 
+/** Node majors a steering line claims (C2 probe (a); negation is not considered here, as in the probe). */
+export function extractNodeClaims(line: string): number[] {
+  return [
+    ...line.matchAll(
+      /\bNode(?:\.js|js)?\s*(?:v|version\s*)?(\d{1,2})(?:\.\d+)*\+?/gi,
+    ),
+  ].map((m) => Number(m[1]));
+}
+
+/** Module system a steering line claims (C2 probe (b)); undefined when ambiguous or negated. */
+export function extractModuleClaim(
+  line: string,
+): "commonjs" | "esm" | undefined {
+  const cjs = /CommonJS|\bCJS\b|\brequire\(/.test(line);
+  const esm = /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(
+    line,
+  );
+  if (cjs === esm || NEGATION_RE.test(line)) return undefined;
+  return cjs ? "commonjs" : "esm";
+}
+
+/**
+ * Test frameworks a steering line claims (C2 probe (c)). Negation is judged
+ * per clause (split at ";"), so "Always use Jest; never skip tests" still
+ * claims Jest while "Jest は禁止" claims nothing.
+ */
+export function extractTestFrameworkClaims(line: string): string[] {
+  const names = new Set<string>();
+  for (const clause of line.split(/[;；]/)) {
+    if (NEGATION_RE.test(clause)) continue;
+    for (const f of TEST_FRAMEWORKS) if (f.re.test(clause)) names.add(f.name);
+  }
+  return [...names];
+}
+
+function nodeClaimOk(real: NodeReality, claimed: number): boolean {
+  return real.min
+    ? claimed >= Math.min(...real.majors)
+    : real.majors.includes(claimed);
+}
+
+function usedTestFrameworks(
+  pkg: Pkg,
+): { name: string; re: RegExp; dep: RegExp }[] {
+  const deps = {
+    ...(isRecord(pkg.dependencies) ? pkg.dependencies : {}),
+    ...(isRecord(pkg.devDependencies) ? pkg.devDependencies : {}),
+  };
+  return TEST_FRAMEWORKS.filter((f) =>
+    Object.keys(deps).some((d) => f.dep.test(d)),
+  );
+}
+
+/**
+ * True when the claims C2 would extract from this line contradict the repo's
+ * measured reality (the same condition under which checkC2 reports a
+ * death-cause-likely finding). False when nothing is extracted.
+ */
+export function lineContradictsReality(repo: Repo, line: string): boolean {
+  const pkg = readPkg(repo);
+  if (pkg === undefined) return false;
+  const nodeReal = nodeReality(repo, pkg);
+  if (
+    nodeReal &&
+    extractNodeClaims(line).some((c) => !nodeClaimOk(nodeReal, c))
+  )
+    return true;
+  const claim = extractModuleClaim(line);
+  if (
+    claim !== undefined &&
+    claim !== (pkg.type === "module" ? "esm" : "commonjs")
+  )
+    return true;
+  const used = usedTestFrameworks(pkg);
+  return (
+    used.length > 0 &&
+    extractTestFrameworkClaims(line).some(
+      (n) => !used.some((u) => u.name === n),
+    )
+  );
+}
+
 /** C2: steering text vs package.json reality (Node major / module system / test framework). */
 export function checkC2(repo: Repo): Finding[] {
   const meaning =
@@ -179,16 +261,10 @@ export function checkC2(repo: Repo): Finding[] {
   let nodeMentioned = false;
   for (const file of files) {
     for (const l of iterLines(repo.read(file) ?? "")) {
-      for (const m of l.text.matchAll(
-        /\bNode(?:\.js|js)?\s*(?:v|version\s*)?(\d{1,2})(?:\.\d+)*\+?/gi,
-      )) {
+      for (const claimed of extractNodeClaims(l.text)) {
         nodeMentioned = true;
-        const claimed = Number(m[1]);
         if (!nodeReal) continue;
-        const ok = nodeReal.min
-          ? claimed >= Math.min(...nodeReal.majors)
-          : nodeReal.majors.includes(claimed);
-        if (!ok) {
+        if (!nodeClaimOk(nodeReal, claimed)) {
           findings.push({
             axis: AXIS,
             id: "C2",
@@ -215,14 +291,10 @@ export function checkC2(repo: Repo): Finding[] {
   let moduleMentioned = false;
   for (const file of files) {
     for (const l of iterLines(repo.read(file) ?? "")) {
-      const cjs = /CommonJS|\bCJS\b|\brequire\(/.test(l.text);
-      const esm =
-        /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(
-          l.text,
-        );
-      if (cjs === esm || NEGATION_RE.test(l.text)) continue;
+      const claim = extractModuleClaim(l.text);
+      if (claim === undefined) continue;
+      const cjs = claim === "commonjs";
       moduleMentioned = true;
-      const claim = cjs ? "commonjs" : "esm";
       if (claim !== reality) {
         findings.push({
           axis: AXIS,
@@ -253,9 +325,9 @@ export function checkC2(repo: Repo): Finding[] {
   let tfMentioned = false;
   for (const file of files) {
     for (const l of iterLines(repo.read(file) ?? "")) {
-      if (NEGATION_RE.test(l.text)) continue;
+      const claimed = extractTestFrameworkClaims(l.text);
       for (const f of TEST_FRAMEWORKS) {
-        if (!f.re.test(l.text)) continue;
+        if (!claimed.includes(f.name)) continue;
         tfMentioned = true;
         if (used.length > 0 && !used.some((u) => u.name === f.name)) {
           findings.push({

@@ -877,4 +877,128 @@ describe("rewrite-steering-tech preserves rules of replaced sections", () => {
       },
     ]);
   });
+
+  test("lines with negation-bearing stale claims are superseded; a prohibition stays preserved", () => {
+    const md = [
+      "# Tech",
+      "",
+      "## Conventions",
+      "- Never upgrade past Node 18",
+      "- You must use Node 16, not Node 22",
+      "- Always use Jest; never skip tests",
+      "- Jest は禁止",
+      "",
+    ].join("\n");
+    withFixture({ ...FILES, [TECH_MD]: md }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      assert.deepEqual(t.steeringSections!.superseded, [
+        {
+          heading: "## Conventions",
+          lines: [
+            "- Never upgrade past Node 18",
+            "- You must use Node 16, not Node 22",
+            "- Always use Jest; never skip tests",
+          ],
+        },
+      ]);
+      assert.deepEqual(t.steeringSections!.preserved, [
+        { heading: "## Conventions", rules: ["- Jest は禁止"] },
+      ]);
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const out = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.ok(out.includes("- Jest は禁止"));
+      assert.doesNotMatch(out, /Node 18|Node 16|Always use Jest/);
+      assert.ok(
+        checkC2(openRepo(copy)).every(
+          (f) => f.severity !== "death-cause-likely",
+        ),
+      );
+    });
+  });
+
+  test("fence kinds are tracked separately, as in splitTechSections", () => {
+    const md = [
+      "## Testing",
+      "~~~",
+      "```",
+      "- Never mock Node",
+      "~~~",
+      "- Never mock the node db",
+      "",
+    ].join("\n");
+    const s = planTechSections(md);
+    // inside the ~~~ fence a ``` line does not close it
+    assert.deepEqual(s.preserved, [
+      { heading: "## Testing", rules: ["- Never mock the node db"] },
+    ]);
+    assert.deepEqual(s.superseded, [
+      { heading: "## Testing", lines: ["- Never mock Node"] },
+    ]);
+  });
+
+  test("applying twice via planTreatments/applyTreatments is idempotent and human additions to generated sections are not lost", () => {
+    withFixture({ ...FILES, [TECH_MD]: RULED }, (dir, tmp) => {
+      const plan1 = planTreatments(runDiagnosis(dir), failing);
+      const t1 = plan1.proposals.find(
+        (p) => p.kind === "rewrite-steering-tech",
+      )!;
+      const copy1 = join(tmp, "c1");
+      applyTreatments(plan1, [t1.id], dir, copy1);
+      const first = readFileSync(join(copy1, TECH_MD), "utf8");
+      // via the treatment: make the file stale again so C2 triggers, keep the generated block
+      const withStale = first + "\n## Old\n- Runtime: Node 16\n";
+      writeFileSync(join(dir, TECH_MD), withStale);
+      const plan2 = planTreatments(runDiagnosis(dir), failing);
+      const t2 = plan2.proposals.find(
+        (p) => p.kind === "rewrite-steering-tech",
+      )!;
+      const copy2 = join(tmp, "c2");
+      applyTreatments(plan2, [t2.id], dir, copy2);
+      assert.equal(readFileSync(join(copy2, TECH_MD), "utf8"), first);
+    });
+  });
+
+  test("rule lines a human added under the preserved block or Measured facts are not silently deleted", () => {
+    withFixture({ ...FILES, [TECH_MD]: RULED }, (dir, tmp) => {
+      const plan1 = planTreatments(runDiagnosis(dir), failing);
+      const t1 = plan1.proposals.find(
+        (p) => p.kind === "rewrite-steering-tech",
+      )!;
+      const copy1 = join(tmp, "c1");
+      applyTreatments(plan1, [t1.id], dir, copy1);
+      let md = readFileSync(join(copy1, TECH_MD), "utf8");
+      md = md.replace(
+        "## Rules preserved from replaced sections\n",
+        "## Rules preserved from replaced sections\n\n- Always review migrations.\nNote from Bob.\n",
+      );
+      md = md.replace(
+        "## Measured facts\n",
+        "## Measured facts\n\n- Never commit .env files.\n",
+      );
+      md += "- Never force-push main.\n";
+      writeFileSync(join(dir, TECH_MD), md + "\n## Old\n- Runtime: Node 16\n");
+      const plan2 = planTreatments(runDiagnosis(dir), failing);
+      const t2 = plan2.proposals.find(
+        (p) => p.kind === "rewrite-steering-tech",
+      )!;
+      const sec = t2.steeringSections!;
+      const rules = sec.preserved.flatMap((p) => p.rules);
+      const gone = [
+        ...sec.superseded.flatMap((p) => p.lines),
+        ...sec.dropped.flatMap((p) => p.lines),
+      ];
+      for (const l of [
+        "- Always review migrations.",
+        "- Never commit .env files.",
+        "- Never force-push main.",
+      ])
+        assert.ok(rules.includes(l), l);
+      assert.ok(gone.includes("Note from Bob."));
+      const content = (t2.edits[0] as { content: string }).content;
+      assert.ok(content.includes("- Never commit .env files."));
+      assert.equal(content.split("- Jest は禁止").length - 1, 1);
+    });
+  });
 });
