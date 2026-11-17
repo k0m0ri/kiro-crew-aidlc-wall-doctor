@@ -157,7 +157,8 @@ export function extractNodeClaims(line: string): number[] {
 /**
  * Module system a steering line claims (C2 probe (b)); undefined when
  * ambiguous or negated. Negation is judged per clause (split at ";"), like the
- * other extractors, and the keywords match case-insensitively.
+ * other extractors. CommonJS / CJS match case-sensitively (lowercase is not a
+ * claim, as in the original C2 semantics); ESM keywords stay case-insensitive.
  */
 export function extractModuleClaim(
   line: string,
@@ -165,7 +166,7 @@ export function extractModuleClaim(
   let cjs = false;
   let esm = false;
   for (const clause of clausesOf(line)) {
-    if (/CommonJS|\bCJS\b|\brequire\(/i.test(clause)) cjs = true;
+    if (/CommonJS|\bCJS\b|\brequire\(/.test(clause)) cjs = true;
     if (
       /\bESM\b|ES\s?modules?|ESモジュール|"type"\s*:\s*"module"/i.test(clause)
     )

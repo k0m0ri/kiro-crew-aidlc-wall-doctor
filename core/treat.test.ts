@@ -1179,7 +1179,7 @@ describe("headings, TS codes and lowercase module names (round 5)", () => {
     );
   });
 
-  test("lowercase commonjs is superseded under ESM", () => {
+  test("lowercase commonjs is not read as a module claim (same as C2 probe (b))", () => {
     withRepo({ "package.json": JSON.stringify({ type: "module" }) }, (repo) => {
       const p = planTechSections(
         ["# T", "", "## Style", "- Always use commonjs"].join("\n"),
@@ -1187,7 +1187,7 @@ describe("headings, TS codes and lowercase module names (round 5)", () => {
       );
       assert.deepEqual(
         p.superseded.flatMap((x) => x.lines),
-        ["- Always use commonjs"],
+        [],
       );
     });
   });
