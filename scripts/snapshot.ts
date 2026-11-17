@@ -6,18 +6,27 @@
 // hand-authored display text and, for dead-memo-cli, the recorded treatment.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runEvaluation, toJson } from "../core/evaluation.ts";
-import type { EvaluationResult } from "../core/evaluation.ts";
+import {
+  ADOPTION_VERDICT_LABEL,
+  adoptionToJson,
+  runAdoptionEvaluation,
+} from "../core/adoption.ts";
+import type { AdoptionEvaluation } from "../core/adoption.ts";
+import { capDeductions, toJson } from "../core/evaluation.ts";
+import type { EvalFinding } from "../core/evaluation.ts";
 import { runDiagnosis } from "../core/run.ts";
 import { countBySeverity } from "../core/report.ts";
-import type { DiagnosisResult } from "../core/types.ts";
+import type { DiagnosisResult, Evidence, Severity } from "../core/types.ts";
 import { AXIS_KEYS, AXIS_LABELS } from "../ui/src/data/types.ts";
+import type { AdoptionVerdictKey } from "../core/adoption.ts";
 import type {
+  AdoptionData,
   AxisKey,
   Dataset,
+  FindingDetail,
   Difficulty,
   Proposal,
   Scores,
@@ -34,7 +43,11 @@ export interface Provenance {
   engineCommit: string;
   /** Commit of the measured repository (tarball of main). */
   targetCommit: string;
-  /** YYYY-MM-DD committer date of targetCommit. */
+  /**
+   * YYYY-MM-DD committer date of targetCommit, converted to UTC (so the value
+   * does not depend on the committer's time zone). The same convention for
+   * every snapshot; measure-snapshot.ts rejects any other value.
+   */
   targetCommitDate: string;
   method: string;
   /** Anything a reader must know to interpret the numbers. */
@@ -67,6 +80,9 @@ export interface EvaluationJson {
   migration: { difficulty: string } & Record<string, unknown>;
 }
 
+/** Shape of the `adoption` block of `evaluate --json` (see adoptionToJson in core/adoption.ts). */
+export type AdoptionJson = AdoptionData;
+
 export interface RecordedTreatment {
   /** Where these values come from (they are not re-measured by this PR). */
   source: string;
@@ -93,32 +109,174 @@ export interface Snapshot {
     notes?: string[];
   };
   diagnosis: DiagnosisCounts;
+  /** Legacy premise (5-axis score, "dead project revival"). Unchanged by the adoption layer. */
   evaluation: EvaluationJson;
+  /** New premise: AI-DLC v2 adoption barriers (static evaluation, provisional). */
+  adoption: AdoptionJson;
+  /** Every finding with its evidence; duplicates not counted in the scores are marked. */
+  findings: FindingDetail[];
   facts?: { specCount?: number };
   treatment?: RecordedTreatment;
+}
+
+/**
+ * HEAD and UTC committer date of a target that is itself a git checkout.
+ * Undefined when `dir` is not the top level of a work tree (a tarball, or a
+ * directory inside some outer repository), so an outer repository's HEAD is
+ * never mistaken for the target's.
+ */
+export function targetCheckout(
+  dir: string,
+): { head: string; date: string } | undefined {
+  try {
+    const git = (args: string[]): string =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: "pipe",
+        env: { ...process.env, TZ: "UTC" },
+      }).trim();
+    if (
+      realpathSync(git(["rev-parse", "--show-toplevel"])) !== realpathSync(dir)
+    )
+      return undefined;
+    return {
+      head: git(["rev-parse", "HEAD"]),
+      date: git(["log", "-1", "--format=%cd", "--date=format-local:%F"]),
+    };
+  } catch {
+    return undefined; // not a git checkout, or no commit
+  }
 }
 
 /** Stored instead of the measured directory so no absolute path is committed. */
 export const TARGET_PLACEHOLDER = "<target>";
 
 /**
- * Paths whose change can alter a measurement. scripts/ and tests are
- * deliberately excluded: they do not influence what the engine reports.
+ * Paths whose change can alter a measurement. Tests and the other scripts
+ * are deliberately excluded: they do not influence what is measured.
  */
 export const ENGINE_PATHS = [
   "core/checks/",
   "core/evaluation.ts",
+  "core/adoption.ts",
+  "core/inventory.ts",
   "core/run.ts",
   "core/repo.ts",
   "core/report.ts",
   "core/types.ts",
+  // treat.ts supplies TECH_MD / splitTechSections to the inventory, so it
+  // shapes the adoption block.
+  "core/treat.ts",
+  // snapshot.ts builds the findings block (findingDetails) and the adoption
+  // pass-through, so it is an engine input too. Tests stay excluded.
+  "scripts/snapshot.ts",
 ] as const;
+
+const SCORED_AXES = new Set([
+  "conventions",
+  "requirements",
+  "harness",
+  "tests",
+  "review",
+]);
+
+/** Evidence with only the fields that are set (stable, compact JSON). */
+function evidenceOf(e: Evidence): FindingDetail["evidence"][number] {
+  return {
+    ...(e.file === undefined ? {} : { file: e.file }),
+    ...(e.line === undefined ? {} : { line: e.line }),
+    ...(e.lines === undefined ? {} : { lines: [...e.lines] }),
+    ...(e.value === undefined ? {} : { value: e.value }),
+    ...(e.note === undefined ? {} : { note: e.note }),
+  };
+}
+
+const DIAGNOSIS_AXES = new Set([
+  "conventions",
+  "requirements",
+  "harness",
+  "architecture",
+]);
+
+/**
+ * All findings with their evidence.
+ *
+ * Severity has one source: for the four diagnosis axes it is the diagnosis
+ * severity, the same one `diagnosis` counts are made from; `evaluatedSeverity`
+ * is set only when the evaluation reports a different one (a target with no
+ * diagnostic material is demoted to no-material there). Test-foundation and
+ * review findings exist only in the evaluation and are taken from it.
+ *
+ * Scored axes come from the evaluation (the same list the score is computed
+ * from). A finding is marked `duplicate` when the per-check-id deduction cap
+ * (capDeductions) leaves it out of the score. Architecture findings belong to
+ * no scored axis and are marked `unscored-axis`.
+ */
+export function findingDetails(
+  diagnosis: Pick<DiagnosisResult, "findings">,
+  evaluation: {
+    axes: readonly { key: string; findings: readonly EvalFinding[] }[];
+  },
+): FindingDetail[] {
+  const out: FindingDetail[] = [];
+  const mk = (
+    axis: string,
+    f: EvalFinding,
+    scoring: FindingDetail["scoring"],
+    evaluated?: Severity,
+  ): FindingDetail => ({
+    axis,
+    id: f.id,
+    severity: f.severity,
+    title: f.title,
+    meaning: f.meaning,
+    scoring,
+    evidence: f.evidence.map(evidenceOf),
+    ...(f.detail === undefined ? {} : { detail: f.detail }),
+    ...(evaluated === undefined || evaluated === f.severity
+      ? {}
+      : { evaluatedSeverity: evaluated }),
+  });
+  for (const a of evaluation.axes) {
+    const raw = diagnosis.findings.filter((f) => f.axis === a.key);
+    if (DIAGNOSIS_AXES.has(a.key) && raw.length !== a.findings.length)
+      throw new Error(
+        `findings out of step on axis ${a.key}: diagnosis has ${raw.length}, evaluation has ${a.findings.length}`,
+      );
+    let seen = 0;
+    a.findings.forEach((f, i) => {
+      // Reuses the engine's cap logic: the i-th finding is a duplicate when
+      // adding it raises the excluded count of the prefix.
+      const upto = capDeductions(a.findings.slice(0, i + 1)).excluded;
+      const scoring = upto > seen ? "duplicate" : "scored";
+      seen = upto;
+      const source = DIAGNOSIS_AXES.has(a.key) ? raw[i] : undefined;
+      if (source !== undefined && source.id !== f.id)
+        throw new Error(
+          `findings out of step on axis ${a.key}: ${source.id} != ${f.id}`,
+        );
+      out.push(
+        source === undefined
+          ? mk(a.key, f, scoring)
+          : mk(a.key, source, scoring, f.severity),
+      );
+    });
+  }
+  for (const f of diagnosis.findings)
+    if (!SCORED_AXES.has(f.axis)) out.push(mk(f.axis, f, "unscored-axis"));
+  return out;
+}
 
 /** The engine-derived part of a snapshot, from real engine results. */
 export function measure(
   diagnosis: DiagnosisResult,
-  evaluation: EvaluationResult,
-): { diagnosis: DiagnosisCounts; evaluation: EvaluationJson } {
+  evaluation: AdoptionEvaluation,
+): {
+  diagnosis: DiagnosisCounts;
+  evaluation: EvaluationJson;
+  adoption: AdoptionJson;
+  findings: FindingDetail[];
+} {
   const c = countBySeverity(diagnosis.findings);
   return {
     diagnosis: {
@@ -131,7 +289,19 @@ export function measure(
       ...(JSON.parse(JSON.stringify(toJson(evaluation))) as EvaluationJson),
       target: TARGET_PLACEHOLDER,
     },
+    adoption: JSON.parse(
+      JSON.stringify(adoptionToJson(evaluation.adoption)),
+    ) as AdoptionJson,
+    findings: findingDetails(diagnosis, evaluation),
   };
+}
+
+/** Same as the CLI: one diagnosis + one evaluation run on a target directory. */
+export function measureTarget(
+  dir: string,
+  now: Date,
+): ReturnType<typeof measure> {
+  return measure(runDiagnosis(dir, now), runAdoptionEvaluation(dir, now));
 }
 
 const VERDICTS: Record<EvaluationJson["verdictKey"], Verdict> = {
@@ -195,6 +365,28 @@ function treatmentOf(t: RecordedTreatment): Treatment {
   };
 }
 
+/** The adoption block as the dashboard carries it (no engine-only prose). */
+export function adoptionData(a: AdoptionJson): AdoptionData {
+  return {
+    baseline: a.baseline,
+    aidlc: a.aidlc,
+    decisionRule: a.decisionRule,
+    verdictKey: a.verdictKey,
+    verdict: a.verdict,
+    provisional: a.provisional,
+    verdictReasons: a.verdictReasons,
+    counts: a.counts,
+    c2Statement: a.c2Statement,
+    barriers: a.barriers,
+    unconfirmed: a.unconfirmed,
+    lost: a.lost,
+    auxiliary: a.auxiliary,
+    kiroFollow: a.kiroFollow,
+    construction: a.construction,
+    inventory: a.inventory,
+  };
+}
+
 /** Snapshot → dashboard dataset. Every number comes from the snapshot. */
 export function datasetFromSnapshot(s: Snapshot): Dataset {
   const scores = scoresOf(s.evaluation);
@@ -233,6 +425,9 @@ export function datasetFromSnapshot(s: Snapshot): Dataset {
     scores,
     verdict: verdictOf(s.evaluation.verdictKey),
     migrationDifficulty: difficultyOf(s.evaluation.migration.difficulty),
+    verdictPremise: "legacy-axis-score",
+    adoption: adoptionData(s.adoption),
+    findings: s.findings,
     ...(notes.length > 0 ? { notes } : {}),
     ...(s.treatment ? { treatment: treatmentOf(s.treatment) } : {}),
   };
@@ -327,8 +522,231 @@ export function checkSnapshot(name: string, s: Snapshot): string[] {
     p.push(
       `${name}: evaluation.target must be "${TARGET_PLACEHOLDER}" (found "${s.evaluation.target}")`,
     );
+  p.push(...checkNewLayer(name, s));
   if (s.treatment && !(pr.caveats ?? []).some((c) => c.includes("RECORDED")))
     p.push(`${name}: has a treatment block but no caveat containing RECORDED`);
+  return p;
+}
+
+const ADOPTION_KEYS = [
+  "adoptable",
+  "conditional",
+  "not-feasible",
+  "undeterminable",
+];
+const SCORING = ["scored", "duplicate", "unscored-axis"];
+
+const isArr = (v: unknown): v is unknown[] => Array.isArray(v);
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Consistency of the adoption block and the findings list within one snapshot. */
+export function checkNewLayer(name: string, s: Snapshot): string[] {
+  const p: string[] = [];
+  const a: unknown = s.adoption;
+  const f: unknown = s.findings;
+  if (a === undefined) p.push(`${name}: adoption block is missing`);
+  else if (!isObj(a)) p.push(`${name}: adoption block is not an object`);
+  else
+    p.push(
+      ...checkAdoptionBlock(name, a as Partial<AdoptionJson>, hasNoMaterial(s)),
+    );
+  if (f === undefined) p.push(`${name}: findings list is missing`);
+  else if (!isArr(f)) p.push(`${name}: findings is not a list`);
+  else p.push(...checkFindingsBlock(name, s, f as FindingDetail[]));
+  return p;
+}
+
+/**
+ * True when the snapshot is of a target with no diagnostic material. The
+ * evaluation then reports every axis as no-material (score null), see
+ * evaluateFindings; any target with material has at least one scored axis.
+ * Undefined when the evaluation block is unreadable.
+ */
+function hasNoMaterial(s: Snapshot): boolean | undefined {
+  const axes: unknown = (
+    s.evaluation as Partial<Snapshot["evaluation"]> | undefined
+  )?.axes;
+  if (!isArr(axes) || axes.length === 0) return undefined;
+  return axes.every((x) => isObj(x) && x["score"] === null);
+}
+
+function checkAdoptionBlock(
+  name: string,
+  a: Partial<AdoptionJson>,
+  noMaterial: boolean | undefined,
+): string[] {
+  const p: string[] = [];
+  const missing: string[] = (
+    ["counts", "barriers", "unconfirmed", "lost", "inventory", "aidlc"] as const
+  ).filter((k) => a[k] === undefined || a[k] === null);
+  const construction: unknown = a.construction;
+  if (!isObj(construction) || !isArr(construction["notes"]))
+    missing.push("construction");
+  if (typeof a.decisionRule !== "string") missing.push("decisionRule");
+  for (const k of missing) p.push(`${name}: adoption.${k} is missing`);
+  if (
+    !ADOPTION_KEYS.includes(a.verdictKey as string) // old keys (adopt/partial/not-yet) are not allowed
+  )
+    p.push(`${name}: adoption.verdictKey "${a.verdictKey}" is not a new key`);
+  if (a.provisional !== true)
+    p.push(`${name}: adoption.provisional must be true (static evaluation)`);
+  const { counts, barriers, unconfirmed, lost, inventory } = a;
+  if (
+    !isObj(counts) ||
+    !isArr(barriers) ||
+    !isArr(unconfirmed) ||
+    !isArr(lost) ||
+    !isArr(inventory)
+  ) {
+    for (const k of ["barriers", "unconfirmed", "lost", "inventory"] as const)
+      if (a[k] != null && !isArr(a[k]))
+        p.push(`${name}: adoption.${k} is not a list`);
+    if (counts != null && !isObj(counts))
+      p.push(`${name}: adoption.counts is not an object`);
+    return p; // the cross-checks need all five
+  }
+  const lists = { barriers, unconfirmed, lost, inventory };
+  for (const [k, list] of Object.entries(lists))
+    if (list.some((x) => !isObj(x))) {
+      p.push(`${name}: adoption.${k} has an entry that is not an object`);
+      return p; // the cross-checks read fields of every entry
+    }
+  if (counts.total !== barriers.length)
+    p.push(
+      `${name}: adoption.counts.total ${counts.total} != barriers ${barriers.length}`,
+    );
+  const auto = barriers.filter((b) => b.remediation === "auto").length;
+  const human = barriers.filter((b) => b.remediation === "human").length;
+  if (auto + human !== barriers.length)
+    p.push(`${name}: a barrier has a remediation other than auto/human`);
+  if (counts.auto !== auto || counts.human !== human)
+    p.push(
+      `${name}: adoption.counts auto/human (${counts.auto}/${counts.human}) != barriers (${auto}/${human})`,
+    );
+  const target = unconfirmed.filter((u) => u.scope === "target").length;
+  const tool = unconfirmed.filter((u) => u.scope === "tool").length;
+  if (target !== counts.unconfirmedTarget || tool !== counts.unconfirmedTool)
+    p.push(`${name}: adoption.unconfirmed does not match counts`);
+  p.push(
+    ...checkVerdict(name, a, barriers as BarrierLike[], counts, noMaterial),
+  );
+  const lostAssets = inventory.filter((x) => x.lostOnAdoption && !x.outOfScope);
+  if (lost.length !== lostAssets.length)
+    p.push(
+      `${name}: adoption.lost (${lost.length}) != in-scope inventory assets lost on adoption (${lostAssets.length})`,
+    );
+  return p;
+}
+
+interface BarrierLike {
+  id: string;
+  asset?: string;
+  remediation: string;
+}
+
+/**
+ * The verdict must follow from the barriers it is shown with (same rule as
+ * computeAdoptionVerdict, see DECISION_RULE_NOTE): adoptable only with no
+ * barrier and no target-specific unconfirmed item; not-feasible only when one
+ * steering file has two or more human-judgement C2 barriers (and the reverse,
+ * except for undeterminable, which has precedence); undeterminable exactly
+ * when the target has no diagnostic material.
+ */
+function checkVerdict(
+  name: string,
+  a: Partial<AdoptionJson>,
+  barriers: BarrierLike[],
+  counts: Record<string, unknown>,
+  noMaterial: boolean | undefined,
+): string[] {
+  const p: string[] = [];
+  const key = a.verdictKey as AdoptionVerdictKey;
+  if (!ADOPTION_KEYS.includes(key)) return p; // reported by the caller
+  if (a.verdict !== ADOPTION_VERDICT_LABEL[key])
+    p.push(
+      `${name}: adoption.verdict "${a.verdict}" does not match verdictKey "${key}" (${ADOPTION_VERDICT_LABEL[key]})`,
+    );
+  if (noMaterial !== undefined) {
+    if (key === "undeterminable" && !noMaterial)
+      p.push(
+        `${name}: verdict undeterminable but the target has diagnostic material (some axis is scored)`,
+      );
+    if (key !== "undeterminable" && noMaterial)
+      p.push(
+        `${name}: the target has no diagnostic material (every axis is no-material) but the verdict is ${key}, not undeterminable`,
+      );
+  }
+  const perFile = new Map<string, number>();
+  for (const b of barriers)
+    if (
+      b.id === "C2" &&
+      b.remediation === "human" &&
+      typeof b.asset === "string" &&
+      b.asset.startsWith(".kiro/steering/")
+    )
+      perFile.set(b.asset, (perFile.get(b.asset) ?? 0) + 1);
+  const contradicted = [...perFile.values()].some((n) => n >= 2);
+  const clean = barriers.length === 0 && counts["unconfirmedTarget"] === 0;
+  if (key === "adoptable" && !clean)
+    p.push(
+      `${name}: verdict adoptable but there are ${barriers.length} barriers / ${String(counts["unconfirmedTarget"])} target-specific unconfirmed items`,
+    );
+  if (key === "not-feasible" && !contradicted)
+    p.push(
+      `${name}: verdict not-feasible but no steering file has 2+ human C2 barriers`,
+    );
+  if (key === "conditional" && (clean || contradicted))
+    p.push(
+      `${name}: verdict conditional does not follow from the barriers (${clean ? "none" : "a steering file has 2+ human C2 barriers"})`,
+    );
+  if (contradicted && key !== "not-feasible" && key !== "undeterminable")
+    p.push(
+      `${name}: a steering file has 2+ human C2 barriers but the verdict is ${key}`,
+    );
+  return p;
+}
+
+function checkFindingsBlock(
+  name: string,
+  s: Snapshot,
+  f: FindingDetail[],
+): string[] {
+  const p: string[] = [];
+  if (f.some((x) => !isObj(x))) {
+    p.push(`${name}: findings has an entry that is not an object`);
+    return p;
+  }
+  for (const x of f)
+    if (!SCORING.includes(x.scoring))
+      p.push(`${name}: finding ${x.id} has unknown scoring "${x.scoring}"`);
+  const dup = f.filter((x) => x.scoring === "duplicate").length;
+  if (dup !== s.evaluation.excluded)
+    p.push(
+      `${name}: findings marked duplicate (${dup}) != evaluation.excluded (${s.evaluation.excluded})`,
+    );
+  const by = (sev: Severity): number =>
+    f.filter((x) => DIAGNOSIS_AXES.has(x.axis) && x.severity === sev).length;
+  const d = s.diagnosis;
+  if (
+    by("death-cause-likely") !== d.death ||
+    by("sign") !== d.sign ||
+    by("info") !== d.info ||
+    by("no-material") !== d.noMaterial
+  )
+    p.push(`${name}: findings do not add up to the diagnosis counts`);
+  return p;
+}
+
+/** The hand-authored/recorded parts and the provenance fields must survive a re-measurement. */
+export function checkProvenanceKept(name: string, s: Snapshot): string[] {
+  const p: string[] = [];
+  const pr = s.provenance;
+  if (!pr.repository?.includes("/"))
+    p.push(`${name}: provenance.repository is missing`);
+  if (!pr.method) p.push(`${name}: provenance.method is missing`);
+  if (!(s.display?.id && s.display.targetName))
+    p.push(`${name}: display block is missing`);
   return p;
 }
 
@@ -348,6 +766,7 @@ export async function verifySnapshots(opts: VerifyOptions): Promise<string[]> {
   gen.SNAPSHOT_ORDER.forEach((name, i) => {
     const s = snapshots[i] as Snapshot;
     problems.push(...checkSnapshot(name, s));
+    problems.push(...checkProvenanceKept(name, s));
     const raw = readFileSync(join(gen.SNAPSHOT_DIR, `${name}.json`), "utf8");
     for (const a of findAbsolutePaths(raw))
       problems.push(`${name}.json: absolute path "${a}"`);
@@ -359,13 +778,17 @@ export async function verifySnapshots(opts: VerifyOptions): Promise<string[]> {
         return;
       }
       const now = new Date(`${s.provenance.measuredOn}T00:00:00Z`);
-      const m = measure(runDiagnosis(dir, now), runEvaluation(dir, now));
+      const m = measureTarget(dir, now);
       if (JSON.stringify(m.diagnosis) !== JSON.stringify(s.diagnosis))
         problems.push(
           `${name}: re-measured diagnosis differs: committed ${JSON.stringify(s.diagnosis)}, now ${JSON.stringify(m.diagnosis)}`,
         );
       if (JSON.stringify(m.evaluation) !== JSON.stringify(s.evaluation))
         problems.push(`${name}: re-measured evaluation differs from committed`);
+      if (JSON.stringify(m.adoption) !== JSON.stringify(s.adoption))
+        problems.push(`${name}: re-measured adoption differs from committed`);
+      if (JSON.stringify(m.findings) !== JSON.stringify(s.findings))
+        problems.push(`${name}: re-measured findings differ from committed`);
     }
   });
   const text = await gen.renderDashboardData(snapshots);

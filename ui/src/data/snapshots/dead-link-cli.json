@@ -1,14 +1,15 @@
 {
   "provenance": {
     "repository": "k0m0ri/dead-link-cli",
-    "measuredOn": "2026-11-13",
-    "engineCommit": "acf841a6af8d11e7cfe80e3110ce2df50f307656",
+    "measuredOn": "2026-11-17",
+    "engineCommit": "2f4488d59e492c9412401bffd989b5db14b0ca9e",
     "targetCommit": "12b0933968dc0d609415aad532336215501ffb5b",
-    "targetCommitDate": "2026-11-12",
-    "method": "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)",
+    "targetCommitDate": "2026-11-11",
+    "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
     "caveats": [
       "Diagnosis/evaluation are measured on the untreated target (main HEAD 12b0933) by the current engine.",
-      "The treatment block is a RECORDED value from the treatment report of 2026-11-12 (treat run on a copy of dead-link-cli main HEAD 12b0933968dc0d609415aad532336215501ffb5b; not re-run in this snapshot): build exit 1->0, test exit 1->0 (7 tests passed), findings death 4->1 / sign 5->4 / info 1->3 / no material 6->6, conventions 0->70, verdict too early -> partial adoption. Result: Revival verified."
+      "The treatment block is a RECORDED value from the treatment report of 2026-11-12 (treat run on a copy of dead-link-cli main HEAD 12b0933968dc0d609415aad532336215501ffb5b; not re-run in this snapshot): build exit 1->0, test exit 1->0 (7 tests passed), findings death 4->1 / sign 5->4 / info 1->3 / no material 6->6, conventions 0->70, verdict too early -> partial adoption. Result: Revival verified.",
+      "The adoption block is a static, provisional evaluation (probes only; the target's code, build and tests were not run and AI-DLC itself was not executed). The evaluation block keeps the legacy premise (5-axis score, dead-project revival)."
     ]
   },
   "display": {
@@ -30,7 +31,7 @@
   },
   "evaluation": {
     "target": "<target>",
-    "timestamp": "2026-11-13T00:00:00.000Z",
+    "timestamp": "2026-11-17T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",
@@ -150,6 +151,615 @@
       ]
     }
   },
+  "adoption": {
+    "baseline": {
+      "version": "2.11.4",
+      "harness": "kiro"
+    },
+    "verdictKey": "conditional",
+    "verdict": "条件付き可能",
+    "provisional": true,
+    "verdictReasons": [
+      "導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 0 件。いずれも下記の作業・確認項目として列挙できる",
+      "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない"
+    ],
+    "decisionRule": "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
+    "counts": {
+      "total": 4,
+      "auto": 3,
+      "human": 1,
+      "unconfirmedTarget": 0,
+      "unconfirmedTool": 0
+    },
+    "c2Statement": "検査した3項目（Node版・モジュール方式・テストFW）に矛盾あり（3 件）。検査範囲外の記述が新しい/古いかは判定していない",
+    "aidlc": {
+      "present": false,
+      "version": null,
+      "versions": [],
+      "mismatch": false,
+      "note": null
+    },
+    "barriers": [
+      {
+        "key": "C2:.kiro/steering/tech.md:a:- Runtime: Node 16",
+        "id": "C2",
+        "title": "(a) steering の Node 16 が実態（engines.node = >=20）と矛盾",
+        "asset": ".kiro/steering/tech.md",
+        "remediation": "auto"
+      },
+      {
+        "key": "C2:.kiro/steering/tech.md:b:- Module system: CommonJS (`require` / `module.exports`)",
+        "id": "C2",
+        "title": "(b) steering は CommonJS と記述しているが実態は ESM",
+        "asset": ".kiro/steering/tech.md",
+        "remediation": "auto"
+      },
+      {
+        "key": "C2:.kiro/steering/tech.md:c:- Tests: Jest (`npx jest`)",
+        "id": "C2",
+        "title": "(c) steering は Jest を挙げているが、依存は Vitest",
+        "asset": ".kiro/steering/tech.md",
+        "remediation": "auto"
+      },
+      {
+        "key": "C3:.kiro/steering/tech.md",
+        "id": "C3",
+        "title": ".kiro/steering/tech.md: 存在しないパス参照 1 件（memory へ移す前に正しい参照先を決める）",
+        "asset": ".kiro/steering/tech.md",
+        "remediation": "human"
+      }
+    ],
+    "lost": [
+      {
+        "path": ".kiro/specs/links",
+        "kind": "spec",
+        "why": "AI-DLC から読まれない（KB へ取り込んでも参照のみで拘束力は無い）",
+        "weight": "注意",
+        "notes": [
+          "AI-DLC からは読まれない。KB へ原文で取り込めるが参照のみで拘束力は無い",
+          "R3: 未決マーカー（TBD/未定/要確認）が合計2件",
+          "R4: spec「links」: 未完了タスク 1/6（最終タスクも未完了）"
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "auxiliary": [
+      {
+        "id": "R2",
+        "severity": "death-cause-likely",
+        "title": ".kiro/specs/links/requirements.md: 例外/異常系・非機能・受け入れ条件 の見出しが無い",
+        "note": "KB 取り込みは参照のみ。補助表示"
+      },
+      {
+        "id": "R4",
+        "severity": "sign",
+        "title": "spec「links」: 未完了タスク 1/6（最終タスクも未完了）",
+        "note": "未完了タスクは失われるもの/注意の側"
+      },
+      {
+        "id": "C1",
+        "severity": "sign",
+        "title": "steering に structure が無い",
+        "note": "steering が無い/欠けるのは障壁ではない（移す元が無いだけ）"
+      },
+      {
+        "id": "C4",
+        "severity": "sign",
+        "title": "極端に薄い steering が 2 件（非空行 < 10）",
+        "note": "steering が薄いのは障壁ではない（移す内容が少ないだけ）"
+      }
+    ],
+    "kiroFollow": [],
+    "construction": {
+      "notes": [
+        "build / test は未実行（静的な痕跡のみ）。通らなくても導入は止まらず、Construction の品質ゲートに効く",
+        "T1 test スクリプトとテストファイルがある",
+        "T3 CI設定が見つからない（テストは自動実行されない）（要確認）",
+        "T4 build スクリプトがある"
+      ]
+    },
+    "inventory": [
+      {
+        "path": ".kiro/steering/product.md",
+        "section": "Product",
+        "kind": "steering",
+        "origin": "kiro",
+        "readByAidlc": false,
+        "receptacle": "kb",
+        "state": "ready",
+        "confidence": "confirmed",
+        "confidenceDetail": {
+          "tool": [],
+          "target": []
+        },
+        "displayClass": "kb",
+        "findings": [],
+        "detail": [],
+        "lines": [
+          1,
+          9
+        ],
+        "ruleLines": 0,
+        "conflictCandidate": null,
+        "spec": null,
+        "outOfScope": false,
+        "lostOnAdoption": false
+      },
+      {
+        "path": ".kiro/steering/tech.md",
+        "section": "Tech",
+        "kind": "steering",
+        "origin": "kiro",
+        "readByAidlc": false,
+        "receptacle": "kb",
+        "state": "fixable-human",
+        "confidence": "confirmed",
+        "confidenceDetail": {
+          "tool": [],
+          "target": []
+        },
+        "displayClass": "kb",
+        "findings": [
+          "C2",
+          "C3"
+        ],
+        "detail": [
+          "C2: (a) steering の Node 16 が実態（engines.node = >=20）と矛盾",
+          "C2: (b) steering は CommonJS と記述しているが実態は ESM",
+          "C2: (c) steering は Jest を挙げているが、依存は Vitest",
+          "C3: steering が参照する 1 個のパスが存在しない（確認1件中）"
+        ],
+        "lines": [
+          1,
+          8
+        ],
+        "ruleLines": 0,
+        "conflictCandidate": null,
+        "spec": null,
+        "outOfScope": false,
+        "lostOnAdoption": false
+      },
+      {
+        "path": ".kiro/specs/links",
+        "section": null,
+        "kind": "spec",
+        "origin": "kiro",
+        "readByAidlc": false,
+        "receptacle": "kb",
+        "state": "ready",
+        "confidence": "confirmed",
+        "confidenceDetail": {
+          "tool": [],
+          "target": []
+        },
+        "displayClass": "kb",
+        "findings": [
+          "R3",
+          "R4"
+        ],
+        "detail": [
+          "AI-DLC からは読まれない。KB へ原文で取り込めるが参照のみで拘束力は無い",
+          "R3: 未決マーカー（TBD/未定/要確認）が合計2件",
+          "R4: spec「links」: 未完了タスク 1/6（最終タスクも未完了）"
+        ],
+        "lines": null,
+        "ruleLines": null,
+        "conflictCandidate": null,
+        "spec": {
+          "requirements": true,
+          "design": true,
+          "tasks": true,
+          "progress": {
+            "done": 5,
+            "total": 6
+          },
+          "stage": "進行中"
+        },
+        "outOfScope": false,
+        "lostOnAdoption": true
+      }
+    ]
+  },
+  "findings": [
+    {
+      "axis": "conventions",
+      "id": "C1",
+      "severity": "sign",
+      "title": "steering に structure が無い",
+      "meaning": "Steering（product/tech/structure）はAIに常時渡す規約の土台で、欠けるとAIがプロジェクト固有のルールを知らずに動く。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/steering/product.md",
+          "note": "product: あり"
+        },
+        {
+          "file": ".kiro/steering/tech.md",
+          "note": "tech: あり"
+        },
+        {
+          "file": ".kiro/steering",
+          "note": "structure: なし（相当するファイル名が無い）"
+        }
+      ],
+      "detail": "steering Markdown: 2件"
+    },
+    {
+      "axis": "conventions",
+      "id": "C2",
+      "severity": "death-cause-likely",
+      "title": "(a) steering の Node 16 が実態（engines.node = >=20）と矛盾",
+      "meaning": "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/steering/tech.md",
+          "line": 3,
+          "value": "- Runtime: Node 16"
+        },
+        {
+          "file": "package.json",
+          "value": "engines.node = >=20"
+        }
+      ]
+    },
+    {
+      "axis": "conventions",
+      "id": "C2",
+      "severity": "death-cause-likely",
+      "title": "(b) steering は CommonJS と記述しているが実態は ESM",
+      "meaning": "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/steering/tech.md",
+          "line": 4,
+          "value": "- Module system: CommonJS (`require` / `module.exports`)"
+        },
+        {
+          "file": "package.json",
+          "value": "package.json type = module（tsconfig.json あり）"
+        }
+      ]
+    },
+    {
+      "axis": "conventions",
+      "id": "C2",
+      "severity": "death-cause-likely",
+      "title": "(c) steering は Jest を挙げているが、依存は Vitest",
+      "meaning": "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。",
+      "scoring": "duplicate",
+      "evidence": [
+        {
+          "file": ".kiro/steering/tech.md",
+          "line": 5,
+          "value": "- Tests: Jest (`npx jest`)"
+        },
+        {
+          "file": "package.json",
+          "value": "dependencies/devDependencies: vitest"
+        }
+      ]
+    },
+    {
+      "axis": "conventions",
+      "id": "C3",
+      "severity": "sign",
+      "title": "steering が参照する 1 個のパスが存在しない（確認1件中）",
+      "meaning": "Steeringが存在しないパスを参照していると、AIは実在しない構造を前提に実装して迷走する（規約の陳腐化）。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/steering/tech.md",
+          "line": 7,
+          "value": "src/utils",
+          "note": "対象リポジトリに存在しない"
+        }
+      ]
+    },
+    {
+      "axis": "conventions",
+      "id": "C4",
+      "severity": "sign",
+      "title": "極端に薄い steering が 2 件（非空行 < 10）",
+      "meaning": "内容が極端に薄いSteeringは実質的に規約を伝えられず、AIの判断基準が不足する。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/steering/product.md",
+          "value": "非空行 6"
+        },
+        {
+          "file": ".kiro/steering/tech.md",
+          "value": "非空行 7"
+        }
+      ]
+    },
+    {
+      "axis": "requirements",
+      "id": "R1",
+      "severity": "info",
+      "title": "spec「links」: requirements/design/tasks が揃っている",
+      "meaning": "Inception成果物（requirements/design/tasks）が揃っていないと、AIが従うべき要件の拠り所が無く開発が壁にぶつかる。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/specs/links/requirements.md",
+          "note": "あり"
+        },
+        {
+          "file": ".kiro/specs/links/design.md",
+          "note": "あり"
+        },
+        {
+          "file": ".kiro/specs/links/tasks.md",
+          "note": "あり"
+        }
+      ]
+    },
+    {
+      "axis": "requirements",
+      "id": "R2",
+      "severity": "death-cause-likely",
+      "title": ".kiro/specs/links/requirements.md: 例外/異常系・非機能・受け入れ条件 の見出しが無い",
+      "meaning": "例外・非機能・受け入れ条件が要件に無いと、完了の定義が曖昧になりAIが「できたつもり」で止まる/暴走する。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/specs/links/requirements.md",
+          "note": "例外/異常系: なし（該当する見出しが見つからない）"
+        },
+        {
+          "file": ".kiro/specs/links/requirements.md",
+          "note": "非機能: なし（該当する見出しが見つからない）"
+        },
+        {
+          "file": ".kiro/specs/links/requirements.md",
+          "note": "受け入れ条件: なし（該当する見出しが見つからない）"
+        }
+      ]
+    },
+    {
+      "axis": "requirements",
+      "id": "R3",
+      "severity": "sign",
+      "title": "未決マーカー（TBD/未定/要確認）が合計2件",
+      "meaning": "TBD/未定/要確認が残った仕様はAIが勝手に埋めて矛盾や手戻りを生むため、未決事項が開発停止の火種になる。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/specs/links/requirements.md",
+          "lines": [
+            6
+          ],
+          "value": "1件 (TBD)"
+        },
+        {
+          "file": ".kiro/specs/links/tasks.md",
+          "lines": [
+            8
+          ],
+          "value": "1件 (TBD)"
+        }
+      ],
+      "detail": "「未定義」は誤検出を避けるため除外している。"
+    },
+    {
+      "axis": "requirements",
+      "id": "R4",
+      "severity": "sign",
+      "title": "spec「links」: 未完了タスク 1/6（最終タスクも未完了）",
+      "meaning": "未完了タスクや最終タスクの未完は、実装が途中で止まったまま放置された（Unfinished work）兆候である。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/specs/links/tasks.md",
+          "value": "checked=5 / unchecked=1 / total=6"
+        },
+        {
+          "file": ".kiro/specs/links/tasks.md",
+          "line": 8,
+          "value": "Decide duplicate URL handling (see requirements, TBD)",
+          "note": "最終タスク（未完了）"
+        }
+      ]
+    },
+    {
+      "axis": "requirements",
+      "id": "R5",
+      "severity": "no-material",
+      "title": "spec「links」: 片方または両方に一致方式の記述が無く比較できない",
+      "meaning": "要件と設計で一致方式などの前提が食い違うと、実装がどちらかに倒れて受け入れ時に必ず手戻りする。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/specs/links/requirements.md",
+          "note": "一致方式: 記述なし"
+        },
+        {
+          "file": ".kiro/specs/links/design.md",
+          "note": "一致方式: 記述なし"
+        }
+      ]
+    },
+    {
+      "axis": "harness",
+      "id": "H1",
+      "severity": "no-material",
+      "title": ".kiro/agents/*.json が無くエージェント定義を判定できない",
+      "meaning": "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/agents"
+        }
+      ]
+    },
+    {
+      "axis": "harness",
+      "id": "H2",
+      "severity": "no-material",
+      "title": "parse可能なエージェント定義が無く変換パターンを判定できない",
+      "meaning": "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/agents"
+        }
+      ]
+    },
+    {
+      "axis": "harness",
+      "id": "H3",
+      "severity": "no-material",
+      "title": ".kiro/hooks/*.json が無くフック定義を判定できない",
+      "meaning": "現行の単独フックはv1スキーマ+PascalCaseトリガーで、旧形式のフックは発火しない/移行が必要になり、自動化が静かに止まる。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/hooks"
+        }
+      ]
+    },
+    {
+      "axis": "harness",
+      "id": "H4",
+      "severity": "no-material",
+      "title": ".kiro/settings/*.json が無くMCP設定を判定できない",
+      "meaning": "MCPサーバーのcommandが実在しないと、そのツールは起動せずエージェントが必要な能力を失う。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/settings"
+        }
+      ]
+    },
+    {
+      "axis": "harness",
+      "id": "H5",
+      "severity": "no-material",
+      "title": "agent定義/設定JSONが無くdenyルールを判定できない",
+      "meaning": "denyルールが無いと、エージェントに危険な操作を禁じる防波堤が無く、暴走時の被害を止められない。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": ".kiro/agents"
+        },
+        {
+          "file": ".kiro/settings"
+        }
+      ]
+    },
+    {
+      "axis": "tests",
+      "id": "T1",
+      "severity": "info",
+      "title": "test スクリプトとテストファイルがある",
+      "meaning": "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": "package.json",
+          "value": "scripts.test = \"vitest run\""
+        },
+        {
+          "file": "src/links.test.ts"
+        }
+      ]
+    },
+    {
+      "axis": "tests",
+      "id": "T3",
+      "severity": "sign",
+      "title": "CI設定が見つからない（テストは自動実行されない）",
+      "meaning": "CIが無いと、テストがあっても自動では回らない。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "note": ".github/workflows, .gitlab-ci.yml 等なし"
+        }
+      ]
+    },
+    {
+      "axis": "tests",
+      "id": "T4",
+      "severity": "info",
+      "title": "build スクリプトがある",
+      "meaning": "build スクリプトが無いと、ビルド成功を機械的に確認できない。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "file": "package.json",
+          "value": "scripts.build = \"tsc\""
+        }
+      ]
+    },
+    {
+      "axis": "review",
+      "id": "V1",
+      "severity": "sign",
+      "title": "レビュー記録がリポジトリ内に見つからない（レビュー不在の証明ではない）",
+      "meaning": "レビュー/承認の記録が薄いと、AI生成物の人間チェックが形骸化している可能性がある。",
+      "scoring": "scored",
+      "evidence": [
+        {
+          "note": "該当する記録なし"
+        }
+      ]
+    },
+    {
+      "axis": "architecture",
+      "id": "A1",
+      "severity": "no-material",
+      "title": "設計判断の記録を判定できない（ユニット数 1 のため判定対象外）",
+      "meaning": "設計判断の記録が無いと、複数ユニットの構成理由が失われ、後から入る人やAIが前提を取り違える。",
+      "scoring": "unscored-axis",
+      "evidence": [
+        {
+          "note": "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する"
+        }
+      ]
+    },
+    {
+      "axis": "architecture",
+      "id": "A2",
+      "severity": "no-material",
+      "title": "ユニット間のスタック乖離を判定できない（ユニット数 1 のため判定対象外）",
+      "meaning": "ユニットごとにスタックが食い違うと、規約・テスト・ビルドの前提が割れて横断的な変更が止まりやすい。",
+      "scoring": "unscored-axis",
+      "evidence": [
+        {
+          "note": "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する"
+        }
+      ]
+    },
+    {
+      "axis": "architecture",
+      "id": "A3",
+      "severity": "no-material",
+      "title": "共通機能の重複実装を判定できない（ユニット数 1 のため判定対象外）",
+      "meaning": "共通機能を共有せず各ユニットで重複実装すると、修正漏れと挙動の乖離が積み重なる。",
+      "scoring": "unscored-axis",
+      "evidence": [
+        {
+          "note": "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する"
+        }
+      ]
+    },
+    {
+      "axis": "architecture",
+      "id": "A4",
+      "severity": "no-material",
+      "title": "ユニット間の契約を判定できない（ユニット数 1 のため判定対象外）",
+      "meaning": "契約が明文化されていないユニット間依存は、一方の変更が他方を黙って壊す。",
+      "scoring": "unscored-axis",
+      "evidence": [
+        {
+          "note": "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する"
+        }
+      ]
+    }
+  ],
   "facts": {
     "specCount": 1
   },

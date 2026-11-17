@@ -80,6 +80,135 @@ export interface Measurement {
   targetCommit: string;
 }
 
+// ---------------------------------------------------------------------------
+// New premise: AI-DLC v2 adoption barriers (static evaluation, provisional).
+// Values are the engine's own strings (core/adoption.ts, core/inventory.ts).
+// ---------------------------------------------------------------------------
+
+export type AdoptionVerdictKey =
+  "adoptable" | "conditional" | "not-feasible" | "undeterminable";
+
+export interface AdoptionBarrier {
+  key: string;
+  /** Source check id (C2, C3, R3, H4, A2). */
+  id: string;
+  title: string;
+  asset?: string;
+  /** auto: the tool can fix it; human: a person must decide. */
+  remediation: "auto" | "human";
+}
+
+export interface AdoptionLost {
+  path: string;
+  section?: string;
+  kind: string;
+  why: string;
+  weight?: string;
+  notes: string[];
+}
+
+export interface AdoptionUnconfirmed {
+  /** tool: unknown for every repository; target: specific to this repository. */
+  scope: "tool" | "target";
+  message: string;
+  assets: string[];
+}
+
+export interface AdoptionAuxiliary {
+  id: string;
+  severity: string;
+  title: string;
+  note: string;
+}
+
+/** One asset: where it lands (receptacle) x its state, plus the derived class. */
+export interface AdoptionAsset {
+  path: string;
+  section: string | null;
+  kind: string;
+  origin: string;
+  readByAidlc: boolean;
+  receptacle: string;
+  state: string;
+  confidence: string;
+  confidenceDetail: { tool: string[]; target: string[] };
+  displayClass: string;
+  findings: string[];
+  detail: string[];
+  lines: [number, number] | null;
+  ruleLines: number | null;
+  conflictCandidate: boolean | null;
+  spec: unknown;
+  outOfScope: boolean;
+  lostOnAdoption: boolean;
+}
+
+export interface AdoptionData {
+  baseline: { version: string; harness: string };
+  /** AI-DLC install found in the target; `note` explains a version mismatch with the baseline. */
+  aidlc: {
+    present: boolean;
+    version: string | null;
+    versions: string[];
+    mismatch: boolean;
+    note: string | null;
+  };
+  /** What decides the verdict, in the engine's words. */
+  decisionRule: string;
+  verdictKey: AdoptionVerdictKey;
+  /** Engine label (Japanese). */
+  verdict: string;
+  /** Always true: static probes only, nothing was executed. */
+  provisional: boolean;
+  verdictReasons: string[];
+  counts: {
+    total: number;
+    auto: number;
+    human: number;
+    unconfirmedTarget: number;
+    unconfirmedTool: number;
+  };
+  c2Statement: string | null;
+  barriers: AdoptionBarrier[];
+  unconfirmed: AdoptionUnconfirmed[];
+  lost: AdoptionLost[];
+  auxiliary: AdoptionAuxiliary[];
+  kiroFollow: AdoptionAuxiliary[];
+  /** Notes for the Construction phase (build/test were not run). */
+  construction: { notes: string[] };
+  inventory: AdoptionAsset[];
+}
+
+export interface FindingEvidence {
+  file?: string;
+  line?: number;
+  lines?: number[];
+  value?: string;
+  note?: string;
+}
+
+/** One diagnosis finding with its evidence (Issue #50). */
+export interface FindingDetail {
+  /** Evaluation axis key, or "architecture" (not scored). */
+  axis: string;
+  id: string;
+  severity: "death-cause-likely" | "sign" | "info" | "no-material";
+  title: string;
+  meaning: string;
+  /**
+   * scored: counted by the axis score; duplicate: reported but left out of the
+   * score by the per-check-id cap; unscored-axis: the axis has no score.
+   */
+  scoring: "scored" | "duplicate" | "unscored-axis";
+  /**
+   * Present only when the evaluation reports a different severity than
+   * `severity` (a target with no diagnostic material is demoted to no-material).
+   */
+  evaluatedSeverity?: "death-cause-likely" | "sign" | "info" | "no-material";
+  evidence: FindingEvidence[];
+  detail?: string;
+}
+
 export interface Dataset {
   id: string;
   measurement: Measurement;
@@ -91,7 +220,11 @@ export interface Dataset {
   /** Duplicate findings reported but not counted in any axis score. */
   excluded: number;
   scores: Scores;
+  /** Legacy premise (5-axis score, "dead project revival"); see `adoption` for the new premise. */
   verdict: Verdict;
+  verdictPremise: "legacy-axis-score";
+  adoption: AdoptionData;
+  findings: FindingDetail[];
   migrationDifficulty?: Difficulty;
   notes?: string[];
   treatment?: Treatment;

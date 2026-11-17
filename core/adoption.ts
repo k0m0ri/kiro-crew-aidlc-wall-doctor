@@ -36,6 +36,7 @@ import type {
 import { openRepo } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import { runDiagnosis } from "./run.ts";
+import { TECH_MD } from "./treat.ts";
 import type { Finding } from "./types.ts";
 
 /** Reference AI-DLC version and the harness the report is judged for. */
@@ -153,15 +154,23 @@ function deriveBarriers(
   const add = (b: Barrier): void => {
     if (!out.has(b.key)) out.set(b.key, b);
   };
+  // A C2 barrier is auto when its own section is a fact-only part of tech.md
+  // (no rule lines): rewrite-steering-tech regenerates it from measured
+  // facts. The section's *state* is not used for this: the same section can
+  // also carry a C3 (human) hit, which makes the section fixable-human while
+  // the C2 barrier itself stays auto (C3 gets its own human barrier).
   const autoAt = (file: string, line: number | undefined): boolean =>
     assets.some(
       (a) =>
         a.path === file &&
-        a.state === "fixable-auto" &&
         a.lines !== undefined &&
         line !== undefined &&
         line >= a.lines[0] &&
-        line <= a.lines[1],
+        line <= a.lines[1] &&
+        (a.state === "fixable-auto" ||
+          (file === TECH_MD &&
+            a.ruleLines === 0 &&
+            !a.findings.includes("R3"))),
     );
 
   for (const f of findings) {
