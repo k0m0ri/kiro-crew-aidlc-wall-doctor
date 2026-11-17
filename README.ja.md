@@ -1,8 +1,24 @@
 # AI-DLC Wall Doctor
 
+[![CI](https://github.com/k0m0ri/kiro-crew-aidlc-wall-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/k0m0ri/kiro-crew-aidlc-wall-doctor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 > 既存プロジェクトへの AI-DLC v2 導入障壁ダッシュボード。既存ハーネス（Kiro SDD の spec、独自 steering、カスタムエージェント等）を読み取り、導入可否を判定し、資産ごとに分類して次のアクションを示します。
 
 Kiro Crew アプリ。Kiroween 2026 応募作品（カテゴリ: Resurrection）。蘇生する対象はプロジェクトそのものではなく、時代遅れになった開発基盤（ハーネス）です。AI-DLC v2（[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)）へ進化させることで蘇らせます。
+
+## 現状
+
+| 項目                           | 状態                                                                                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 前提変更（AI-DLC v2 導入障壁） | 実装完了: 分類法（#54）、スナップショット再実測（#56）、`rewrite-steering-tech` が既存ルール行を保持（#57）、ダッシュボード再構成（#58）、提出向け文言の整備（#59） |
+| テスト                         | 276 件中 276 件成功（`npm test`）                                                                                                                                   |
+| データセット                   | 記録済み 4 件。うち 2 件に治療記録あり（[データセット](#データセット)参照）                                                                                         |
+| マージの判断材料               | CI の `gate` / `zizmor` ジョブと、統制役による生差分との照合レビュー                                                                                                |
+
+### 既知の問題
+
+- **Claude 自動レビューが失敗しています。** 2026-11-17 以降、`claude-review.yml` の実行が実行エラー（`is_error`）で繰り返し失敗し、レビュー出力が得られていません。解消するまでは、`gate` / `zizmor` の CI 結果と、統制役による生差分との照合レビューでマージを判断しています。
+- 原因は特定できていません。切り分けのため、Claude ワークフローのモデル指定を既定に戻す対応を PR #60 で行い、2026-11-17 に `main` へマージされました。revert 後に Claude レビューが正常に実行されるかは、まだ確認できていません。現時点では、マージ後の `claude-review.yml` の実行はありません。
 
 ## 前提
 
@@ -25,6 +41,17 @@ Wall Doctor は、既存プロジェクトを AI-DLC v2 へ載せ替える際の
 
 4. **実測検証** — 治療後のコピーで build / test / 再診断 / 再評価を実行し、Before/After を並べて表示します（障壁除去の効果は実測で示します）。レポートは `Revival verified` か `Revival NOT verified` で終わります（build と test がともに exit 0 の場合のみ verified）。投影値を結果として示すことはありません。
 5. **ダッシュボード** — UI に、記録済みの 4 データセットについて導入可否・障壁・資産の分類・次のアクションを表示します（うち 2 件は実測 Before/After の治療記録も持ちます）。
+
+## データセット
+
+ダッシュボードには、記録済みの 4 データセット（2026-11-17 実測）を表示します。4 件とも暫定の導入可否は「条件付き可能」です。うち 2 件は治療記録も持ちます。
+
+| データセット                     | 種別                           | 障壁 | 棚卸し資産数 | 治療記録                       |
+| -------------------------------- | ------------------------------ | ---- | ------------ | ------------------------------ |
+| `dead-link-cli`                  | 作者のサンプル（ハーネス劣化） | 4    | 3            | あり: **Revival verified**     |
+| `dead-memo-cli`                  | 作者のサンプル（ハーネス劣化） | 4    | 10           | あり: **Revival NOT verified** |
+| `4regab/kiro-mobile-bridge`      | 実在リポジトリ                 | 2    | 91           | なし                           |
+| `midnight480/saga-bus-navigator` | 実在リポジトリ                 | 1    | 99           | なし                           |
 
 ## 実行方法
 
@@ -59,7 +86,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 
 このプロジェクトはすべてスマートフォンだけで開発しています。Kiro Web セッションが変更を作り、私が PR をレビューしてマージします。PR を経ない変更はありません。
 
-全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。
+全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、オフラインのスナップショット検証（`npm run verify:snapshot`: 絶対パスなし、生成データの整合、エンジンの鮮度）、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。
 
 依存ポリシー:
 
@@ -68,7 +95,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 - インストールスクリプトを無効化（`ignore-scripts=true`。対象コピーへのインストールも `--ignore-scripts`）。
 - `package-lock.json` をコミット。CI は `npm ci` と `npm audit signatures` を実行。
 
-Claude Code による自動レビューのワークフロー（`.github/workflows/claude-review.yml`）は配置済みですが、`CLAUDE_CODE_OAUTH_TOKEN` リポジトリシークレットが未登録のため、まだ有効化されていません。登録が完了するまでは、メンテナがすべての PR をレビューします。
+Claude Code による自動レビューのワークフロー（`.github/workflows/claude-review.yml`）の現状は[既知の問題](#既知の問題)を参照してください。メンテナがすべての PR をレビューします。
 
 ## 既知の限界
 
