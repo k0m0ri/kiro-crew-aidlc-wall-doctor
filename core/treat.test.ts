@@ -24,6 +24,7 @@ import {
   nearMatches,
   copyRepo,
   planTreatments,
+  PRESERVED_RULES_HEADING,
   replaceIdentifier,
   TECH_MD,
 } from "./treat.ts";
@@ -662,6 +663,107 @@ describe("rewrite-steering-tech keeps human sections", () => {
       const md = readFileSync(join(copy, TECH_MD), "utf8");
       assert.ok(md.includes("## Style\nPrefer small functions."));
       assert.doesNotMatch(md, /Node 16|jest/i);
+    });
+  });
+});
+
+describe("rewrite-steering-tech preserves rules of replaced sections", () => {
+  const RULED = [
+    "# Tech",
+    "",
+    "## Testing",
+    "- Tests run with Jest",
+    "- Jest は禁止",
+    "- Never mock the database.",
+    "Ask Dana before touching the fixtures.",
+    "",
+    "## Runtime",
+    "- Runtime: Node 16",
+    "",
+  ].join("\n");
+
+  test("rule lines survive verbatim after Measured facts; other lines are reported as deleted", () => {
+    withFixture({ ...FILES, [TECH_MD]: RULED }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      assert.deepEqual(t.steeringSections!.preserved, [
+        {
+          heading: "## Testing",
+          rules: ["- Jest は禁止", "- Never mock the database."],
+        },
+      ]);
+      assert.deepEqual(t.steeringSections!.dropped, [
+        {
+          heading: "## Testing",
+          lines: ["Ask Dana before touching the fixtures."],
+        },
+      ]);
+      assert.match(t.description, /preserves 2 rule line/);
+      assert.match(t.description, /deletes 1 other line/);
+      assert.match(
+        t.diff,
+        /# Preserved rules[^\n]*\n#   \[## Testing\] - Jest は禁止/,
+      );
+      assert.match(
+        t.diff,
+        /# Deleted lines[^\n]*\n#   \[## Testing\] Ask Dana before touching the fixtures\./,
+      );
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const md = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.ok(
+        md.indexOf("## Measured facts") < md.indexOf(PRESERVED_RULES_HEADING),
+      );
+      assert.ok(
+        md.includes(
+          "### From `## Testing`\n\n- Jest は禁止\n- Never mock the database.\n",
+        ),
+      );
+      assert.doesNotMatch(md, /Tests run with Jest|Node 16|Ask Dana/);
+      const after = checkC2(openRepo(copy));
+      assert.ok(after.every((f) => f.severity !== "death-cause-likely"));
+    });
+  });
+
+  test("sections without rules are replaced as before and the report lists preserved and deleted lines", () => {
+    const plain = ["# Tech", "## Runtime", "- Runtime: Node 16", ""].join("\n");
+    withFixture({ ...FILES, [TECH_MD]: plain }, (dir) => {
+      const t = planTreatments(runDiagnosis(dir), failing).proposals.find(
+        (p) => p.kind === "rewrite-steering-tech",
+      )!;
+      assert.deepEqual(t.steeringSections!.preserved, []);
+      assert.deepEqual(t.steeringSections!.dropped, []);
+      assert.equal(t.diff.includes("# Preserved rules"), false);
+      const md = (t.edits[0] as { content: string }).content;
+      assert.equal(md.includes(PRESERVED_RULES_HEADING), false);
+    });
+    withFixture({ ...FILES, [TECH_MD]: RULED }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const report = renderTreatmentReport({
+        target: dir,
+        copyDir: copy,
+        generatedAt: "now",
+        diagnosis: runDiagnosis(dir),
+        evaluation: runEvaluation(dir),
+        beforeSteps: [],
+        applied: [t],
+        notApplied: [],
+        manual: [],
+        afterSteps: [],
+        afterDiagnosis: runDiagnosis(copy),
+        afterEvaluation: runEvaluation(copy),
+      });
+      assert.match(
+        report,
+        /Preserved rule lines[^\n]*\n {2}- \[## Testing\] - Jest は禁止/,
+      );
+      assert.match(
+        report,
+        /Deleted lines[^\n]*\n {2}- \[## Testing\] Ask Dana/,
+      );
     });
   });
 });

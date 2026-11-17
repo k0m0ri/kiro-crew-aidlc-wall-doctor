@@ -18,7 +18,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { isInside } from "./cli.ts";
-import { isRecord, openRepo, parseJson } from "./repo.ts";
+import { extractRuleLines } from "./inventory.ts";
+import { isRecord, iterLines, openRepo, parseJson } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import type { DiagnosisResult } from "./types.ts";
 
@@ -585,10 +586,20 @@ export function measureFacts(repo: Repo): string[] {
   return facts;
 }
 
+export const PRESERVED_RULES_HEADING =
+  "## Rules preserved from replaced sections";
+
 export function renderTechMd(
   facts: string[],
   keptSections: string[] = [],
+  preserved: PreservedRules[] = [],
 ): string {
+  const rules = preserved.flatMap((p) => [
+    `### From \`${p.heading}\``,
+    "",
+    ...p.rules,
+    "",
+  ]);
   return [
     "# Tech Rules",
     "",
@@ -599,6 +610,16 @@ export function renderTechMd(
     "",
     ...facts.map((f) => `- ${f}`),
     "",
+    ...(rules.length === 0
+      ? []
+      : [
+          PRESERVED_RULES_HEADING,
+          "",
+          "> Rule lines copied verbatim from the sections replaced above.",
+          "> Only lines the rule-line extractor recognized are preserved.",
+          "",
+          ...rules,
+        ]),
     ...keptSections.flatMap((s) => [s, ""]),
   ].join("\n");
 }
@@ -646,11 +667,58 @@ export function splitTechSections(md: string): TechSection[] {
     .filter((s) => s.text.trim() !== "");
 }
 
+/** Rule lines of one replaced section, preserved verbatim. */
+export interface PreservedRules {
+  heading: string;
+  rules: string[];
+}
+
+/** Lines of one replaced section that are neither a fact claim nor an extracted rule. */
+export interface DroppedLines {
+  heading: string;
+  lines: string[];
+}
+
 export interface SteeringSectionPlan {
   /** Sections kept verbatim (human-written, no claim about the five facts). */
   kept: TechSection[];
   /** Sections superseded by the measured facts. */
   replaced: TechSection[];
+  /** Rule lines extracted (extractRuleLines) from replaced sections and carried over. */
+  preserved: PreservedRules[];
+  /** Lines of replaced sections that are not fact claims and not extracted rules: they are deleted. */
+  dropped: DroppedLines[];
+}
+
+/**
+ * Split a replaced section into preserved rule lines, superseded fact-claim
+ * lines (silently replaced by the measured facts) and dropped lines (neither;
+ * reported explicitly). Rules come from inventory's extractRuleLines, so the
+ * result is only what that extractor can recognize.
+ */
+function analyzeReplacedSection(s: TechSection): {
+  rules: string[];
+  dropped: string[];
+} {
+  const rules = extractRuleLines(s.text);
+  const pending = new Map<string, number>();
+  for (const r of rules) pending.set(r, (pending.get(r) ?? 0) + 1);
+  const dropped: string[] = [];
+  const isRuleLine = (t: string): boolean => {
+    const n = pending.get(t) ?? 0;
+    if (n === 0) return false;
+    pending.set(t, n - 1);
+    return true;
+  };
+  for (const l of iterLines(s.text)) {
+    const t = l.text.trim();
+    if (t === "" || /^\s*(```|~~~)/.test(l.text)) continue;
+    if (!l.inFence && /^#{1,6}\s/.test(t)) continue;
+    if (!l.inFence && isRuleLine(t)) continue;
+    if (FACT_CLAIM_RE.test(t)) continue;
+    dropped.push(t);
+  }
+  return { rules, dropped };
 }
 
 export function planTechSections(existing: string): SteeringSectionPlan {
@@ -661,7 +729,36 @@ export function planTechSections(existing: string): SteeringSectionPlan {
     const bareTitle = /^#\s/.test(s.text) && !s.text.includes("\n");
     (s.claims || bareTitle ? replaced : kept).push(s);
   }
-  return { kept, replaced };
+  const preserved: PreservedRules[] = [];
+  const dropped: DroppedLines[] = [];
+  for (const s of replaced) {
+    const a = analyzeReplacedSection(s);
+    if (a.rules.length > 0)
+      preserved.push({ heading: s.heading, rules: a.rules });
+    if (a.dropped.length > 0)
+      dropped.push({ heading: s.heading, lines: a.dropped });
+  }
+  return { kept, replaced, preserved, dropped };
+}
+
+/** Lines appended to the diff preview so preserved rules and deleted lines are told apart. */
+function steeringDiffNotes(plan: SteeringSectionPlan): string {
+  const L: string[] = [];
+  if (plan.preserved.length > 0) {
+    L.push(
+      `# Preserved rules (kept verbatim under "${PRESERVED_RULES_HEADING}"):`,
+    );
+    for (const p of plan.preserved)
+      for (const r of p.rules) L.push(`#   [${p.heading}] ${r}`);
+  }
+  if (plan.dropped.length > 0) {
+    L.push(
+      "# Deleted lines (neither a measured-fact claim nor an extracted rule):",
+    );
+    for (const d of plan.dropped)
+      for (const l of d.lines) L.push(`#   [${d.heading}] ${l}`);
+  }
+  return L.length === 0 ? "" : "\n\n" + L.join("\n");
 }
 
 function planSteeringRewrite(
@@ -689,16 +786,21 @@ function planSteeringRewrite(
   const content = renderTechMd(
     facts,
     sections.kept.map((k) => k.text),
+    sections.preserved,
   );
+  const nRules = sections.preserved.reduce((n, p) => n + p.rules.length, 0);
+  const nDropped = sections.dropped.reduce((n, d) => n + d.lines.length, 0);
   return {
     id,
     key: `rewrite-steering-tech:${TECH_MD}`,
     kind: "rewrite-steering-tech",
     sourceFindingIds: ["C2"],
     targetFiles: [TECH_MD],
-    description: `Rewrite ${TECH_MD} from measured facts (${facts.length}): ${facts.map((f) => f.split(":")[0]).join(", ")}; keeps ${sections.kept.length} human-written section(s) that make no claim about them`,
+    description: `Rewrite ${TECH_MD} from measured facts (${facts.length}): ${facts.map((f) => f.split(":")[0]).join(", ")}; keeps ${sections.kept.length} human-written section(s) that make no claim about them; preserves ${nRules} rule line(s) from replaced sections (only what the rule-line extractor could recognize; rules phrased without its imperative/prohibitive wording are not detected); deletes ${nDropped} other line(s) that are neither a fact claim nor an extracted rule`,
     steeringSections: sections,
-    diff: makeDiff(TECH_MD, repo.read(TECH_MD) ?? "", content),
+    diff:
+      makeDiff(TECH_MD, repo.read(TECH_MD) ?? "", content) +
+      steeringDiffNotes(sections),
     edits: [{ file: TECH_MD, op: "write", content }],
   };
 }
