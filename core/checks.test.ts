@@ -5,6 +5,7 @@ import {
   checkC2,
   checkC3,
   checkC4,
+  extractModuleClaim,
   extractPathRefs,
   extractTestFrameworkClaims,
 } from "./checks/conventions.ts";
@@ -757,6 +758,47 @@ describe("C2 probe (c): negation is judged per clause", () => {
         assert.ok(
           checkC2(repo).some(
             (f) => f.severity === "death-cause-likely" && /Jest/.test(f.title),
+          ),
+        );
+      },
+    );
+  });
+});
+
+describe("C2 probe (b): negation is judged per clause", () => {
+  test("extractModuleClaim splits at ';'", () => {
+    assert.equal(extractModuleClaim("Use ESM; CommonJS is banned"), "esm");
+    assert.equal(
+      extractModuleClaim("Always use CommonJS; never skip tests"),
+      "commonjs",
+    );
+    assert.equal(extractModuleClaim("CommonJS は禁止"), undefined);
+  });
+
+  test("checkC2 does not flag 'Use ESM; CommonJS is banned' in an ESM repo, flags the claimed clause", () => {
+    const pkg = JSON.stringify({ type: "module" });
+    withRepo(
+      {
+        "package.json": pkg,
+        ".kiro/steering/tech.md": "# T\nUse ESM; CommonJS is banned\n",
+      },
+      (repo) => {
+        assert.ok(
+          checkC2(repo).every((f) => f.severity !== "death-cause-likely"),
+        );
+      },
+    );
+    withRepo(
+      {
+        "package.json": pkg,
+        ".kiro/steering/tech.md":
+          "# T\nAlways use CommonJS; never skip tests\n",
+      },
+      (repo) => {
+        assert.ok(
+          checkC2(repo).some(
+            (f) =>
+              f.severity === "death-cause-likely" && /CommonJS/.test(f.title),
           ),
         );
       },

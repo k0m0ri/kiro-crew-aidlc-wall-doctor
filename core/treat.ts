@@ -842,13 +842,15 @@ export function planTechSections(
     // A heading that contradicts a measured fact must not come back as a
     // "### From" label (it would be a C2 death cause): use a neutral label and
     // list the heading text under superseded.
+    // A carried-over "### From" label is judged the same way, against the
+    // current facts.
     if (
-      !g &&
       repo !== undefined &&
-      s.heading !== "(preamble)" &&
-      lineContradictsReality(repo, s.heading)
+      heading !== "(preamble)" &&
+      heading !== NEUTRAL_SECTION_LABEL &&
+      lineContradictsReality(repo, heading)
     ) {
-      add(superseded, NEUTRAL_SECTION_LABEL, [s.heading]);
+      add(superseded, NEUTRAL_SECTION_LABEL, [heading]);
       heading = NEUTRAL_SECTION_LABEL;
     }
     const a = analyzeReplacedSection(s, repo);
