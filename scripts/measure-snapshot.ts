@@ -5,6 +5,9 @@
 // Usage: node scripts/measure-snapshot.ts <targetDir> --repo <owner/name>
 //   --engine-commit <sha> --target-commit <sha> --target-commit-date <YYYY-MM-DD>
 //   --measured-on <YYYY-MM-DD> --out <snapshot.json>
+// --target-commit-date is the committer date in UTC (git log -1 --format=%cd
+// --date=format-local:%F with TZ=UTC).
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isInside } from "../core/cli.ts";
@@ -35,7 +38,36 @@ function parse(argv: string[]): { target: string; o: Record<string, string> } {
 
 const { target, o } = parse(process.argv.slice(2));
 const out = resolve(o["out"] as string);
+
+// Provenance convention: targetCommitDate is the committer date in UTC. When
+// the target is a git checkout, the SHA and the date are checked against it
+// (read-only `git log`), so the four snapshots cannot drift apart again.
+function checkTargetCommit(dir: string): void {
+  let head: string;
+  let date: string;
+  try {
+    const git = (args: string[]): string =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: "pipe",
+        env: { ...process.env, TZ: "UTC" },
+      }).trim();
+    head = git(["rev-parse", "HEAD"]);
+    date = git(["log", "-1", "--format=%cd", "--date=format-local:%F"]);
+  } catch {
+    return; // not a git checkout (e.g. a tarball): nothing to compare
+  }
+  if (head !== o["target-commit"])
+    throw new Error(`--target-commit ${o["target-commit"]} != HEAD ${head}`);
+  if (date !== o["target-commit-date"])
+    throw new Error(
+      `--target-commit-date must be the committer date in UTC: ${date} (got ${o["target-commit-date"]})`,
+    );
+}
+
 if (isInside(target, out)) throw new Error("--out must be outside the target");
+
+checkTargetCommit(target);
 
 const now = new Date(`${o["measured-on"]}T00:00:00Z`);
 const m = measureTarget(target, now);

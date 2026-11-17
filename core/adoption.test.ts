@@ -328,6 +328,43 @@ describe("barriers and verdict", () => {
     assert.equal(a.counts.human, 0);
   });
 
+  test("C2 contradictions in a rule-less section stay auto even when the same section also has a C3 (human) hit", () => {
+    // Regression (PR #56): the section state is fixable-human because of the
+    // C3 path reference, but the C2 barriers themselves have no rule lines to
+    // lose, so they are auto. Verdict is 条件付き可能, not まだ無理.
+    const a = run({
+      "package.json": PKG,
+      ".kiro/steering/tech.md":
+        "# Tech\n\n- Runtime: Node 14\n- Module system: CommonJS (`require`)\n- Shared helpers live in `src/utils/`; put new helpers there.\n",
+    });
+    const sec = asset(a, ".kiro/steering/tech.md");
+    assert.equal(sec.ruleLines, 0);
+    assert.equal(sec.state, "fixable-human");
+    assert.ok(sec.findings.includes("C2") && sec.findings.includes("C3"));
+    const c2 = a.barriers.filter((b) => b.id === "C2");
+    assert.ok(c2.length >= 2);
+    assert.ok(c2.every((b) => b.remediation === "auto"));
+    assert.equal(a.barriers.find((b) => b.id === "C3")?.remediation, "human");
+    assert.equal(a.verdict.key, "conditional");
+    assert.equal(a.counts.auto, c2.length);
+    assert.equal(a.counts.human, 1);
+  });
+
+  test("a C2 barrier is never human while its section has no rule lines (tech.md)", () => {
+    const a = run({
+      "package.json": PKG,
+      ".kiro/steering/tech.md":
+        "# Tech\n\n- Runtime: Node 14\n- See `nope/missing.ts`\n",
+    });
+    for (const b of a.barriers.filter((x) => x.id === "C2")) {
+      const sec = a.inventory.find(
+        (x) => x.path === b.asset && x.lines !== undefined,
+      );
+      assert.equal(sec?.ruleLines, 0);
+      assert.equal(b.remediation, "auto");
+    }
+  });
+
   test("the same C2 claim written twice is folded into one barrier", () => {
     const a = run({
       "package.json": PKG,

@@ -145,6 +145,16 @@ export interface AdoptionAsset {
 
 export interface AdoptionData {
   baseline: { version: string; harness: string };
+  /** AI-DLC install found in the target; `note` explains a version mismatch with the baseline. */
+  aidlc: {
+    present: boolean;
+    version: string | null;
+    versions: string[];
+    mismatch: boolean;
+    note: string | null;
+  };
+  /** What decides the verdict, in the engine's words. */
+  decisionRule: string;
   verdictKey: AdoptionVerdictKey;
   /** Engine label (Japanese). */
   verdict: string;
@@ -164,6 +174,8 @@ export interface AdoptionData {
   lost: AdoptionLost[];
   auxiliary: AdoptionAuxiliary[];
   kiroFollow: AdoptionAuxiliary[];
+  /** Notes for the Construction phase (build/test were not run). */
+  construction: { notes: string[] };
   inventory: AdoptionAsset[];
 }
 
@@ -188,6 +200,11 @@ export interface FindingDetail {
    * score by the per-check-id cap; unscored-axis: the axis has no score.
    */
   scoring: "scored" | "duplicate" | "unscored-axis";
+  /**
+   * Present only when the evaluation reports a different severity than
+   * `severity` (a target with no diagnostic material is demoted to no-material).
+   */
+  evaluatedSeverity?: "death-cause-likely" | "sign" | "info" | "no-material";
   evidence: FindingEvidence[];
   detail?: string;
 }

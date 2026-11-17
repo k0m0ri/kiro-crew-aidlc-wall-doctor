@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { runAdoptionEvaluation } from "../core/adoption.ts";
 import { runDiagnosis } from "../core/run.ts";
+import { makeRepo } from "../core/test-helpers.ts";
+import type { EvalFinding } from "../core/evaluation.ts";
 import { readSnapshots } from "./generate-dashboard-data.ts";
 import {
   ENGINE_PATHS,
@@ -11,12 +13,14 @@ import {
   checkProvenanceKept,
   checkSnapshot,
   datasetFromSnapshot,
+  adoptionData,
   findAbsolutePaths,
   findingDetails,
   measure,
   verifySnapshots,
 } from "./snapshot.ts";
 import type { GitQueries, Snapshot } from "./snapshot.ts";
+import type { FindingDetail } from "../ui/src/data/types.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -48,11 +52,15 @@ describe("checkFreshness", () => {
   });
 });
 
-test("scripts and tests are not engine paths", () => {
+test("tests and the other scripts are not engine paths; snapshot.ts and treat.ts are", () => {
   for (const p of ENGINE_PATHS) {
-    assert.ok(!p.startsWith("scripts/"));
     assert.ok(!p.endsWith(".test.ts"));
+    if (p.startsWith("scripts/")) assert.equal(p, "scripts/snapshot.ts");
   }
+  assert.ok(ENGINE_PATHS.includes("scripts/snapshot.ts"));
+  assert.ok(ENGINE_PATHS.includes("core/treat.ts"));
+  assert.ok(ENGINE_PATHS.includes("core/adoption.ts"));
+  assert.ok(ENGINE_PATHS.includes("core/inventory.ts"));
 });
 
 describe("findAbsolutePaths", () => {
@@ -140,16 +148,36 @@ describe("adoption layer and findings detail in the snapshots", () => {
     assert.ok((saga?.findings ?? []).some((f) => f.scoring === "duplicate"));
   });
 
-  test("findings carry id, severity and evidence; no absolute path is stored", () => {
-    for (const s of snaps)
+  test("findings carry id, severity and evidence content; no absolute path is stored", () => {
+    for (const s of snaps) {
       for (const f of s.findings) {
         assert.ok(f.id.length > 0);
+        assert.ok(f.title.length > 0);
         assert.ok(
           ["death-cause-likely", "sign", "info", "no-material"].includes(
             f.severity,
           ),
         );
+        for (const e of f.evidence) {
+          assert.ok(Object.keys(e).length > 0, `${f.id}: empty evidence`);
+          if (e.file !== undefined) {
+            assert.ok(!e.file.startsWith("/"), e.file);
+            assert.ok(!e.file.includes(".."), e.file);
+          }
+          if (e.line !== undefined) assert.ok(Number.isInteger(e.line));
+        }
       }
+      // every death-cause / sign finding points at something
+      for (const f of s.findings)
+        if (f.severity === "death-cause-likely" && f.axis !== "architecture")
+          assert.ok(f.evidence.length > 0, `${f.id} has no evidence`);
+    }
+    const memo = snaps.find((s) => s.display.id === "dead-memo-cli");
+    const c2 = memo?.findings.find((f) => f.id === "C2");
+    assert.equal(c2?.severity, "death-cause-likely");
+    assert.equal(c2?.evidence[0]?.file, ".kiro/steering/tech.md");
+    assert.equal(typeof c2?.evidence[0]?.line, "number");
+    assert.equal(c2?.evidence[1]?.file, "package.json");
     assert.deepEqual(findAbsolutePaths(JSON.stringify(snaps)), []);
   });
 
@@ -193,4 +221,175 @@ describe("adoption layer and findings detail in the snapshots", () => {
     for (const x of f.filter((y) => y.axis === "architecture"))
       assert.equal(x.scoring, "unscored-axis");
   });
+});
+
+describe("duplicate marking (per-check-id deduction caps)", () => {
+  const f = (
+    id: string,
+    severity: EvalFinding["severity"],
+    file: string,
+  ): EvalFinding => ({
+    id,
+    severity,
+    title: `${id} ${file}`,
+    meaning: "m",
+    evidence: [{ file, line: 1 }],
+  });
+  const marks = (
+    axis: string,
+    findings: EvalFinding[],
+  ): FindingDetail["scoring"][] =>
+    findingDetails({ findings: [] }, { axes: [{ key: axis, findings }] }).map(
+      (x) => x.scoring,
+    );
+
+  test("three signs of one check: scored, duplicate, duplicate (cap 15)", () => {
+    assert.deepEqual(
+      marks("conventions", [
+        f("C3", "sign", "a"),
+        f("C3", "sign", "b"),
+        f("C3", "sign", "c"),
+      ]),
+      ["scored", "duplicate", "duplicate"],
+    );
+  });
+
+  test("three death-causes of one check: scored, scored, duplicate (cap 80)", () => {
+    assert.deepEqual(
+      marks("requirements", [
+        f("R3", "death-cause-likely", "a"),
+        f("R3", "death-cause-likely", "b"),
+        f("R3", "death-cause-likely", "c"),
+      ]),
+      ["scored", "scored", "duplicate"],
+    );
+  });
+
+  test("different ids, other severities and info are never duplicates; the cap is per axis", () => {
+    assert.deepEqual(
+      marks("conventions", [
+        f("C3", "sign", "a"),
+        f("C2", "sign", "a"),
+        f("C1", "info", "a"),
+        f("C1", "info", "b"),
+        f("C4", "no-material", "a"),
+      ]),
+      ["scored", "scored", "scored", "scored", "scored"],
+    );
+    const two = findingDetails(
+      { findings: [] },
+      {
+        axes: [
+          { key: "conventions", findings: [f("X", "sign", "a")] },
+          { key: "harness", findings: [f("X", "sign", "a")] },
+        ],
+      },
+    );
+    assert.deepEqual(
+      two.map((x) => x.scoring),
+      ["scored", "scored"],
+    );
+  });
+
+  test("the duplicate marks equal the engine's excluded count on every axis of a real run", () => {
+    const dir = process.cwd();
+    const now = new Date("2026-01-01T00:00:00Z");
+    const ev = runAdoptionEvaluation(dir, now);
+    const d = findingDetails(runDiagnosis(dir, now), ev);
+    for (const a of ev.axes)
+      assert.equal(
+        d.filter((x) => x.axis === a.key && x.scoring === "duplicate").length,
+        a.excluded,
+      );
+  });
+});
+
+describe("snapshot of a target without diagnostic material (README only)", () => {
+  test("severity has one source: findings and diagnosis counts agree and the new-layer checks pass", () => {
+    const { dir, cleanup } = makeRepo({ "README.md": "# hello\n" });
+    try {
+      const now = new Date("2026-11-17T00:00:00Z");
+      const m = measure(
+        runDiagnosis(dir, now),
+        runAdoptionEvaluation(dir, now),
+      );
+      const s: Snapshot = {
+        provenance: {
+          repository: "x/readme-only",
+          measuredOn: "2026-11-17",
+          engineCommit: A,
+          targetCommit: B,
+          targetCommitDate: "2026-11-17",
+          method: "test",
+        },
+        display: {
+          id: "readme-only",
+          tabLabel: "r",
+          targetName: "readme-only",
+          status: "s",
+          meta: [],
+        },
+        ...m,
+      };
+      assert.deepEqual(checkNewLayer("readme-only", s), []);
+      assert.deepEqual(checkSnapshot("readme-only", s), []);
+      assert.equal(s.adoption.verdictKey, "undeterminable");
+      // diagnosis keeps its own severity; the evaluation demotion is recorded, not mixed in
+      const demoted = s.findings.filter(
+        (x) => x.evaluatedSeverity === "no-material",
+      );
+      assert.ok(demoted.length > 0);
+      assert.ok(demoted.every((x) => x.severity !== "no-material"));
+      assert.equal(s.evaluation.excluded, 0);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("checkNewLayer robustness and cross-checks", () => {
+  const base = (): Snapshot => structuredClone(readSnapshots()[0] as Snapshot);
+
+  test("counts.auto / counts.human are matched against the barrier list", () => {
+    const s = base();
+    s.adoption.counts.auto += 1;
+    s.adoption.counts.human -= 1;
+    assert.ok(
+      checkNewLayer("x", s).some((p) => p.includes("counts auto/human")),
+    );
+  });
+
+  test("a partial or malformed adoption block is reported, never a TypeError", () => {
+    for (const mutate of [
+      (a: Record<string, unknown>) => delete a["barriers"],
+      (a: Record<string, unknown>) => delete a["counts"],
+      (a: Record<string, unknown>) => (a["unconfirmed"] = "nope"),
+      (a: Record<string, unknown>) => (a["inventory"] = null),
+      (a: Record<string, unknown>) => delete a["construction"],
+      (a: Record<string, unknown>) => delete a["aidlc"],
+    ]) {
+      const s = base();
+      mutate(s.adoption as unknown as Record<string, unknown>);
+      let p: string[] = [];
+      assert.doesNotThrow(() => (p = checkNewLayer("x", s)));
+      assert.ok(p.length > 0);
+    }
+    const s = base();
+    (s as unknown as Record<string, unknown>)["adoption"] = {};
+    assert.doesNotThrow(() => checkNewLayer("x", s));
+    (s as unknown as Record<string, unknown>)["findings"] = {};
+    assert.ok(
+      checkNewLayer("x", s).some((p) => p.includes("findings is not a list")),
+    );
+  });
+});
+
+test("adoptionData passes the AI-DLC version note, the decision rule and the construction notes to the dashboard", () => {
+  for (const s of readSnapshots()) {
+    const a = adoptionData(s.adoption);
+    assert.deepEqual(a.aidlc, s.adoption.aidlc);
+    assert.deepEqual(a.construction, s.adoption.construction);
+    assert.equal(a.decisionRule, s.adoption.decisionRule);
+    assert.ok(a.construction.notes.length > 0);
+  }
 });

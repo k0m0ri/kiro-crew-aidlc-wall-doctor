@@ -10,7 +10,7 @@ The reference is AI-DLC 2.11.4 and the adoption target harness is Kiro (`AIDLC_B
 
 ## Premise
 
-The earlier premise ("diagnose why a dead project died, score it on five axes, revive it") is **legacy**. The code and the snapshots still carry it as auxiliary data: the 5-axis scores, the old verdict keys (`adopt` / `partial` / `not-yet` / `cannot-judge`) and the migration difficulty. It is marked as such in the JSON (`verdictPremise: "legacy-axis-score"`). The current premise is adoption barriers, and the verdict that counts is `adoption.verdictKey`.
+The earlier premise ("diagnose why a dead project died, score it on five axes, revive it") is **legacy**. The code and the snapshots still carry it as auxiliary data: the 5-axis scores, the old verdict keys (`adopt` / `partial` / `not-yet` / `cannot-judge`) and the migration difficulty. It is marked as such in `evaluate --json` and in the generated dashboard `Dataset` (`verdictPremise: "legacy-axis-score"`); the snapshot files keep the legacy block under `evaluation` and the new one under `adoption`. The current premise is adoption barriers, and the verdict that counts is `adoption.verdictKey`.
 
 ## What it shows
 

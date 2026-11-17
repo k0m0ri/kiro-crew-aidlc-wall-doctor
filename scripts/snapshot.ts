@@ -38,7 +38,11 @@ export interface Provenance {
   engineCommit: string;
   /** Commit of the measured repository (tarball of main). */
   targetCommit: string;
-  /** YYYY-MM-DD committer date of targetCommit. */
+  /**
+   * YYYY-MM-DD committer date of targetCommit, converted to UTC (so the value
+   * does not depend on the committer's time zone). The same convention for
+   * every snapshot; measure-snapshot.ts rejects any other value.
+   */
   targetCommitDate: string;
   method: string;
   /** Anything a reader must know to interpret the numbers. */
@@ -72,16 +76,7 @@ export interface EvaluationJson {
 }
 
 /** Shape of the `adoption` block of `evaluate --json` (see adoptionToJson in core/adoption.ts). */
-export type AdoptionJson = AdoptionData & {
-  decisionRule: string;
-  aidlc: {
-    present: boolean;
-    version: string | null;
-    versions: string[];
-    mismatch: boolean;
-    note: string | null;
-  };
-};
+export type AdoptionJson = AdoptionData;
 
 export interface RecordedTreatment {
   /** Where these values come from (they are not re-measured by this PR). */
@@ -123,8 +118,8 @@ export interface Snapshot {
 export const TARGET_PLACEHOLDER = "<target>";
 
 /**
- * Paths whose change can alter a measurement. scripts/ and tests are
- * deliberately excluded: they do not influence what the engine reports.
+ * Paths whose change can alter a measurement. Tests and the other scripts
+ * are deliberately excluded: they do not influence what is measured.
  */
 export const ENGINE_PATHS = [
   "core/checks/",
@@ -135,6 +130,12 @@ export const ENGINE_PATHS = [
   "core/repo.ts",
   "core/report.ts",
   "core/types.ts",
+  // treat.ts supplies TECH_MD / splitTechSections to the inventory, so it
+  // shapes the adoption block.
+  "core/treat.ts",
+  // snapshot.ts builds the findings block (findingDetails) and the adoption
+  // pass-through, so it is an engine input too. Tests stay excluded.
+  "scripts/snapshot.ts",
 ] as const;
 
 const SCORED_AXES = new Set([
@@ -156,21 +157,39 @@ function evidenceOf(e: Evidence): FindingDetail["evidence"][number] {
   };
 }
 
+const DIAGNOSIS_AXES = new Set([
+  "conventions",
+  "requirements",
+  "harness",
+  "architecture",
+]);
+
 /**
- * All findings with their evidence. Scored axes come from the evaluation (the
- * same list the score is computed from); a finding is marked `duplicate` when
- * the per-check-id deduction cap (capDeductions) leaves it out of the score.
- * Architecture findings belong to no scored axis and are marked `unscored-axis`.
+ * All findings with their evidence.
+ *
+ * Severity has one source: for the four diagnosis axes it is the diagnosis
+ * severity, the same one `diagnosis` counts are made from; `evaluatedSeverity`
+ * is set only when the evaluation reports a different one (a target with no
+ * diagnostic material is demoted to no-material there). Test-foundation and
+ * review findings exist only in the evaluation and are taken from it.
+ *
+ * Scored axes come from the evaluation (the same list the score is computed
+ * from). A finding is marked `duplicate` when the per-check-id deduction cap
+ * (capDeductions) leaves it out of the score. Architecture findings belong to
+ * no scored axis and are marked `unscored-axis`.
  */
 export function findingDetails(
-  diagnosis: DiagnosisResult,
-  evaluation: AdoptionEvaluation,
+  diagnosis: Pick<DiagnosisResult, "findings">,
+  evaluation: {
+    axes: readonly { key: string; findings: readonly EvalFinding[] }[];
+  },
 ): FindingDetail[] {
   const out: FindingDetail[] = [];
   const mk = (
     axis: string,
     f: EvalFinding,
     scoring: FindingDetail["scoring"],
+    evaluated?: Severity,
   ): FindingDetail => ({
     axis,
     id: f.id,
@@ -180,15 +199,29 @@ export function findingDetails(
     scoring,
     evidence: f.evidence.map(evidenceOf),
     ...(f.detail === undefined ? {} : { detail: f.detail }),
+    ...(evaluated === undefined || evaluated === f.severity
+      ? {}
+      : { evaluatedSeverity: evaluated }),
   });
   for (const a of evaluation.axes) {
+    const raw = diagnosis.findings.filter((f) => f.axis === a.key);
     let seen = 0;
     a.findings.forEach((f, i) => {
       // Reuses the engine's cap logic: the i-th finding is a duplicate when
       // adding it raises the excluded count of the prefix.
       const upto = capDeductions(a.findings.slice(0, i + 1)).excluded;
-      out.push(mk(a.key, f, upto > seen ? "duplicate" : "scored"));
+      const scoring = upto > seen ? "duplicate" : "scored";
       seen = upto;
+      const source = DIAGNOSIS_AXES.has(a.key) ? raw[i] : undefined;
+      if (source !== undefined && source.id !== f.id)
+        throw new Error(
+          `findings out of step on axis ${a.key}: ${source.id} != ${f.id}`,
+        );
+      out.push(
+        source === undefined
+          ? mk(a.key, f, scoring)
+          : mk(a.key, source, scoring, f.severity),
+      );
     });
   }
   for (const f of diagnosis.findings)
@@ -298,6 +331,8 @@ function treatmentOf(t: RecordedTreatment): Treatment {
 export function adoptionData(a: AdoptionJson): AdoptionData {
   return {
     baseline: a.baseline,
+    aidlc: a.aidlc,
+    decisionRule: a.decisionRule,
     verdictKey: a.verdictKey,
     verdict: a.verdict,
     provisional: a.provisional,
@@ -309,6 +344,7 @@ export function adoptionData(a: AdoptionJson): AdoptionData {
     lost: a.lost,
     auxiliary: a.auxiliary,
     kiroFollow: a.kiroFollow,
+    construction: a.construction,
     inventory: a.inventory,
   };
 }
@@ -462,61 +498,103 @@ const ADOPTION_KEYS = [
 ];
 const SCORING = ["scored", "duplicate", "unscored-axis"];
 
+const isArr = (v: unknown): v is unknown[] => Array.isArray(v);
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** Consistency of the adoption block and the findings list within one snapshot. */
 export function checkNewLayer(name: string, s: Snapshot): string[] {
   const p: string[] = [];
-  const a = s.adoption as AdoptionJson | undefined;
-  const f = s.findings as FindingDetail[] | undefined;
+  const a: unknown = s.adoption;
+  const f: unknown = s.findings;
   if (a === undefined) p.push(`${name}: adoption block is missing`);
+  else if (!isObj(a)) p.push(`${name}: adoption block is not an object`);
+  else p.push(...checkAdoptionBlock(name, a as Partial<AdoptionJson>));
   if (f === undefined) p.push(`${name}: findings list is missing`);
-  if (a !== undefined) {
-    if (!ADOPTION_KEYS.includes(a.verdictKey))
-      p.push(`${name}: adoption.verdictKey "${a.verdictKey}" is not a new key`);
-    if (a.provisional !== true)
-      p.push(`${name}: adoption.provisional must be true (static evaluation)`);
-    if (a.counts.total !== a.barriers.length)
-      p.push(
-        `${name}: adoption.counts.total ${a.counts.total} != barriers ${a.barriers.length}`,
-      );
-    const target = a.unconfirmed.filter((u) => u.scope === "target").length;
-    const tool = a.unconfirmed.filter((u) => u.scope === "tool").length;
-    if (
-      target !== a.counts.unconfirmedTarget ||
-      tool !== a.counts.unconfirmedTool
-    )
-      p.push(`${name}: adoption.unconfirmed does not match counts`);
-    const lost = a.inventory.filter((x) => x.lostOnAdoption && !x.outOfScope);
-    if (a.lost.length !== lost.length)
-      p.push(
-        `${name}: adoption.lost (${a.lost.length}) != in-scope inventory assets lost on adoption (${lost.length})`,
-      );
+  else if (!isArr(f)) p.push(`${name}: findings is not a list`);
+  else p.push(...checkFindingsBlock(name, s, f as FindingDetail[]));
+  return p;
+}
+
+function checkAdoptionBlock(name: string, a: Partial<AdoptionJson>): string[] {
+  const p: string[] = [];
+  const missing: string[] = (
+    ["counts", "barriers", "unconfirmed", "lost", "inventory", "aidlc"] as const
+  ).filter((k) => a[k] === undefined || a[k] === null);
+  const construction: unknown = a.construction;
+  if (!isObj(construction) || !isArr(construction["notes"]))
+    missing.push("construction");
+  if (typeof a.decisionRule !== "string") missing.push("decisionRule");
+  for (const k of missing) p.push(`${name}: adoption.${k} is missing`);
+  if (
+    !ADOPTION_KEYS.includes(a.verdictKey as string) // old keys (adopt/partial/not-yet) are not allowed
+  )
+    p.push(`${name}: adoption.verdictKey "${a.verdictKey}" is not a new key`);
+  if (a.provisional !== true)
+    p.push(`${name}: adoption.provisional must be true (static evaluation)`);
+  const { counts, barriers, unconfirmed, lost, inventory } = a;
+  if (
+    !isObj(counts) ||
+    !isArr(barriers) ||
+    !isArr(unconfirmed) ||
+    !isArr(lost) ||
+    !isArr(inventory)
+  ) {
+    for (const k of ["barriers", "unconfirmed", "lost", "inventory"] as const)
+      if (a[k] != null && !isArr(a[k]))
+        p.push(`${name}: adoption.${k} is not a list`);
+    if (counts != null && !isObj(counts))
+      p.push(`${name}: adoption.counts is not an object`);
+    return p; // the cross-checks need all five
   }
-  if (f !== undefined) {
-    for (const x of f)
-      if (!SCORING.includes(x.scoring))
-        p.push(`${name}: finding ${x.id} has unknown scoring "${x.scoring}"`);
-    const dup = f.filter((x) => x.scoring === "duplicate").length;
-    if (dup !== s.evaluation.excluded)
-      p.push(
-        `${name}: findings marked duplicate (${dup}) != evaluation.excluded (${s.evaluation.excluded})`,
-      );
-    const diagAxes = new Set([
-      "conventions",
-      "requirements",
-      "harness",
-      "architecture",
-    ]);
-    const by = (sev: Severity): number =>
-      f.filter((x) => diagAxes.has(x.axis) && x.severity === sev).length;
-    const d = s.diagnosis;
-    if (
-      by("death-cause-likely") !== d.death ||
-      by("sign") !== d.sign ||
-      by("info") !== d.info ||
-      by("no-material") !== d.noMaterial
-    )
-      p.push(`${name}: findings do not add up to the diagnosis counts`);
-  }
+  if (counts.total !== barriers.length)
+    p.push(
+      `${name}: adoption.counts.total ${counts.total} != barriers ${barriers.length}`,
+    );
+  const auto = barriers.filter((b) => b.remediation === "auto").length;
+  const human = barriers.filter((b) => b.remediation === "human").length;
+  if (auto + human !== barriers.length)
+    p.push(`${name}: a barrier has a remediation other than auto/human`);
+  if (counts.auto !== auto || counts.human !== human)
+    p.push(
+      `${name}: adoption.counts auto/human (${counts.auto}/${counts.human}) != barriers (${auto}/${human})`,
+    );
+  const target = unconfirmed.filter((u) => u.scope === "target").length;
+  const tool = unconfirmed.filter((u) => u.scope === "tool").length;
+  if (target !== counts.unconfirmedTarget || tool !== counts.unconfirmedTool)
+    p.push(`${name}: adoption.unconfirmed does not match counts`);
+  const lostAssets = inventory.filter((x) => x.lostOnAdoption && !x.outOfScope);
+  if (lost.length !== lostAssets.length)
+    p.push(
+      `${name}: adoption.lost (${lost.length}) != in-scope inventory assets lost on adoption (${lostAssets.length})`,
+    );
+  return p;
+}
+
+function checkFindingsBlock(
+  name: string,
+  s: Snapshot,
+  f: FindingDetail[],
+): string[] {
+  const p: string[] = [];
+  for (const x of f)
+    if (!SCORING.includes(x.scoring))
+      p.push(`${name}: finding ${x.id} has unknown scoring "${x.scoring}"`);
+  const dup = f.filter((x) => x.scoring === "duplicate").length;
+  if (dup !== s.evaluation.excluded)
+    p.push(
+      `${name}: findings marked duplicate (${dup}) != evaluation.excluded (${s.evaluation.excluded})`,
+    );
+  const by = (sev: Severity): number =>
+    f.filter((x) => DIAGNOSIS_AXES.has(x.axis) && x.severity === sev).length;
+  const d = s.diagnosis;
+  if (
+    by("death-cause-likely") !== d.death ||
+    by("sign") !== d.sign ||
+    by("info") !== d.info ||
+    by("no-material") !== d.noMaterial
+  )
+    p.push(`${name}: findings do not add up to the diagnosis counts`);
   return p;
 }
 
