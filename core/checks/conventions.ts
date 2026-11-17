@@ -75,6 +75,7 @@ interface Pkg {
   type?: unknown;
   dependencies?: unknown;
   devDependencies?: unknown;
+  scripts?: unknown;
 }
 
 function readPkg(repo: Repo): Pkg | undefined {
@@ -197,10 +198,61 @@ function usedTestFrameworks(
   );
 }
 
+/** Clauses of a line, split at ";"; negation is judged per clause. */
+function clausesOf(line: string): string[] {
+  return line.split(/[;；]/).filter((c) => !NEGATION_RE.test(c));
+}
+
+/** Package managers a steering line claims (not a C2 probe; used by the treatment). */
+export function extractPackageManagerClaims(line: string): string[] {
+  const names = new Set<string>();
+  for (const clause of clausesOf(line))
+    for (const m of clause.matchAll(/\b(npm|yarn|pnpm|bun)\b/gi))
+      names.add(m[1]!.toLowerCase());
+  return [...names];
+}
+
+/** TypeScript majors a steering line claims (not a C2 probe; used by the treatment). */
+export function extractTypeScriptClaims(line: string): number[] {
+  const out: number[] = [];
+  for (const clause of clausesOf(line))
+    for (const m of clause.matchAll(
+      /\b(?:TypeScript|TS)\s*(?:v|version\s*)?(\d{1,2})(?:\.\d+)*/gi,
+    ))
+      out.push(Number(m[1]));
+  return out;
+}
+
 /**
- * True when the claims C2 would extract from this line contradict the repo's
- * measured reality (the same condition under which checkC2 reports a
- * death-cause-likely finding). False when nothing is extracted.
+ * Test frameworks a steering line claims, with the vocabulary of the measured
+ * facts (jest, vitest, mocha, ava, plus jasmine and the Node.js built-in test
+ * runner). A superset of C2 probe (c), which keeps its own narrower list.
+ */
+export function extractMeasuredTestFrameworkClaims(line: string): string[] {
+  const names = new Set<string>();
+  for (const clause of clausesOf(line)) {
+    for (const [name, re] of [
+      ["jest", /\bjest\b/i],
+      ["vitest", /\bvitest\b/i],
+      ["mocha", /\bmocha\b/i],
+      ["ava", /\bava\b/i],
+      ["jasmine", /\bjasmine\b/i],
+      [
+        "node:test",
+        /\bnode:test\b|\bnode\s+(?:\S+\s+)*--test\b|\bnode(?:\.?js)?(?:'s)?\s+(?:built-?in\s+)?test\s+runner\b/i,
+      ],
+    ] as [string, RegExp][])
+      if (re.test(clause)) names.add(name);
+  }
+  return [...names];
+}
+
+/**
+ * True when a claim extracted from this line contradicts a fact the treatment
+ * measures (Node major, module system, TypeScript major, test framework,
+ * package manager; see measureFacts in treat.ts). The first three C2 probes
+ * use C2's own extractors. False when nothing is extracted or the fact is not
+ * measurable.
  */
 export function lineContradictsReality(repo: Repo, line: string): boolean {
   const pkg = readPkg(repo);
@@ -217,13 +269,55 @@ export function lineContradictsReality(repo: Repo, line: string): boolean {
     claim !== (pkg.type === "module" ? "esm" : "commonjs")
   )
     return true;
+  const deps: Record<string, unknown> = {
+    ...(isRecord(pkg.dependencies) ? pkg.dependencies : {}),
+    ...(isRecord(pkg.devDependencies) ? pkg.devDependencies : {}),
+  };
   const used = usedTestFrameworks(pkg);
-  return (
+  if (
     used.length > 0 &&
     extractTestFrameworkClaims(line).some(
       (n) => !used.some((u) => u.name === n),
     )
+  )
+    return true;
+  const measured = new Set<string>(used.map((u) => u.name.toLowerCase()));
+  for (const d of ["jest", "vitest", "mocha", "ava"])
+    if (typeof deps[d] === "string") measured.add(d);
+  const scripts = isRecord(pkg.scripts) ? pkg.scripts : {};
+  if (
+    measured.size === 0 &&
+    typeof scripts.test === "string" &&
+    /\bnode\s+(?:\S+\s+)*--test\b/.test(scripts.test)
+  )
+    measured.add("node:test");
+  if (
+    measured.size > 0 &&
+    extractMeasuredTestFrameworkClaims(line).some((n) => !measured.has(n))
+  )
+    return true;
+  const ts = deps.typescript;
+  const tsMajor = typeof ts === "string" ? /(\d+)/.exec(ts)?.[1] : undefined;
+  if (
+    tsMajor !== undefined &&
+    extractTypeScriptClaims(line).some((c) => c !== Number(tsMajor))
+  )
+    return true;
+  const pm = measuredPackageManager(repo);
+  return (
+    pm !== undefined && extractPackageManagerClaims(line).some((n) => n !== pm)
   );
+}
+
+function measuredPackageManager(repo: Repo): string | undefined {
+  const locks: [string, string][] = [
+    ["package-lock.json", "npm"],
+    ["yarn.lock", "yarn"],
+    ["pnpm-lock.yaml", "pnpm"],
+    ["bun.lock", "bun"],
+    ["bun.lockb", "bun"],
+  ];
+  return locks.find(([f]) => repo.isFile(f))?.[1];
 }
 
 /** C2: steering text vs package.json reality (Node major / module system / test framework). */

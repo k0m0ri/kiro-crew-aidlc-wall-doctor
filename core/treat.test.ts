@@ -17,7 +17,7 @@ import { checkC2 } from "./checks/conventions.ts";
 import { openRepo } from "./repo.ts";
 import { runEvaluation } from "./evaluation.ts";
 import { runDiagnosis } from "./run.ts";
-import { makeRepo } from "./test-helpers.ts";
+import { makeRepo, withRepo } from "./test-helpers.ts";
 import {
   applyTreatments,
   collectExports,
@@ -1000,5 +1000,108 @@ describe("rewrite-steering-tech preserves rules of replaced sections", () => {
       assert.ok(content.includes("- Never commit .env files."));
       assert.equal(content.split("- Jest は禁止").length - 1, 1);
     });
+  });
+});
+
+describe("rule lines are judged against every measured fact (round 4)", () => {
+  const sup = (md: string, repo: Parameters<typeof planTechSections>[1]) =>
+    planTechSections(md, repo).superseded.flatMap((x) => x.lines);
+  const kept = (md: string, repo: Parameters<typeof planTechSections>[1]) =>
+    planTechSections(md, repo).preserved.flatMap((x) => x.rules);
+
+  test("Node16 / Nodejs18 rule lines are superseded and no death cause remains", () => {
+    const md = [
+      "# Tech",
+      "",
+      "## Conventions",
+      "- Always use Node16",
+      "- Always use Nodejs18",
+      "- Never mock the database.",
+      "",
+    ].join("\n");
+    withFixture({ ...FILES, [TECH_MD]: md }, (dir, tmp) => {
+      const plan = planTreatments(runDiagnosis(dir), failing);
+      const t = plan.proposals.find((p) => p.kind === "rewrite-steering-tech")!;
+      assert.deepEqual(
+        t.steeringSections!.superseded.flatMap((x) => x.lines),
+        ["- Always use Node16", "- Always use Nodejs18"],
+      );
+      assert.deepEqual(
+        t.steeringSections!.preserved.flatMap((x) => x.rules),
+        ["- Never mock the database."],
+      );
+      const copy = join(tmp, "copy");
+      applyTreatments(plan, [t.id], dir, copy);
+      const out = readFileSync(join(copy, TECH_MD), "utf8");
+      assert.doesNotMatch(out, /Node16|Nodejs18/);
+      assert.ok(
+        checkC2(openRepo(copy)).every(
+          (f) => f.severity !== "death-cause-likely",
+        ),
+      );
+    });
+  });
+
+  test("package manager, TypeScript version and test framework claims are superseded", () => {
+    const md = [
+      "# Tech",
+      "",
+      "## Conventions",
+      "- Always use yarn",
+      "- You must use TypeScript 4",
+      "- Always write tests with Jest",
+      "- Always use npm",
+      "- You must use TypeScript 5",
+      "",
+    ].join("\n");
+    withRepo(
+      {
+        "package.json": JSON.stringify({
+          type: "module",
+          engines: { node: ">=22" },
+          scripts: { test: "node --test" },
+          devDependencies: { typescript: "5.9.2" },
+        }),
+        "package-lock.json": "{}",
+      },
+      (repo) => {
+        assert.deepEqual(sup(md, repo), [
+          "- Always use yarn",
+          "- You must use TypeScript 4",
+          "- Always write tests with Jest",
+        ]);
+        assert.deepEqual(kept(md, repo), [
+          "- Always use npm",
+          "- You must use TypeScript 5",
+        ]);
+      },
+    );
+  });
+
+  test("node test runner and Ava claims follow the measured framework", () => {
+    const md = [
+      "# Tech",
+      "",
+      "## Testing",
+      "- Always use node:test",
+      "- Always use Ava",
+      "",
+    ].join("\n");
+    const pkg = (extra: object) =>
+      JSON.stringify({ type: "module", engines: { node: ">=22" }, ...extra });
+    withRepo(
+      { "package.json": pkg({ scripts: { test: "node --test" } }) },
+      (repo) => {
+        assert.deepEqual(sup(md, repo), ["- Always use Ava"]);
+        assert.deepEqual(kept(md, repo), ["- Always use node:test"]);
+      },
+    );
+    withRepo(
+      { "package.json": pkg({ devDependencies: { ava: "6.0.0" } }) },
+      (repo) => {
+        assert.deepEqual(sup(md, repo), ["- Always use node:test"]);
+        assert.deepEqual(kept(md, repo), ["- Always use Ava"]);
+      },
+    );
   });
 });

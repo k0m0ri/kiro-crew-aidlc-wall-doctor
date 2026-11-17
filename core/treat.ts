@@ -696,13 +696,13 @@ export interface SteeringSectionPlan {
 /**
  * Partition every line of a replaced section (blank lines, fence markers and
  * the section's own heading excepted) into exactly one of three lists:
- * - rules: rule-like lines (inventory RULE_RE, outside code fences) that make
- *   no fact claim (no FACT_CLAIM_RE hit), or whose claims, as extracted by the
- *   C2 probes, do not contradict the measured facts of `repo` (a negated line
- *   yields no claim, so it is kept); kept verbatim;
- * - superseded: lines that hit FACT_CLAIM_RE and are not kept rules; the
- *   measured facts replace them, listed so an approver can re-add what is
- *   still needed;
+ * - rules: rule-like lines (inventory RULE_RE, outside code fences) whose
+ *   extracted claims (Node, module system, TypeScript, test framework, package
+ *   manager) contradict none of the measured facts of `repo` (a negated clause
+ *   yields no claim, so it is kept); kept verbatim, with no FACT_CLAIM_RE gate;
+ * - superseded: rule lines that contradict a measured fact, and non-rule lines
+ *   that hit FACT_CLAIM_RE; the measured facts replace them, listed so an
+ *   approver can re-add what is still needed;
  * - dropped: everything else, deleted and reported.
  * Without `repo` nothing can be judged contradictory. Lines are the original
  * text, not trimmed. Rules come from the extractor's vocabulary, so only what
@@ -728,11 +728,11 @@ function analyzeReplacedSection(
     const ownHeading = first && s.heading !== "(preamble)";
     first = false;
     if (ownHeading || f || text.trim() === "") continue;
-    const fact = FACT_CLAIM_RE.test(text);
     const rule = fence === undefined && RULE_RE.test(text);
-    if (rule && (!fact || !repo || !lineContradictsReality(repo, text)))
-      rules.push(text);
-    else if (fact) superseded.push(text);
+    if (rule) {
+      if (repo && lineContradictsReality(repo, text)) superseded.push(text);
+      else rules.push(text);
+    } else if (FACT_CLAIM_RE.test(text)) superseded.push(text);
     else dropped.push(text);
   }
   return { rules, superseded, dropped };
@@ -813,7 +813,13 @@ export function planTechSections(
     }
     // A bare H1 title is regenerated as "# Tech Rules"; keeping it would duplicate the title.
     const bareTitle = /^#\s/.test(s.text) && !s.text.includes("\n");
-    if (s.claims || bareTitle) {
+    // FACT_CLAIM_RE keeps its keyword-with-boundary form (splitTechSections is
+    // unchanged), so a section whose only claim is e.g. "Node16" is also
+    // replaced when a line of it contradicts a measured fact.
+    const contradicts =
+      repo !== undefined &&
+      s.text.split(/\r?\n/).some((l) => lineContradictsReality(repo, l));
+    if (s.claims || bareTitle || contradicts) {
       replaced.push(s);
       analyzed.push(s);
     } else kept.push(s);
