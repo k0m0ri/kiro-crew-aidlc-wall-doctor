@@ -229,3 +229,34 @@ export interface Dataset {
   notes?: string[];
   treatment?: Treatment;
 }
+
+// ---------------------------------------------------------------------------
+// Display-only labels for the adoption view (English UI; data values stay as is).
+// ---------------------------------------------------------------------------
+
+export const ADOPTION_VERDICT_KEYS = [
+  "adoptable",
+  "conditional",
+  "not-feasible",
+  "undeterminable",
+] as const;
+
+/** Mirrors core/inventory.ts DisplayClass (the six display classes). */
+export const DISPLAY_CLASS_KEYS = [
+  "as-is",
+  "convert",
+  "memory",
+  "kb",
+  "manual",
+  "discard",
+] as const;
+export type DisplayClassKey = (typeof DISPLAY_CLASS_KEYS)[number];
+
+export const DISPLAY_CLASS_LABELS: Record<DisplayClassKey, string> = {
+  "as-is": "Lands as is",
+  convert: "Lands after conversion",
+  memory: "Move to memory layer",
+  kb: "Park in KB (reference only)",
+  manual: "Manual work",
+  discard: "Discard",
+};
