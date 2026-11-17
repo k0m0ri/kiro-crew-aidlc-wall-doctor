@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { runAdoptionEvaluation } from "../core/adoption.ts";
 import { runDiagnosis } from "../core/run.ts";
@@ -17,6 +19,7 @@ import {
   findAbsolutePaths,
   findingDetails,
   measure,
+  targetCheckout,
   verifySnapshots,
 } from "./snapshot.ts";
 import type { GitQueries, Snapshot } from "./snapshot.ts";
@@ -235,13 +238,18 @@ describe("duplicate marking (per-check-id deduction caps)", () => {
     meaning: "m",
     evidence: [{ file, line: 1 }],
   });
+  const diagOf = (axes: { key: string; findings: EvalFinding[] }[]) => ({
+    findings: axes.flatMap((a) =>
+      a.findings.map((x) => ({ ...x, axis: a.key as "conventions" })),
+    ),
+  });
   const marks = (
     axis: string,
     findings: EvalFinding[],
-  ): FindingDetail["scoring"][] =>
-    findingDetails({ findings: [] }, { axes: [{ key: axis, findings }] }).map(
-      (x) => x.scoring,
-    );
+  ): FindingDetail["scoring"][] => {
+    const axes = [{ key: axis, findings }];
+    return findingDetails(diagOf(axes), { axes }).map((x) => x.scoring);
+  };
 
   test("three signs of one check: scored, duplicate, duplicate (cap 15)", () => {
     assert.deepEqual(
@@ -276,15 +284,11 @@ describe("duplicate marking (per-check-id deduction caps)", () => {
       ]),
       ["scored", "scored", "scored", "scored", "scored"],
     );
-    const two = findingDetails(
-      { findings: [] },
-      {
-        axes: [
-          { key: "conventions", findings: [f("X", "sign", "a")] },
-          { key: "harness", findings: [f("X", "sign", "a")] },
-        ],
-      },
-    );
+    const axes = [
+      { key: "conventions", findings: [f("X", "sign", "a")] },
+      { key: "harness", findings: [f("X", "sign", "a")] },
+    ];
+    const two = findingDetails(diagOf(axes), { axes });
     assert.deepEqual(
       two.map((x) => x.scoring),
       ["scored", "scored"],
@@ -392,4 +396,190 @@ test("adoptionData passes the AI-DLC version note, the decision rule and the con
     assert.equal(a.decisionRule, s.adoption.decisionRule);
     assert.ok(a.construction.notes.length > 0);
   }
+});
+
+describe("verdict consistency in --verify", () => {
+  const base = (id: string): Snapshot =>
+    structuredClone(
+      readSnapshots().find((s) => s.display.id === id) as Snapshot,
+    );
+  const set = (s: Snapshot, k: string, v: unknown): void => {
+    (s.adoption as unknown as Record<string, unknown>)[k] = v;
+  };
+
+  test("the committed snapshots follow their own verdict rule", () => {
+    for (const s of readSnapshots())
+      assert.deepEqual(checkNewLayer(s.display.id, s), []);
+  });
+
+  test("adoptable with a barrier, not-feasible without 2 human C2 in one steering file, and a wrong label are flagged", () => {
+    const s = base("dead-memo-cli");
+    set(s, "verdictKey", "adoptable");
+    set(s, "verdict", "導入可能");
+    assert.ok(checkNewLayer("x", s).some((p) => p.includes("adoptable but")));
+
+    const t = base("dead-memo-cli");
+    set(t, "verdictKey", "not-feasible");
+    set(t, "verdict", "まだ無理");
+    assert.ok(
+      checkNewLayer("x", t).some((p) => p.includes("not-feasible but")),
+    );
+
+    const u = base("dead-memo-cli");
+    set(u, "verdict", "まだ無理");
+    assert.ok(
+      checkNewLayer("x", u).some((p) =>
+        p.includes("does not match verdictKey"),
+      ),
+    );
+  });
+
+  test("two human C2 barriers in one steering file require not-feasible; a clean adoptable needs 0 barriers and 0 target unconfirmed", () => {
+    const s = base("dead-link-cli");
+    for (const b of s.adoption.barriers)
+      if (b.id === "C2") b.remediation = "human";
+    s.adoption.counts.auto = 0;
+    s.adoption.counts.human = 4;
+    assert.ok(
+      checkNewLayer("x", s).some((p) => p.includes("2+ human C2 barriers")),
+    );
+
+    const c = base("saga-bus-navigator");
+    set(c, "barriers", []);
+    set(c, "verdictKey", "adoptable");
+    set(c, "verdict", "導入可能");
+    c.adoption.counts = {
+      ...c.adoption.counts,
+      total: 0,
+      auto: 0,
+      human: 0,
+    };
+    assert.deepEqual(checkNewLayer("x", c), []);
+    c.adoption.counts.unconfirmedTarget = 1;
+    c.adoption.unconfirmed = [
+      { scope: "target", message: "m", assets: [] },
+      ...c.adoption.unconfirmed.filter((u) => u.scope === "tool"),
+    ];
+    assert.ok(checkNewLayer("x", c).some((p) => p.includes("adoptable but")));
+  });
+
+  test("null entries in the lists are reported, not thrown", () => {
+    for (const k of ["barriers", "unconfirmed", "inventory", "lost"]) {
+      const s = base("kiro-mobile-bridge");
+      (s.adoption as unknown as Record<string, unknown[]>)[k]?.push(
+        null as never,
+      );
+      let p: string[] = [];
+      assert.doesNotThrow(() => (p = checkNewLayer("x", s)));
+      assert.ok(
+        p.some((x) => x.includes("not an object")),
+        k,
+      );
+    }
+    const s = base("kiro-mobile-bridge");
+    s.findings.push(null as never);
+    let p: string[] = [];
+    assert.doesNotThrow(() => (p = checkNewLayer("x", s)));
+    assert.ok(p.some((x) => x.includes("findings has an entry")));
+  });
+});
+
+test("findingDetails throws when diagnosis and evaluation disagree on the number of findings", () => {
+  const f = (id: string): EvalFinding => ({
+    id,
+    severity: "sign",
+    title: id,
+    meaning: "m",
+    evidence: [],
+  });
+  const diag = (n: number) => ({
+    findings: Array.from({ length: n }, (_, i) => ({
+      ...f(`C${i}`),
+      axis: "conventions" as const,
+    })),
+  });
+  const ev = {
+    axes: [{ key: "conventions", findings: [f("C0"), f("C1")] }],
+  };
+  assert.doesNotThrow(() => findingDetails(diag(2), ev));
+  assert.throws(() => findingDetails(diag(3), ev), /out of step/);
+  assert.throws(() => findingDetails(diag(1), ev), /out of step/);
+});
+
+describe("targetCheckout", () => {
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd, stdio: "pipe" },
+    );
+  };
+
+  test("returns HEAD and the UTC committer date for a checkout's own top level", () => {
+    const { dir, cleanup } = makeRepo({ "a.txt": "x" });
+    try {
+      git(dir, "init", "-q");
+      git(dir, "add", "a.txt");
+      execFileSync(
+        "git",
+        [
+          "-C",
+          dir,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "-m",
+          "m",
+          "--date=2026-11-12T00:56:04+09:00",
+        ],
+        {
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            GIT_COMMITTER_DATE: "2026-11-12T00:56:04+09:00",
+          },
+        },
+      );
+      const c = targetCheckout(dir);
+      assert.match(c?.head ?? "", /^[0-9a-f]{40}$/);
+      assert.equal(c?.date, "2026-11-11");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a directory inside an outer repository is not mistaken for a checkout", () => {
+    const { dir, cleanup } = makeRepo({ "inner/a.txt": "x" });
+    try {
+      git(dir, "init", "-q");
+      git(dir, "add", ".");
+      git(dir, "commit", "-q", "-m", "m");
+      assert.ok(targetCheckout(dir) !== undefined);
+      assert.equal(targetCheckout(join(dir, "inner")), undefined);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a plain directory (tarball) is not a checkout", () => {
+    const { dir, cleanup } = makeRepo({ "a.txt": "x" });
+    try {
+      assert.equal(targetCheckout(dir), undefined);
+    } finally {
+      cleanup();
+    }
+  });
 });

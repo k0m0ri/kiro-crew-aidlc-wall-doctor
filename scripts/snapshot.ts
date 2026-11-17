@@ -6,10 +6,14 @@
 // hand-authored display text and, for dead-memo-cli, the recorded treatment.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adoptionToJson, runAdoptionEvaluation } from "../core/adoption.ts";
+import {
+  ADOPTION_VERDICT_LABEL,
+  adoptionToJson,
+  runAdoptionEvaluation,
+} from "../core/adoption.ts";
 import type { AdoptionEvaluation } from "../core/adoption.ts";
 import { capDeductions, toJson } from "../core/evaluation.ts";
 import type { EvalFinding } from "../core/evaluation.ts";
@@ -17,6 +21,7 @@ import { runDiagnosis } from "../core/run.ts";
 import { countBySeverity } from "../core/report.ts";
 import type { DiagnosisResult, Evidence, Severity } from "../core/types.ts";
 import { AXIS_KEYS, AXIS_LABELS } from "../ui/src/data/types.ts";
+import type { AdoptionVerdictKey } from "../core/adoption.ts";
 import type {
   AdoptionData,
   AxisKey,
@@ -114,6 +119,35 @@ export interface Snapshot {
   treatment?: RecordedTreatment;
 }
 
+/**
+ * HEAD and UTC committer date of a target that is itself a git checkout.
+ * Undefined when `dir` is not the top level of a work tree (a tarball, or a
+ * directory inside some outer repository), so an outer repository's HEAD is
+ * never mistaken for the target's.
+ */
+export function targetCheckout(
+  dir: string,
+): { head: string; date: string } | undefined {
+  try {
+    const git = (args: string[]): string =>
+      execFileSync("git", ["-C", dir, ...args], {
+        encoding: "utf8",
+        stdio: "pipe",
+        env: { ...process.env, TZ: "UTC" },
+      }).trim();
+    if (
+      realpathSync(git(["rev-parse", "--show-toplevel"])) !== realpathSync(dir)
+    )
+      return undefined;
+    return {
+      head: git(["rev-parse", "HEAD"]),
+      date: git(["log", "-1", "--format=%cd", "--date=format-local:%F"]),
+    };
+  } catch {
+    return undefined; // not a git checkout, or no commit
+  }
+}
+
 /** Stored instead of the measured directory so no absolute path is committed. */
 export const TARGET_PLACEHOLDER = "<target>";
 
@@ -205,6 +239,10 @@ export function findingDetails(
   });
   for (const a of evaluation.axes) {
     const raw = diagnosis.findings.filter((f) => f.axis === a.key);
+    if (DIAGNOSIS_AXES.has(a.key) && raw.length !== a.findings.length)
+      throw new Error(
+        `findings out of step on axis ${a.key}: diagnosis has ${raw.length}, evaluation has ${a.findings.length}`,
+      );
     let seen = 0;
     a.findings.forEach((f, i) => {
       // Reuses the engine's cap logic: the i-th finding is a duplicate when
@@ -547,6 +585,12 @@ function checkAdoptionBlock(name: string, a: Partial<AdoptionJson>): string[] {
       p.push(`${name}: adoption.counts is not an object`);
     return p; // the cross-checks need all five
   }
+  const lists = { barriers, unconfirmed, lost, inventory };
+  for (const [k, list] of Object.entries(lists))
+    if (list.some((x) => !isObj(x))) {
+      p.push(`${name}: adoption.${k} has an entry that is not an object`);
+      return p; // the cross-checks read fields of every entry
+    }
   if (counts.total !== barriers.length)
     p.push(
       `${name}: adoption.counts.total ${counts.total} != barriers ${barriers.length}`,
@@ -563,10 +607,67 @@ function checkAdoptionBlock(name: string, a: Partial<AdoptionJson>): string[] {
   const tool = unconfirmed.filter((u) => u.scope === "tool").length;
   if (target !== counts.unconfirmedTarget || tool !== counts.unconfirmedTool)
     p.push(`${name}: adoption.unconfirmed does not match counts`);
+  p.push(...checkVerdict(name, a, barriers as BarrierLike[], counts));
   const lostAssets = inventory.filter((x) => x.lostOnAdoption && !x.outOfScope);
   if (lost.length !== lostAssets.length)
     p.push(
       `${name}: adoption.lost (${lost.length}) != in-scope inventory assets lost on adoption (${lostAssets.length})`,
+    );
+  return p;
+}
+
+interface BarrierLike {
+  id: string;
+  asset?: string;
+  remediation: string;
+}
+
+/**
+ * The verdict must follow from the barriers it is shown with (same rule as
+ * computeAdoptionVerdict, see DECISION_RULE_NOTE): adoptable only with no
+ * barrier and no target-specific unconfirmed item; not-feasible only when one
+ * steering file has two or more human-judgement C2 barriers (and the reverse,
+ * except for undeterminable, which has precedence).
+ */
+function checkVerdict(
+  name: string,
+  a: Partial<AdoptionJson>,
+  barriers: BarrierLike[],
+  counts: Record<string, unknown>,
+): string[] {
+  const p: string[] = [];
+  const key = a.verdictKey as AdoptionVerdictKey;
+  if (!ADOPTION_KEYS.includes(key)) return p; // reported by the caller
+  if (a.verdict !== ADOPTION_VERDICT_LABEL[key])
+    p.push(
+      `${name}: adoption.verdict "${a.verdict}" does not match verdictKey "${key}" (${ADOPTION_VERDICT_LABEL[key]})`,
+    );
+  const perFile = new Map<string, number>();
+  for (const b of barriers)
+    if (
+      b.id === "C2" &&
+      b.remediation === "human" &&
+      typeof b.asset === "string" &&
+      b.asset.startsWith(".kiro/steering/")
+    )
+      perFile.set(b.asset, (perFile.get(b.asset) ?? 0) + 1);
+  const contradicted = [...perFile.values()].some((n) => n >= 2);
+  const clean = barriers.length === 0 && counts["unconfirmedTarget"] === 0;
+  if (key === "adoptable" && !clean)
+    p.push(
+      `${name}: verdict adoptable but there are ${barriers.length} barriers / ${String(counts["unconfirmedTarget"])} target-specific unconfirmed items`,
+    );
+  if (key === "not-feasible" && !contradicted)
+    p.push(
+      `${name}: verdict not-feasible but no steering file has 2+ human C2 barriers`,
+    );
+  if (key === "conditional" && (clean || contradicted))
+    p.push(
+      `${name}: verdict conditional does not follow from the barriers (${clean ? "none" : "a steering file has 2+ human C2 barriers"})`,
+    );
+  if (contradicted && key !== "not-feasible" && key !== "undeterminable")
+    p.push(
+      `${name}: a steering file has 2+ human C2 barriers but the verdict is ${key}`,
     );
   return p;
 }
@@ -577,6 +678,10 @@ function checkFindingsBlock(
   f: FindingDetail[],
 ): string[] {
   const p: string[] = [];
+  if (f.some((x) => !isObj(x))) {
+    p.push(`${name}: findings has an entry that is not an object`);
+    return p;
+  }
   for (const x of f)
     if (!SCORING.includes(x.scoring))
       p.push(`${name}: finding ${x.id} has unknown scoring "${x.scoring}"`);

@@ -7,11 +7,10 @@
 //   --measured-on <YYYY-MM-DD> --out <snapshot.json>
 // --target-commit-date is the committer date in UTC (git log -1 --format=%cd
 // --date=format-local:%F with TZ=UTC).
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isInside } from "../core/cli.ts";
-import { measureTarget } from "./snapshot.ts";
+import { measureTarget, targetCheckout } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 
 const REQUIRED = [
@@ -43,25 +42,13 @@ const out = resolve(o["out"] as string);
 // the target is a git checkout, the SHA and the date are checked against it
 // (read-only `git log`), so the four snapshots cannot drift apart again.
 function checkTargetCommit(dir: string): void {
-  let head: string;
-  let date: string;
-  try {
-    const git = (args: string[]): string =>
-      execFileSync("git", ["-C", dir, ...args], {
-        encoding: "utf8",
-        stdio: "pipe",
-        env: { ...process.env, TZ: "UTC" },
-      }).trim();
-    head = git(["rev-parse", "HEAD"]);
-    date = git(["log", "-1", "--format=%cd", "--date=format-local:%F"]);
-  } catch {
-    return; // not a git checkout (e.g. a tarball): nothing to compare
-  }
-  if (head !== o["target-commit"])
-    throw new Error(`--target-commit ${o["target-commit"]} != HEAD ${head}`);
-  if (date !== o["target-commit-date"])
+  const c = targetCheckout(dir);
+  if (c === undefined) return; // not a checkout of its own: nothing to compare
+  if (c.head !== o["target-commit"])
+    throw new Error(`--target-commit ${o["target-commit"]} != HEAD ${c.head}`);
+  if (c.date !== o["target-commit-date"])
     throw new Error(
-      `--target-commit-date must be the committer date in UTC: ${date} (got ${o["target-commit-date"]})`,
+      `--target-commit-date must be the committer date in UTC: ${c.date} (got ${o["target-commit-date"]})`,
     );
 }
 
