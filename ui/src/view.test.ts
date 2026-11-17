@@ -7,7 +7,9 @@ import {
   classCounts,
   countDirection,
   evidenceFor,
+  evidenceLocation,
   exitDirection,
+  outOfScopeCount,
   scoreBarLabel,
   scoreDirection,
   verdictDirection,
@@ -34,7 +36,8 @@ test("exit code direction: 0 is success", () => {
   assert.equal(exitDirection(1, 0), "improved");
   assert.equal(exitDirection(0, 1), "worse");
   assert.equal(exitDirection(1, 1), "unchanged");
-  assert.equal(exitDirection(1, 2), "changed");
+  assert.equal(exitDirection(1, 2), "worse");
+  assert.equal(exitDirection(2, 1), "improved");
   // dead-memo-cli: build 2 -> 0 improved, test 1 -> 1 unchanged (never green)
   assert.equal(exitDirection(2, 0), "improved");
 });
@@ -86,4 +89,50 @@ test("class counts cover six classes and match the engine totals", () => {
       inScope,
     );
   }
+});
+
+test("exit directions of the current treatment records are unchanged by the lower-is-better rule", () => {
+  const got = DATASETS.filter((d) => d.treatment).map((d) => [
+    d.id,
+    exitDirection(
+      d.treatment!.after.build.before,
+      d.treatment!.after.build.after,
+    ),
+    exitDirection(
+      d.treatment!.after.test.before,
+      d.treatment!.after.test.after,
+    ),
+  ]);
+  assert.deepEqual(got, [
+    ["dead-memo-cli", "improved", "unchanged"],
+    ["dead-link-cli", "improved", "improved"],
+  ]);
+});
+
+test("evidence location shows line and lines", () => {
+  assert.equal(evidenceLocation({ file: "a.md", line: 3 }), "a.md:3");
+  assert.equal(
+    evidenceLocation({ file: "a.md", lines: [15, 19] }),
+    "a.md:15-19",
+  );
+  assert.equal(
+    evidenceLocation({ file: "a.md", lines: [3, 8, 21] }),
+    "a.md:3,8,21",
+  );
+  assert.equal(evidenceLocation({ file: "a.md" }), "a.md");
+});
+
+test("out-of-scope assets are excluded from class counts but counted separately", () => {
+  const base = DATASETS[0].adoption.inventory[0];
+  const inv = [
+    base,
+    { ...base, outOfScope: true },
+    { ...base, outOfScope: true },
+  ];
+  assert.equal(outOfScopeCount(inv), 2);
+  assert.equal(
+    Object.values(classCounts(inv)).reduce((s, n) => s + n, 0),
+    1,
+  );
+  assert.equal(outOfScopeCount(DATASETS[0].adoption.inventory), 0);
 });

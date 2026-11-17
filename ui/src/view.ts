@@ -80,12 +80,10 @@ export function classCounts(
 
 export type Direction = "improved" | "worse" | "changed" | "unchanged";
 
-/** Exit codes: 0 is success, so lower is better. */
+/** Exit codes: 0 is success, so lower is better (2 -> 1 improved, 1 -> 2 worse). */
 export function exitDirection(before: number, after: number): Direction {
   if (before === after) return "unchanged";
-  if (after === 0) return "improved";
-  if (before === 0) return "worse";
-  return "changed"; // e.g. 1 -> 2: both failing, no clear direction
+  return after < before ? "improved" : "worse";
 }
 
 /** Scores: higher is better. A change to or from "no material" has no direction. */
@@ -147,4 +145,20 @@ export function scoreTone(score: Score): Tone {
   if (score >= 70) return "green";
   if (score >= 40) return "yellow";
   return "red";
+}
+
+/** Assets the engine left out of classification. */
+export function outOfScopeCount(inventory: AdoptionAsset[]): number {
+  return inventory.filter((a) => a.outOfScope).length;
+}
+
+/** "file:12", "file:15-19" (two-element lines = range) or "file:3,8,21". */
+export function evidenceLocation(e: FindingEvidence): string {
+  const file = e.file ?? "";
+  if (e.lines && e.lines.length > 0) {
+    const l = e.lines;
+    const range = l.length === 2 ? `${l[0]}-${l[1]}` : l.join(",");
+    return `${file}:${range}`;
+  }
+  return e.line !== undefined ? `${file}:${e.line}` : file;
 }

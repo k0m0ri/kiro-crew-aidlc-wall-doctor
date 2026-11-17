@@ -10366,49 +10366,60 @@ function m(e, t) {
 	let n = t.filter((t) => t.id === e.id), r = n.filter((t) => t.title === e.title), i = (r.length > 0 ? r : n).flatMap((e) => e.evidence);
 	return r.length > 0 || e.asset === void 0 ? i : i.filter((t) => t.file === e.asset);
 }
-function h(e) {
+function ee(e) {
 	let t = Object.fromEntries(u.map((e) => [e, 0]));
 	for (let n of e) n.outOfScope || n.displayClass in t && t[n.displayClass]++;
 	return t;
 }
-function g(e, t) {
-	return e === t ? "unchanged" : t === 0 ? "improved" : e === 0 ? "worse" : "changed";
-}
-function _(e, t) {
-	return e === t ? "unchanged" : typeof e != "number" || typeof t != "number" ? "changed" : t > e ? "improved" : "worse";
-}
-function v(e, t) {
+function h(e, t) {
 	return e === t ? "unchanged" : t < e ? "improved" : "worse";
 }
-var y = {
+function g(e, t) {
+	return e === t ? "unchanged" : typeof e != "number" || typeof t != "number" ? "changed" : t > e ? "improved" : "worse";
+}
+function _(e, t) {
+	return e === t ? "unchanged" : t < e ? "improved" : "worse";
+}
+var v = {
 	"too early": 0,
 	"partial adoption": 1,
 	ready: 2
 };
-function b(e, t) {
+function y(e, t) {
 	if (e === t) return "unchanged";
-	let n = y[e], r = y[t];
+	let n = v[e], r = v[t];
 	return n === void 0 || r === void 0 ? "changed" : r > n ? "improved" : "worse";
 }
-var x = {
+var b = {
 	improved: "green",
 	worse: "red",
 	changed: "slate",
 	unchanged: "gray"
-}, S = {
+}, x = {
 	improved: "improved",
 	worse: "worse",
 	changed: "changed (no clear direction)",
 	unchanged: "unchanged"
 };
-function C(e, t) {
+function S(e, t) {
 	return t === null ? `${e}: no material (excluded)` : `${e}: ${t} out of 100`;
 }
-function w(e) {
+function C(e) {
 	return e === null ? "gray" : e >= 70 ? "green" : e >= 40 ? "yellow" : "red";
 }
+function w(e) {
+	return e.filter((e) => e.outOfScope).length;
+}
+function T(e) {
+	let t = e.file ?? "";
+	if (e.lines && e.lines.length > 0) {
+		let n = e.lines;
+		return `${t}:${n.length === 2 ? `${n[0]}-${n[1]}` : n.join(",")}`;
+	}
+	return e.line === void 0 ? t : `${t}:${e.line}`;
+}
 // ui/src/App.tsx
-var T = "no material (excluded)", E = "#111114", D = "rgba(255,255,255,.08)", O = "#ededef", k = "#8b8b94", A = "Inter, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif", j = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", M = {
+var E = "no material (excluded)", D = "#111114", O = "rgba(255,255,255,.08)", k = "#ededef", A = "#8b8b94", j = "Inter, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif", M = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", N = {
 	green: {
 		fg: "#4ade80",
 		bg: "rgba(74,222,128,.10)",
@@ -10434,29 +10445,29 @@ var T = "no material (excluded)", E = "#111114", D = "rgba(255,255,255,.08)", O 
 		bg: "rgba(148,163,184,.10)",
 		border: "rgba(148,163,184,.30)"
 	}
-}, N = {
+}, P = {
 	green: "linear-gradient(90deg,#16a34a,#4ade80)",
 	yellow: "linear-gradient(90deg,#ca8a04,#facc15)",
 	red: "linear-gradient(90deg,#dc2626,#f87171)",
 	gray: "linear-gradient(90deg,#52525b,#a1a1aa)"
-}, P = `
-.wd-root{font-family:${A};color:${O};-webkit-font-smoothing:antialiased;
+}, F = `
+.wd-root{font-family:${j};color:${k};-webkit-font-smoothing:antialiased;
   background:radial-gradient(900px 360px at 12% -80px,rgba(129,140,248,.14),transparent 70%),#09090b;
   min-height:100%;}
-.wd-card{background:${E};border:1px solid ${D};border-radius:14px;padding:18px;
+.wd-card{background:${D};border:1px solid ${O};border-radius:14px;padding:18px;
   box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 8px 24px rgba(0,0,0,.35);}
 .wd-num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
 .wd-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));}
-.wd-scroll{max-height:380px;overflow:auto;border:1px solid ${D};border-radius:10px;}
+.wd-scroll{max-height:380px;overflow:auto;border:1px solid ${O};border-radius:10px;}
 .wd-table{width:100%;border-collapse:collapse;font-size:12.5px;}
 .wd-table th{position:sticky;top:0;background:#16161a;text-align:left;font-size:11px;
-  letter-spacing:.05em;text-transform:uppercase;color:${k};padding:8px 10px;}
-.wd-table td{padding:7px 10px;border-top:1px solid ${D};vertical-align:top;}
-.wd-root details>summary{cursor:pointer;color:${k};font-size:13px;}
+  letter-spacing:.05em;text-transform:uppercase;color:${A};padding:8px 10px;}
+.wd-table td{padding:7px 10px;border-top:1px solid ${O};vertical-align:top;}
+.wd-root details>summary{cursor:pointer;color:${A};font-size:13px;}
 .wd-root details>summary:focus-visible,.wd-root button:focus-visible{outline:2px solid #818cf8;outline-offset:2px;}
 `;
-function F({ tone: e, children: t, big: n }) {
-	let r = M[e];
+function I({ tone: e, children: t, big: n }) {
+	let r = N[e];
 	return /* @__PURE__ */ a("span", {
 		style: {
 			display: "inline-flex",
@@ -10483,39 +10494,39 @@ function F({ tone: e, children: t, big: n }) {
 		}), t]
 	});
 }
-function I({ children: e, style: t }) {
+function L({ children: e, style: t }) {
 	return /* @__PURE__ */ i("div", {
 		className: "wd-card",
 		style: t,
 		children: e
 	});
 }
-function L({ children: e }) {
+function R({ children: e }) {
 	return /* @__PURE__ */ i("div", {
 		style: {
 			fontSize: 11,
 			fontWeight: 600,
 			letterSpacing: ".06em",
 			textTransform: "uppercase",
-			color: k,
+			color: A,
 			marginBottom: 8
 		},
 		children: e
 	});
 }
-function R({ children: e, style: t }) {
+function z({ children: e, style: t }) {
 	return /* @__PURE__ */ i("p", {
 		style: {
 			fontSize: 13,
 			lineHeight: 1.5,
-			color: k,
+			color: A,
 			margin: "6px 0 0",
 			...t
 		},
 		children: e
 	});
 }
-function z({ d: e }) {
+function B({ d: e }) {
 	return /* @__PURE__ */ i("svg", {
 		width: "18",
 		height: "18",
@@ -10529,7 +10540,7 @@ function z({ d: e }) {
 		children: /* @__PURE__ */ i("path", { d: e })
 	});
 }
-var B = {
+var V = {
 	project: "M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4",
 	barrier: "M12 3l9 16H3L12 3zM12 10v4M12 17h.01",
 	assets: "M4 4h16v16H4zM4 10h16M10 10v10",
@@ -10537,7 +10548,7 @@ var B = {
 	result: "M5 12l5 5 9-10",
 	ref: "M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"
 };
-function V({ n: e, icon: t, title: n, hint: r, children: o }) {
+function H({ n: e, icon: t, title: n, hint: r, children: o }) {
 	return /* @__PURE__ */ a("section", {
 		style: { marginBottom: 36 },
 		"aria-labelledby": `sec-${e}`,
@@ -10550,13 +10561,13 @@ function V({ n: e, icon: t, title: n, hint: r, children: o }) {
 					marginBottom: 4,
 					color: "#a5b4fc"
 				},
-				children: [/* @__PURE__ */ i(z, { d: B[t] }), /* @__PURE__ */ a("h2", {
+				children: [/* @__PURE__ */ i(B, { d: V[t] }), /* @__PURE__ */ a("h2", {
 					id: `sec-${e}`,
 					style: {
 						margin: 0,
 						fontSize: 18,
 						fontWeight: 650,
-						color: O
+						color: k
 					},
 					children: [
 						e,
@@ -10565,7 +10576,7 @@ function V({ n: e, icon: t, title: n, hint: r, children: o }) {
 					]
 				})]
 			}),
-			/* @__PURE__ */ i(R, {
+			/* @__PURE__ */ i(z, {
 				style: { margin: "0 0 14px 28px" },
 				children: r
 			}),
@@ -10573,37 +10584,37 @@ function V({ n: e, icon: t, title: n, hint: r, children: o }) {
 		]
 	});
 }
-function H(e) {
-	return e === void 0 ? "—" : e === null ? T : String(e);
+function U(e) {
+	return e === void 0 ? "—" : e === null ? E : String(e);
 }
-function U({ value: e, label: t, tone: n }) {
+function W({ value: e, label: t, tone: n }) {
 	return /* @__PURE__ */ a("div", { children: [/* @__PURE__ */ i("div", {
 		className: "wd-num",
 		style: {
 			fontSize: 34,
 			fontWeight: 700,
 			lineHeight: 1.1,
-			color: n ? M[n].fg : O
+			color: n ? N[n].fg : k
 		},
 		children: e
 	}), /* @__PURE__ */ i("div", {
 		style: {
 			fontSize: 12,
-			color: k,
+			color: A,
 			marginTop: 2
 		},
 		children: t
 	})] });
 }
-function W({ d: e }) {
+function G({ d: e }) {
 	let t = e.adoption, n = f[t.verdictKey];
-	return /* @__PURE__ */ i(V, {
+	return /* @__PURE__ */ i(H, {
 		n: 1,
 		icon: "project",
 		title: "What is this project?",
 		hint: "Which project, measured when, against which baseline, and whether it can adopt AI-DLC.",
-		children: /* @__PURE__ */ a(I, {
-			style: { borderColor: M[n.tone].border },
+		children: /* @__PURE__ */ a(L, {
+			style: { borderColor: N[n.tone].border },
 			children: [
 				/* @__PURE__ */ a("div", {
 					style: {
@@ -10616,7 +10627,7 @@ function W({ d: e }) {
 					children: [/* @__PURE__ */ a("div", {
 						style: { minWidth: 240 },
 						children: [
-							/* @__PURE__ */ i(L, { children: "Dataset" }),
+							/* @__PURE__ */ i(R, { children: "Dataset" }),
 							/* @__PURE__ */ i("div", {
 								style: {
 									fontSize: 24,
@@ -10625,14 +10636,14 @@ function W({ d: e }) {
 								},
 								children: e.targetName
 							}),
-							/* @__PURE__ */ i(R, { children: e.meta.join(" · ") }),
+							/* @__PURE__ */ i(z, { children: e.meta.join(" · ") }),
 							/* @__PURE__ */ a("p", {
 								"data-testid": "measurement",
 								style: {
 									fontSize: 12.5,
-									color: k,
+									color: A,
 									margin: "12px 0 0",
-									fontFamily: j
+									fontFamily: M
 								},
 								children: [
 									"Measured: ",
@@ -10659,23 +10670,23 @@ function W({ d: e }) {
 									t.baseline.harness
 								]
 							}),
-							t.aidlc.present ? /* @__PURE__ */ a(R, { children: [
+							t.aidlc.present ? /* @__PURE__ */ a(z, { children: [
 								"AI-DLC found in target:",
 								" ",
 								t.aidlc.versions.join(", ") || t.aidlc.version,
 								t.aidlc.note ? ` — ${t.aidlc.note}` : ""
-							] }) : /* @__PURE__ */ i(R, { children: "No AI-DLC install found in the target." })
+							] }) : /* @__PURE__ */ i(z, { children: "No AI-DLC install found in the target." })
 						]
 					}), /* @__PURE__ */ a("div", {
 						style: { minWidth: 240 },
 						children: [
-							/* @__PURE__ */ i(L, { children: "Adoption verdict" }),
-							/* @__PURE__ */ i(F, {
+							/* @__PURE__ */ i(R, { children: "Adoption verdict" }),
+							/* @__PURE__ */ i(I, {
 								tone: n.tone,
 								big: !0,
 								children: n.label
 							}),
-							/* @__PURE__ */ i(R, { children: n.blurb }),
+							/* @__PURE__ */ i(z, { children: n.blurb }),
 							t.provisional && /* @__PURE__ */ i("p", {
 								"data-testid": "provisional",
 								style: {
@@ -10683,9 +10694,9 @@ function W({ d: e }) {
 									margin: "10px 0 0",
 									padding: "6px 10px",
 									borderRadius: 8,
-									background: M.yellow.bg,
-									border: `1px solid ${M.yellow.border}`,
-									color: M.yellow.fg
+									background: N.yellow.bg,
+									border: `1px solid ${N.yellow.border}`,
+									color: N.yellow.fg
 								},
 								children: "Provisional: static evaluation only. Nothing in the target was built, tested or run."
 							})
@@ -10699,20 +10710,20 @@ function W({ d: e }) {
 						gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))"
 					},
 					children: [
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: t.counts.total,
 							label: "barriers",
 							tone: t.counts.total > 0 ? "yellow" : "green"
 						}),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: t.counts.auto,
 							label: "auto-fixable"
 						}),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: t.counts.human,
 							label: "need human judgment"
 						}),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: t.counts.unconfirmedTarget,
 							label: "target-specific unconfirmed"
 						})
@@ -10725,21 +10736,21 @@ function W({ d: e }) {
 						/* @__PURE__ */ i("ul", {
 							style: {
 								fontSize: 13,
-								color: O,
+								color: k,
 								lineHeight: 1.6,
 								paddingLeft: 18
 							},
 							children: t.verdictReasons.map((e) => /* @__PURE__ */ i("li", { children: e }, e))
 						}),
-						/* @__PURE__ */ i(R, { children: t.decisionRule })
+						/* @__PURE__ */ i(z, { children: t.decisionRule })
 					]
 				})
 			]
 		})
 	});
 }
-function G({ items: e }) {
-	return e.length === 0 ? /* @__PURE__ */ i(R, { children: "No matching finding evidence in the data." }) : /* @__PURE__ */ i("ul", {
+function K({ items: e }) {
+	return e.length === 0 ? /* @__PURE__ */ i(z, { children: "No matching finding evidence in the data." }) : /* @__PURE__ */ i("ul", {
 		style: {
 			margin: "8px 0 0",
 			padding: 0,
@@ -10749,31 +10760,31 @@ function G({ items: e }) {
 		children: e.map((e, t) => /* @__PURE__ */ a("li", {
 			style: {
 				padding: "4px 0",
-				borderTop: t ? `1px solid ${D}` : "none"
+				borderTop: t ? `1px solid ${O}` : "none"
 			},
 			children: [
-				e.file && /* @__PURE__ */ a("code", {
+				e.file && /* @__PURE__ */ i("code", {
 					style: {
-						fontFamily: j,
+						fontFamily: M,
 						color: "#a5b4fc"
 					},
-					children: [e.file, e.line === void 0 ? "" : `:${e.line}`]
+					children: T(e)
 				}),
 				e.value && /* @__PURE__ */ a("span", {
-					style: { fontFamily: j },
+					style: { fontFamily: M },
 					children: [" ", e.value]
 				}),
 				e.note && /* @__PURE__ */ a("span", {
-					style: { color: k },
+					style: { color: A },
 					children: [" — ", e.note]
 				})
 			]
 		}, t))
 	});
 }
-function K({ b: e, d: t }) {
+function q({ b: e, d: t }) {
 	let n = p[e.remediation], r = m(e, t.findings);
-	return /* @__PURE__ */ a(I, { children: [
+	return /* @__PURE__ */ a(L, { children: [
 		/* @__PURE__ */ a("div", {
 			style: {
 				display: "flex",
@@ -10783,19 +10794,19 @@ function K({ b: e, d: t }) {
 				marginBottom: 8
 			},
 			children: [
-				/* @__PURE__ */ i(F, {
+				/* @__PURE__ */ i(I, {
 					tone: "slate",
 					children: e.id
 				}),
-				/* @__PURE__ */ i(F, {
+				/* @__PURE__ */ i(I, {
 					tone: n.tone,
 					children: n.label
 				}),
 				e.asset && /* @__PURE__ */ i("code", {
 					style: {
-						fontFamily: j,
+						fontFamily: M,
 						fontSize: 12,
-						color: k
+						color: A
 					},
 					children: e.asset
 				})
@@ -10809,18 +10820,18 @@ function K({ b: e, d: t }) {
 			},
 			children: e.title
 		}),
-		/* @__PURE__ */ i(L, { children: "Evidence" }),
-		/* @__PURE__ */ i(G, { items: r })
+		/* @__PURE__ */ i(R, { children: "Evidence" }),
+		/* @__PURE__ */ i(K, { items: r })
 	] });
 }
-function q({ d: e }) {
+function J({ d: e }) {
 	let t = e.adoption, n = t.unconfirmed.filter((e) => e.scope === "target"), r = t.unconfirmed.filter((e) => e.scope === "tool");
-	return /* @__PURE__ */ a(V, {
+	return /* @__PURE__ */ a(H, {
 		n: 2,
 		icon: "barrier",
 		title: "What blocks adoption?",
 		hint: "Barriers stop adoption until removed. Each shows its check id, who can fix it, and the evidence behind it.",
-		children: [t.barriers.length === 0 ? /* @__PURE__ */ i(I, { children: /* @__PURE__ */ i("p", {
+		children: [t.barriers.length === 0 ? /* @__PURE__ */ i(L, { children: /* @__PURE__ */ i("p", {
 			style: {
 				margin: 0,
 				fontSize: 14
@@ -10831,7 +10842,7 @@ function q({ d: e }) {
 				display: "grid",
 				gap: 12
 			},
-			children: t.barriers.map((t) => /* @__PURE__ */ i(K, {
+			children: t.barriers.map((t) => /* @__PURE__ */ i(q, {
 				b: t,
 				d: e
 			}, t.key))
@@ -10841,11 +10852,11 @@ function q({ d: e }) {
 				marginTop: 14,
 				gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))"
 			},
-			children: [/* @__PURE__ */ a(I, { children: [/* @__PURE__ */ a(L, { children: [
+			children: [/* @__PURE__ */ a(L, { children: [/* @__PURE__ */ a(R, { children: [
 				"Unconfirmed: specific to this target (",
 				n.length,
 				")"
-			] }), n.length === 0 ? /* @__PURE__ */ i(R, { children: "None. Counted in the verdict only when present." }) : n.map((e) => /* @__PURE__ */ a("div", {
+			] }), n.length === 0 ? /* @__PURE__ */ i(z, { children: "None. Counted in the verdict only when present." }) : n.map((e) => /* @__PURE__ */ a("div", {
 				style: { marginBottom: 8 },
 				children: [/* @__PURE__ */ i("p", {
 					style: {
@@ -10853,20 +10864,20 @@ function q({ d: e }) {
 						margin: 0
 					},
 					children: e.message
-				}), /* @__PURE__ */ i(R, { children: e.assets.join(", ") })]
-			}, e.message))] }), /* @__PURE__ */ a(I, {
+				}), /* @__PURE__ */ i(z, { children: e.assets.join(", ") })]
+			}, e.message))] }), /* @__PURE__ */ a(L, {
 				style: {
 					background: "transparent",
 					boxShadow: "none",
 					borderStyle: "dashed"
 				},
 				children: [
-					/* @__PURE__ */ a(L, { children: [
+					/* @__PURE__ */ a(R, { children: [
 						"Note: tool-side unknowns (",
 						r.length,
 						")"
 					] }),
-					/* @__PURE__ */ i(R, {
+					/* @__PURE__ */ i(z, {
 						style: { marginTop: 0 },
 						children: "Unknown for every repository, so not used in the verdict."
 					}),
@@ -10876,10 +10887,10 @@ function q({ d: e }) {
 							style: {
 								fontSize: 13,
 								margin: 0,
-								color: k
+								color: A
 							},
 							children: e.message
-						}), /* @__PURE__ */ i(R, {
+						}), /* @__PURE__ */ i(z, {
 							style: { fontSize: 12 },
 							children: e.assets.join(", ")
 						})]
@@ -10889,7 +10900,7 @@ function q({ d: e }) {
 		})]
 	});
 }
-var J = {
+var Y = {
 	"as-is": "green",
 	convert: "green",
 	memory: "yellow",
@@ -10897,26 +10908,26 @@ var J = {
 	manual: "yellow",
 	discard: "red"
 };
-function Y({ x: e }) {
+function X({ x: e }) {
 	let t = e.confidence !== "confirmed";
 	return /* @__PURE__ */ a("tr", { children: [
 		/* @__PURE__ */ a("td", { children: [/* @__PURE__ */ i("code", {
-			style: { fontFamily: j },
+			style: { fontFamily: M },
 			children: e.path
 		}), e.section && /* @__PURE__ */ i("div", {
-			style: { color: k },
+			style: { color: A },
 			children: e.section
 		})] }),
 		/* @__PURE__ */ i("td", { children: e.kind }),
 		/* @__PURE__ */ i("td", { children: e.receptacle }),
 		/* @__PURE__ */ i("td", { children: e.state }),
-		/* @__PURE__ */ a("td", { children: [/* @__PURE__ */ i(F, {
-			tone: J[e.displayClass] ?? "gray",
+		/* @__PURE__ */ a("td", { children: [/* @__PURE__ */ i(I, {
+			tone: Y[e.displayClass] ?? "gray",
 			children: d[e.displayClass] ?? e.displayClass
 		}), t && /* @__PURE__ */ a("span", {
 			style: {
 				marginLeft: 6,
-				color: k
+				color: A
 			},
 			children: [
 				"(",
@@ -10926,9 +10937,9 @@ function Y({ x: e }) {
 		})] })
 	] });
 }
-function X({ d: e }) {
-	let t = e.adoption, n = h(t.inventory), r = t.inventory.filter((e) => !e.outOfScope);
-	return /* @__PURE__ */ a(V, {
+function Z({ d: e }) {
+	let t = e.adoption, n = ee(t.inventory), r = t.inventory.filter((e) => !e.outOfScope);
+	return /* @__PURE__ */ a(H, {
 		n: 3,
 		icon: "assets",
 		title: "What happens to its assets?",
@@ -10937,12 +10948,13 @@ function X({ d: e }) {
 			/* @__PURE__ */ i("div", {
 				className: "wd-grid",
 				style: { gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" },
-				children: u.map((e) => /* @__PURE__ */ i(I, { children: /* @__PURE__ */ i(U, {
+				children: u.map((e) => /* @__PURE__ */ i(L, { children: /* @__PURE__ */ i(W, {
 					value: n[e],
 					label: d[e],
-					tone: n[e] > 0 ? J[e] : void 0
+					tone: n[e] > 0 ? Y[e] : void 0
 				}) }, e))
 			}),
+			w(t.inventory) > 0 && /* @__PURE__ */ a(z, { children: [w(t.inventory), " assets out of scope (not classified)"] }),
 			/* @__PURE__ */ a("details", {
 				style: { marginTop: 14 },
 				children: [/* @__PURE__ */ a("summary", { children: [
@@ -10960,7 +10972,7 @@ function X({ d: e }) {
 							/* @__PURE__ */ i("th", { children: "Receptacle" }),
 							/* @__PURE__ */ i("th", { children: "State" }),
 							/* @__PURE__ */ i("th", { children: "Class" })
-						] }) }), /* @__PURE__ */ i("tbody", { children: r.map((e, t) => /* @__PURE__ */ i(Y, { x: e }, `${e.path}#${e.section ?? ""}#${t}`)) })]
+						] }) }), /* @__PURE__ */ i("tbody", { children: r.map((e, t) => /* @__PURE__ */ i(X, { x: e }, `${e.path}#${e.section ?? ""}#${t}`)) })]
 					})
 				})]
 			}),
@@ -10975,11 +10987,11 @@ function X({ d: e }) {
 					")"
 				]
 			}),
-			/* @__PURE__ */ i(R, {
+			/* @__PURE__ */ i(z, {
 				style: { margin: "0 0 10px" },
 				children: "Separate from barriers: these do not block adoption, but they stop binding once adopted."
 			}),
-			t.lost.length === 0 ? /* @__PURE__ */ i(I, { children: /* @__PURE__ */ i("p", {
+			t.lost.length === 0 ? /* @__PURE__ */ i(L, { children: /* @__PURE__ */ i("p", {
 				style: {
 					margin: 0,
 					fontSize: 14
@@ -10994,7 +11006,7 @@ function X({ d: e }) {
 						gap: 10,
 						padding: 10
 					},
-					children: t.lost.map((e, t) => /* @__PURE__ */ a(I, {
+					children: t.lost.map((e, t) => /* @__PURE__ */ a(L, {
 						style: { padding: 14 },
 						children: [
 							/* @__PURE__ */ a("div", {
@@ -11005,24 +11017,24 @@ function X({ d: e }) {
 									alignItems: "center"
 								},
 								children: [
-									/* @__PURE__ */ i(F, {
+									/* @__PURE__ */ i(I, {
 										tone: "slate",
 										children: e.kind
 									}),
-									e.weight && /* @__PURE__ */ i(F, {
+									e.weight && /* @__PURE__ */ i(I, {
 										tone: "yellow",
 										children: e.weight
 									}),
 									/* @__PURE__ */ i("code", {
 										style: {
-											fontFamily: j,
+											fontFamily: M,
 											fontSize: 12.5
 										},
 										children: e.path
 									}),
 									e.section && /* @__PURE__ */ i("span", {
 										style: {
-											color: k,
+											color: A,
 											fontSize: 12.5
 										},
 										children: e.section
@@ -11039,7 +11051,7 @@ function X({ d: e }) {
 							e.notes.length > 0 && /* @__PURE__ */ i("ul", {
 								style: {
 									fontSize: 12.5,
-									color: k,
+									color: A,
 									margin: "6px 0 0",
 									paddingLeft: 18
 								},
@@ -11052,17 +11064,17 @@ function X({ d: e }) {
 		]
 	});
 }
-function Z({ d: e }) {
+function Q({ d: e }) {
 	let t = e.treatment;
-	return /* @__PURE__ */ i(V, {
+	return /* @__PURE__ */ i(H, {
 		n: 4,
 		icon: "try",
 		title: "What can be tried?",
 		hint: "Treatments that try to remove barriers. Shown only where a treatment record exists.",
-		children: t ? /* @__PURE__ */ i(I, { children: t.proposals.map((e, t) => /* @__PURE__ */ a("div", {
+		children: t ? /* @__PURE__ */ i(L, { children: t.proposals.map((e, t) => /* @__PURE__ */ a("div", {
 			style: {
 				padding: "10px 0",
-				borderTop: t ? `1px solid ${D}` : "none"
+				borderTop: t ? `1px solid ${O}` : "none"
 			},
 			children: [/* @__PURE__ */ a("p", {
 				style: {
@@ -11070,29 +11082,37 @@ function Z({ d: e }) {
 					margin: 0
 				},
 				children: [
-					/* @__PURE__ */ i(F, {
+					/* @__PURE__ */ i(I, {
 						tone: "slate",
 						children: e.id
 					}),
 					" ",
 					/* @__PURE__ */ i("strong", { children: e.name })
 				]
-			}), /* @__PURE__ */ i(R, { children: e.detail })]
-		}, e.id)) }) : /* @__PURE__ */ a(I, { children: [/* @__PURE__ */ i("p", {
+			}), /* @__PURE__ */ i(z, { children: e.detail })]
+		}, e.id)) }) : /* @__PURE__ */ a(L, { children: [/* @__PURE__ */ i("p", {
 			style: {
 				margin: 0,
 				fontSize: 14
 			},
 			children: "No treatment record for this dataset."
-		}), /* @__PURE__ */ i(R, { children: "No proposals are shown because none were produced." })] })
+		}), /* @__PURE__ */ i(z, { children: "No proposals are shown because none were produced." })] })
 	});
 }
-function Q({ label: e, before: t, after: n, dir: r }) {
-	let o = M[x[r]];
-	return /* @__PURE__ */ a(I, {
+function $({ label: e, before: t, after: n, dir: r, paired: o }) {
+	let s = N[b[r]];
+	return /* @__PURE__ */ a(L, {
 		style: { padding: 14 },
 		children: [
-			/* @__PURE__ */ i(L, { children: e }),
+			/* @__PURE__ */ i(R, { children: e }),
+			/* @__PURE__ */ i("div", {
+				style: {
+					fontSize: 11,
+					color: A,
+					marginBottom: 4
+				},
+				children: o ? "Recorded before → recorded after (treatment record)" : "Current diagnosis → treatment record"
+			}),
 			/* @__PURE__ */ a("div", {
 				className: "wd-num",
 				style: {
@@ -11101,19 +11121,19 @@ function Q({ label: e, before: t, after: n, dir: r }) {
 				},
 				children: [
 					/* @__PURE__ */ i("span", {
-						style: { color: k },
+						style: { color: A },
 						children: t
 					}),
 					/* @__PURE__ */ i("span", {
 						"aria-hidden": "true",
 						style: {
 							margin: "0 8px",
-							color: k
+							color: A
 						},
 						children: "→"
 					}),
 					/* @__PURE__ */ i("span", {
-						style: { color: o.fg },
+						style: { color: s.fg },
 						children: n
 					})
 				]
@@ -11122,32 +11142,32 @@ function Q({ label: e, before: t, after: n, dir: r }) {
 				"data-direction": r,
 				style: {
 					fontSize: 12,
-					color: o.fg,
+					color: s.fg,
 					marginTop: 4
 				},
 				children: [/* @__PURE__ */ i("span", {
 					"aria-hidden": "true",
 					children: r === "improved" ? "▲ " : r === "worse" ? "▼ " : r === "changed" ? "◆ " : "= "
-				}), S[r]]
+				}), x[r]]
 			})
 		]
 	});
 }
-function $({ d: e }) {
+function te({ d: e }) {
 	let t = e.treatment, n = t?.after;
-	return /* @__PURE__ */ i(V, {
+	return /* @__PURE__ */ i(H, {
 		n: 5,
 		icon: "result",
 		title: "Did it work?",
-		hint: "Measured Before/After on a treated copy. Green = improved, red = worse, slate = no clear direction.",
-		children: !t || !n ? /* @__PURE__ */ i(I, { children: /* @__PURE__ */ i("p", {
+		hint: "Current diagnosis (untreated target) vs. the recorded treatment outcome. Green = improved, red = worse, slate = no clear direction.",
+		children: !t || !n ? /* @__PURE__ */ i(L, { children: /* @__PURE__ */ i("p", {
 			style: {
 				margin: 0,
 				fontSize: 14
 			},
 			children: "No measurement: this dataset has no treatment record."
 		}) }) : /* @__PURE__ */ a(r, { children: [
-			/* @__PURE__ */ a(I, {
+			/* @__PURE__ */ a(L, {
 				style: { marginBottom: 14 },
 				children: [
 					/* @__PURE__ */ a("div", {
@@ -11157,18 +11177,18 @@ function $({ d: e }) {
 							alignItems: "center",
 							flexWrap: "wrap"
 						},
-						children: [/* @__PURE__ */ i(F, {
+						children: [/* @__PURE__ */ i(I, {
 							tone: t.revival.verified ? "green" : "red",
 							children: t.revival.verified ? "Build + test pass (verified)" : "Not verified"
-						}), /* @__PURE__ */ i("span", {
+						}), n.build.after === 0 && n.test.after === 0 && /* @__PURE__ */ i("span", {
 							style: {
 								fontSize: 13,
-								color: k
+								color: A
 							},
 							children: "Legacy revival check: build and test both exit 0 on the treated copy."
 						})]
 					}),
-					/* @__PURE__ */ i(R, { children: t.revival.note }),
+					/* @__PURE__ */ i(z, { children: t.revival.note }),
 					/* @__PURE__ */ i("p", {
 						"data-testid": "legacy-caveat",
 						style: {
@@ -11176,9 +11196,9 @@ function $({ d: e }) {
 							margin: "10px 0 0",
 							padding: "6px 10px",
 							borderRadius: 8,
-							background: M.slate.bg,
-							border: `1px solid ${M.slate.border}`,
-							color: M.slate.fg
+							background: N.slate.bg,
+							border: `1px solid ${N.slate.border}`,
+							color: N.slate.fg
 						},
 						children: "This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation."
 					})
@@ -11187,48 +11207,50 @@ function $({ d: e }) {
 			/* @__PURE__ */ a("div", {
 				className: "wd-grid",
 				children: [
-					/* @__PURE__ */ i(Q, {
+					/* @__PURE__ */ i($, {
 						label: "Build exit code",
 						before: String(n.build.before),
 						after: String(n.build.after),
-						dir: g(n.build.before, n.build.after)
+						dir: h(n.build.before, n.build.after),
+						paired: !0
 					}),
-					/* @__PURE__ */ i(Q, {
+					/* @__PURE__ */ i($, {
 						label: "Test exit code",
 						before: String(n.test.before),
 						after: String(n.test.after),
-						dir: g(n.test.before, n.test.after)
+						dir: h(n.test.before, n.test.after),
+						paired: !0
 					}),
-					/* @__PURE__ */ i(Q, {
+					/* @__PURE__ */ i($, {
 						label: "Death causes (legacy)",
 						before: String(e.counts.death),
 						after: String(n.deathCount),
-						dir: v(e.counts.death, n.deathCount)
+						dir: _(e.counts.death, n.deathCount)
 					}),
-					/* @__PURE__ */ i(Q, {
+					/* @__PURE__ */ i($, {
 						label: "Legacy verdict",
 						before: e.verdict,
 						after: n.verdict,
-						dir: b(e.verdict, n.verdict)
+						dir: y(e.verdict, n.verdict)
 					}),
-					s.filter((e) => e in n.scores).map((t) => /* @__PURE__ */ i(Q, {
+					s.filter((e) => e in n.scores).map((t) => /* @__PURE__ */ i($, {
 						label: `${c[t]} score`,
-						before: H(e.scores[t]),
-						after: H(n.scores[t]),
-						dir: _(e.scores[t], n.scores[t])
+						before: U(e.scores[t]),
+						after: U(n.scores[t]),
+						dir: g(e.scores[t], n.scores[t])
 					}, t))
 				]
 			}),
-			/* @__PURE__ */ i(R, { children: "Axes not listed were not re-measured After. Exit codes: 0 is success, so a lower code is better." })
+			/* @__PURE__ */ i(z, { children: "Only the build and test exit codes are a measured pair inside the treatment record. Death causes, legacy verdict and scores compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better." })
 		] })
 	});
 }
-function ee({ axis: e, score: t }) {
-	let n = w(t), r = c[e];
-	return /* @__PURE__ */ a(I, {
+function ne({ axis: e, score: t }) {
+	let n = C(t), r = c[e];
+	return /* @__PURE__ */ a(L, {
 		style: { padding: 14 },
 		children: [
-			/* @__PURE__ */ a(L, { children: [r, /* @__PURE__ */ a("span", {
+			/* @__PURE__ */ a(R, { children: [r, /* @__PURE__ */ a("span", {
 				style: {
 					textTransform: "none",
 					letterSpacing: 0
@@ -11245,7 +11267,7 @@ function ee({ axis: e, score: t }) {
 			}),
 			/* @__PURE__ */ i("div", {
 				role: "img",
-				"aria-label": C(r, t),
+				"aria-label": S(r, t),
 				style: {
 					height: 6,
 					borderRadius: 999,
@@ -11256,18 +11278,18 @@ function ee({ axis: e, score: t }) {
 				children: /* @__PURE__ */ i("div", { style: {
 					width: `${t ?? 0}%`,
 					height: "100%",
-					background: N[n === "green" || n === "yellow" || n === "red" ? n : "gray"]
+					background: P[n === "green" || n === "yellow" || n === "red" ? n : "gray"]
 				} })
 			}),
-			t === null && /* @__PURE__ */ i(R, {
+			t === null && /* @__PURE__ */ i(z, {
 				style: { fontSize: 12 },
-				children: T
+				children: E
 			})
 		]
 	});
 }
-function te({ d: e }) {
-	return /* @__PURE__ */ a(V, {
+function re({ d: e }) {
+	return /* @__PURE__ */ a(H, {
 		n: 6,
 		icon: "ref",
 		title: "Reference: legacy scores",
@@ -11276,12 +11298,12 @@ function te({ d: e }) {
 			/* @__PURE__ */ i("div", {
 				className: "wd-grid",
 				style: { gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" },
-				children: s.map((t) => /* @__PURE__ */ i(ee, {
+				children: s.map((t) => /* @__PURE__ */ i(ne, {
 					axis: t,
 					score: e.scores[t]
 				}, t))
 			}),
-			/* @__PURE__ */ a(I, {
+			/* @__PURE__ */ a(L, {
 				style: { marginTop: 14 },
 				children: [/* @__PURE__ */ a("div", {
 					style: {
@@ -11291,35 +11313,35 @@ function te({ d: e }) {
 					},
 					children: [
 						/* @__PURE__ */ a("div", { children: [
-							/* @__PURE__ */ i(L, { children: "Legacy verdict" }),
-							/* @__PURE__ */ i(F, {
+							/* @__PURE__ */ i(R, { children: "Legacy verdict" }),
+							/* @__PURE__ */ i(I, {
 								tone: "gray",
 								children: e.verdict
 							}),
-							e.migrationDifficulty && /* @__PURE__ */ a(R, { children: ["Migration difficulty: ", e.migrationDifficulty] })
+							e.migrationDifficulty && /* @__PURE__ */ a(z, { children: ["Migration difficulty: ", e.migrationDifficulty] })
 						] }),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: e.counts.death,
 							label: "death cause"
 						}),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: e.counts.sign,
 							label: "sign"
 						}),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: e.counts.info,
 							label: "info"
 						}),
-						/* @__PURE__ */ i(U, {
+						/* @__PURE__ */ i(W, {
 							value: e.counts.noMaterial,
 							label: "no material"
 						})
 					]
-				}), /* @__PURE__ */ a(R, { children: ["Duplicates excluded from scores: ", e.excluded] })]
+				}), /* @__PURE__ */ a(z, { children: ["Duplicates excluded from scores: ", e.excluded] })]
 			}),
-			e.notes && /* @__PURE__ */ a(I, {
+			e.notes && /* @__PURE__ */ a(L, {
 				style: { marginTop: 14 },
-				children: [/* @__PURE__ */ i(L, { children: "Notes" }), e.notes.map((e) => /* @__PURE__ */ i("p", {
+				children: [/* @__PURE__ */ i(R, { children: "Notes" }), e.notes.map((e) => /* @__PURE__ */ i("p", {
 					style: {
 						fontSize: 13,
 						margin: "4px 0"
@@ -11345,7 +11367,7 @@ function te({ d: e }) {
 						lineHeight: 1.6
 					},
 					children: [
-						/* @__PURE__ */ i(L, { children: "Auxiliary (not barriers)" }),
+						/* @__PURE__ */ i(R, { children: "Auxiliary (not barriers)" }),
 						/* @__PURE__ */ i("ul", {
 							style: { paddingLeft: 18 },
 							children: e.adoption.auxiliary.map((e, t) => /* @__PURE__ */ a("li", { children: [
@@ -11354,12 +11376,12 @@ function te({ d: e }) {
 								e.title,
 								" ",
 								/* @__PURE__ */ a("span", {
-									style: { color: k },
+									style: { color: A },
 									children: ["— ", e.note]
 								})
 							] }, t))
 						}),
-						/* @__PURE__ */ i(L, { children: "Kiro follow-up (separate from adoption)" }),
+						/* @__PURE__ */ i(R, { children: "Kiro follow-up (separate from adoption)" }),
 						/* @__PURE__ */ i("ul", {
 							style: { paddingLeft: 18 },
 							children: e.adoption.kiroFollow.map((e, t) => /* @__PURE__ */ a("li", { children: [
@@ -11368,12 +11390,12 @@ function te({ d: e }) {
 								e.title,
 								" ",
 								/* @__PURE__ */ a("span", {
-									style: { color: k },
+									style: { color: A },
 									children: ["— ", e.note]
 								})
 							] }, t))
 						}),
-						/* @__PURE__ */ i(L, { children: "Construction phase notes (build/test not run)" }),
+						/* @__PURE__ */ i(R, { children: "Construction phase notes (build/test not run)" }),
 						/* @__PURE__ */ i("ul", {
 							style: { paddingLeft: 18 },
 							children: e.adoption.construction.notes.map((e) => /* @__PURE__ */ i("li", { children: e }, e))
@@ -11384,12 +11406,12 @@ function te({ d: e }) {
 		]
 	});
 }
-function ne() {
+function ie() {
 	let [r, s] = e(o[0].id), c = o.find((e) => e.id === r) ?? o[0];
 	return /* @__PURE__ */ a("div", {
 		className: "wd-root",
 		children: [
-			/* @__PURE__ */ i("style", { children: P }),
+			/* @__PURE__ */ i("style", { children: F }),
 			/* @__PURE__ */ i(n, {
 				title: "AI-DLC Wall Doctor",
 				subtitle: `Can ${c.targetName} adopt AI-DLC? Barriers, assets, treatment.`
@@ -11412,15 +11434,15 @@ function ne() {
 						children: e.tabLabel
 					}, e.id))
 				}), /* @__PURE__ */ a("div", { children: [
-					/* @__PURE__ */ i(W, { d: c }),
-					/* @__PURE__ */ i(q, { d: c }),
-					/* @__PURE__ */ i(X, { d: c }),
+					/* @__PURE__ */ i(G, { d: c }),
+					/* @__PURE__ */ i(J, { d: c }),
 					/* @__PURE__ */ i(Z, { d: c }),
-					/* @__PURE__ */ i($, { d: c }),
-					/* @__PURE__ */ i(te, { d: c })
+					/* @__PURE__ */ i(Q, { d: c }),
+					/* @__PURE__ */ i(te, { d: c }),
+					/* @__PURE__ */ i(re, { d: c })
 				] }, c.id)]
 			})
 		]
 	});
 }
-export { ne as default };
+export { ie as default };

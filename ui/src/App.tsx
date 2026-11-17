@@ -22,6 +22,8 @@ import {
   classCounts,
   countDirection,
   evidenceFor,
+  evidenceLocation,
+  outOfScopeCount,
   exitDirection,
   scoreBarLabel,
   scoreDirection,
@@ -434,8 +436,7 @@ function EvidenceList({ items }: { items: FindingEvidence[] }) {
         >
           {e.file && (
             <code style={{ fontFamily: MONO, color: "#a5b4fc" }}>
-              {e.file}
-              {e.line !== undefined ? `:${e.line}` : ""}
+              {evidenceLocation(e)}
             </code>
           )}
           {e.value && <span style={{ fontFamily: MONO }}> {e.value}</span>}
@@ -608,6 +609,11 @@ function AssetsSection({ d }: { d: Dataset }) {
           </Panel>
         ))}
       </div>
+      {outOfScopeCount(a.inventory) > 0 && (
+        <Muted>
+          {outOfScopeCount(a.inventory)} assets out of scope (not classified)
+        </Muted>
+      )}
       <details style={{ marginTop: 14 }}>
         <summary>
           Per-asset landing: receptacle × state ({inScope.length} assets)
@@ -739,16 +745,24 @@ function Change({
   before,
   after,
   dir,
+  paired,
 }: {
   label: string;
   before: string;
   after: string;
   dir: Direction;
+  /** true: both values come from the treatment record (a measured pair). */
+  paired?: boolean;
 }) {
   const c = TONES[DIRECTION_TONE[dir]];
   return (
     <Panel style={{ padding: 14 }}>
       <Label>{label}</Label>
+      <div style={{ fontSize: 11, color: MUTED, marginBottom: 4 }}>
+        {paired
+          ? "Recorded before → recorded after (treatment record)"
+          : "Current diagnosis → treatment record"}
+      </div>
       <div className="wd-num" style={{ fontSize: 22, fontWeight: 700 }}>
         <span style={{ color: MUTED }}>{before}</span>
         <span aria-hidden="true" style={{ margin: "0 8px", color: MUTED }}>
@@ -783,7 +797,7 @@ function ResultSection({ d }: { d: Dataset }) {
       n={5}
       icon="result"
       title="Did it work?"
-      hint="Measured Before/After on a treated copy. Green = improved, red = worse, slate = no clear direction."
+      hint="Current diagnosis (untreated target) vs. the recorded treatment outcome. Green = improved, red = worse, slate = no clear direction."
     >
       {!t || !a ? (
         <Panel>
@@ -807,10 +821,12 @@ function ResultSection({ d }: { d: Dataset }) {
                   ? "Build + test pass (verified)"
                   : "Not verified"}
               </Pill>
-              <span style={{ fontSize: 13, color: MUTED }}>
-                Legacy revival check: build and test both exit 0 on the treated
-                copy.
-              </span>
+              {a.build.after === 0 && a.test.after === 0 && (
+                <span style={{ fontSize: 13, color: MUTED }}>
+                  Legacy revival check: build and test both exit 0 on the
+                  treated copy.
+                </span>
+              )}
             </div>
             <Muted>{t.revival.note}</Muted>
             <p
@@ -836,12 +852,14 @@ function ResultSection({ d }: { d: Dataset }) {
               before={String(a.build.before)}
               after={String(a.build.after)}
               dir={exitDirection(a.build.before, a.build.after)}
+              paired
             />
             <Change
               label="Test exit code"
               before={String(a.test.before)}
               after={String(a.test.after)}
               dir={exitDirection(a.test.before, a.test.after)}
+              paired
             />
             <Change
               label="Death causes (legacy)"
@@ -866,8 +884,11 @@ function ResultSection({ d }: { d: Dataset }) {
             ))}
           </div>
           <Muted>
-            Axes not listed were not re-measured After. Exit codes: 0 is
-            success, so a lower code is better.
+            Only the build and test exit codes are a measured pair inside the
+            treatment record. Death causes, legacy verdict and scores compare
+            the current untreated diagnosis with the recorded outcome. Axes not
+            listed were not re-measured. Exit codes: 0 is success, so a lower
+            code is better.
           </Muted>
         </>
       )}
