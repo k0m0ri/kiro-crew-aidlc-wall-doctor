@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { runEvaluation } from "../core/evaluation.ts";
+import { runAdoptionEvaluation } from "../core/adoption.ts";
 import { runDiagnosis } from "../core/run.ts";
 import { readSnapshots } from "./generate-dashboard-data.ts";
 import {
   ENGINE_PATHS,
   TARGET_PLACEHOLDER,
   checkFreshness,
+  checkNewLayer,
+  checkProvenanceKept,
   checkSnapshot,
   datasetFromSnapshot,
   findAbsolutePaths,
+  findingDetails,
   measure,
   verifySnapshots,
 } from "./snapshot.ts";
@@ -76,7 +79,7 @@ describe("snapshots", () => {
   test("measure() stores the placeholder, not the measured path", () => {
     const dir = process.cwd();
     const now = new Date("2026-01-01T00:00:00Z");
-    const m = measure(runDiagnosis(dir, now), runEvaluation(dir, now));
+    const m = measure(runDiagnosis(dir, now), runAdoptionEvaluation(dir, now));
     assert.equal(m.evaluation.target, TARGET_PLACEHOLDER);
   });
 
@@ -115,5 +118,79 @@ describe("snapshots", () => {
       git: git({ commitExists: () => false }),
     });
     assert.ok(p.some((x) => x.includes("not in this clone")));
+  });
+});
+
+describe("adoption layer and findings detail in the snapshots", () => {
+  const snaps = readSnapshots();
+
+  test("every committed snapshot passes the new-layer checks", () => {
+    for (const s of snaps) {
+      assert.deepEqual(checkNewLayer("x", s), []);
+      assert.deepEqual(checkProvenanceKept("x", s), []);
+    }
+  });
+
+  test("duplicates are marked and add up to the legacy excluded count", () => {
+    for (const s of snaps) {
+      const dup = s.findings.filter((f) => f.scoring === "duplicate").length;
+      assert.equal(dup, s.evaluation.excluded);
+    }
+    const saga = snaps.find((s) => s.display.id === "saga-bus-navigator");
+    assert.ok((saga?.findings ?? []).some((f) => f.scoring === "duplicate"));
+  });
+
+  test("findings carry id, severity and evidence; no absolute path is stored", () => {
+    for (const s of snaps)
+      for (const f of s.findings) {
+        assert.ok(f.id.length > 0);
+        assert.ok(
+          ["death-cause-likely", "sign", "info", "no-material"].includes(
+            f.severity,
+          ),
+        );
+      }
+    assert.deepEqual(findAbsolutePaths(JSON.stringify(snaps)), []);
+  });
+
+  test("the dataset passes the new layer through unchanged", () => {
+    for (const s of snaps) {
+      const d = datasetFromSnapshot(s);
+      assert.equal(d.adoption.verdictKey, s.adoption.verdictKey);
+      assert.deepEqual(d.adoption.barriers, s.adoption.barriers);
+      assert.deepEqual(d.adoption.inventory, s.adoption.inventory);
+      assert.deepEqual(d.findings, s.findings);
+      assert.equal(d.verdictPremise, "legacy-axis-score");
+    }
+  });
+
+  test("checkNewLayer flags an old verdict key, a lost finding mark and a count mismatch", () => {
+    const s = structuredClone(snaps[0] as Snapshot);
+    (s.adoption as { verdictKey: string }).verdictKey = "adopt";
+    s.adoption.counts.total += 1;
+    for (const f of s.findings) f.scoring = "scored";
+    s.diagnosis.death += 1;
+    const p = checkNewLayer("x", s);
+    assert.ok(p.some((x) => x.includes("not a new key")));
+    assert.ok(p.some((x) => x.includes("counts.total")));
+    assert.ok(p.some((x) => x.includes("marked duplicate")));
+    assert.ok(p.some((x) => x.includes("diagnosis counts")));
+  });
+
+  test("checkNewLayer flags missing blocks", () => {
+    const s = structuredClone(snaps[0] as Snapshot) as Partial<Snapshot>;
+    delete s.adoption;
+    delete s.findings;
+    const p = checkNewLayer("x", s as Snapshot);
+    assert.equal(p.length, 2);
+  });
+
+  test("findingDetails marks architecture findings as unscored", () => {
+    const dir = process.cwd();
+    const now = new Date("2026-01-01T00:00:00Z");
+    const diag = runDiagnosis(dir, now);
+    const f = findingDetails(diag, runAdoptionEvaluation(dir, now));
+    for (const x of f.filter((y) => y.axis === "architecture"))
+      assert.equal(x.scoring, "unscored-axis");
   });
 });

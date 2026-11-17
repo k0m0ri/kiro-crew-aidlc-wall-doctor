@@ -7,10 +7,8 @@
 //   --measured-on <YYYY-MM-DD> --out <snapshot.json>
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { runEvaluation } from "../core/evaluation.ts";
-import { runDiagnosis } from "../core/run.ts";
 import { isInside } from "../core/cli.ts";
-import { measure } from "./snapshot.ts";
+import { measureTarget } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 
 const REQUIRED = [
@@ -40,7 +38,7 @@ const out = resolve(o["out"] as string);
 if (isInside(target, out)) throw new Error("--out must be outside the target");
 
 const now = new Date(`${o["measured-on"]}T00:00:00Z`);
-const m = measure(runDiagnosis(target, now), runEvaluation(target, now));
+const m = measureTarget(target, now);
 
 const specsDir = join(target, ".kiro", "specs");
 const specCount = existsSync(specsDir)
@@ -52,6 +50,12 @@ const specCount = existsSync(specsDir)
 const prev: Partial<Snapshot> = existsSync(out)
   ? (JSON.parse(readFileSync(out, "utf8")) as Snapshot)
   : {};
+const ADOPTION_CAVEAT =
+  "The adoption block is a static, provisional evaluation (probes only; the target's code, build and tests were not run and AI-DLC itself was not executed). The evaluation block keeps the legacy premise (5-axis score, dead-project revival).";
+const caveats = [
+  ...(prev.provenance?.caveats ?? []).filter((c) => c !== ADOPTION_CAVEAT),
+  ADOPTION_CAVEAT,
+];
 const snapshot = {
   provenance: {
     repository: o["repo"],
@@ -60,12 +64,14 @@ const snapshot = {
     targetCommit: o["target-commit"],
     targetCommitDate: o["target-commit-date"],
     method:
-      "npm run diagnose / npm run evaluate -- --json on a tarball of main (read-only; the target was never modified)",
-    ...(prev.provenance?.caveats ? { caveats: prev.provenance.caveats } : {}),
+      "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
+    caveats,
   },
   display: prev.display,
   diagnosis: m.diagnosis,
   evaluation: m.evaluation,
+  adoption: m.adoption,
+  findings: m.findings,
   ...(specCount === undefined ? {} : { facts: { specCount } }),
   ...(prev.treatment ? { treatment: prev.treatment } : {}),
 };

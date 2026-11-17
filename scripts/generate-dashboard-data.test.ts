@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { runEvaluation } from "../core/evaluation.ts";
+import { runAdoptionEvaluation } from "../core/adoption.ts";
 import { runDiagnosis } from "../core/run.ts";
 import {
   OUTPUT,
@@ -95,7 +95,7 @@ describe("snapshot transformation against the real engine (healthy-mini)", () =>
         status: "Fixture",
         meta: [],
       },
-      ...measure(runDiagnosis(dir, now), runEvaluation(dir, now)),
+      ...measure(runDiagnosis(dir, now), runAdoptionEvaluation(dir, now)),
     };
     const d = datasetFromSnapshot(snapshot);
     assert.equal(d.counts.death, 0);
