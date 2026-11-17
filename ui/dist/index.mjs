@@ -7,7 +7,7 @@ var l = [
 		id: "dead-memo-cli",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "84a4209",
+			engineCommit: "a9a1194",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -878,7 +878,7 @@ var l = [
 		id: "kiro-mobile-bridge",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "84a4209",
+			engineCommit: "a9a1194",
 			targetCommit: "b4c49bd"
 		},
 		tabLabel: "A: kiro-mobile-bridge",
@@ -3536,7 +3536,7 @@ var l = [
 		id: "saga-bus-navigator",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "84a4209",
+			engineCommit: "a9a1194",
 			targetCommit: "e04b183"
 		},
 		tabLabel: "B: saga-bus-navigator",
@@ -9723,7 +9723,7 @@ var l = [
 		id: "dead-link-cli",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "84a4209",
+			engineCommit: "a9a1194",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
