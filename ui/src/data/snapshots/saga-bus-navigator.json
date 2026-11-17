@@ -2,7 +2,7 @@
   "provenance": {
     "repository": "midnight480/saga-bus-navigator",
     "measuredOn": "2026-11-17",
-    "engineCommit": "42623c8701309fd19d2e2fb46001fdf694a025fa",
+    "engineCommit": "d4199311cfc12765b1d28ea6cc39099a23f05c6a",
     "targetCommit": "e04b1838406b0a9854a0c95327c50d93e119f70c",
     "targetCommitDate": "2026-11-01",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
