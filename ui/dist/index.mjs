@@ -7,7 +7,7 @@ var l = [
 		id: "dead-memo-cli",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "92e7182",
+			engineCommit: "84a4209",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -21,12 +21,12 @@ var l = [
 		],
 		status: "Untreated",
 		counts: {
-			death: 6,
+			death: 5,
 			sign: 9,
 			info: 4,
 			noMaterial: 4
 		},
-		excluded: 3,
+		excluded: 2,
 		scores: {
 			conventions: 0,
 			requirements: 0,
@@ -54,18 +54,18 @@ var l = [
 			verdict: "条件付き可能",
 			provisional: !0,
 			verdictReasons: [
-				"導入を止める障壁 5 件（自動 4 / 人判断 1）、対象固有の未確認 1 件。いずれも下記の作業・確認項目として列挙できる",
+				"導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 1 件。いずれも下記の作業・確認項目として列挙できる",
 				"ツール側の未確認 2 件は全リポジトリ共通の注記であり、判定には使わない",
 				"暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない"
 			],
 			counts: {
-				total: 5,
-				auto: 4,
+				total: 4,
+				auto: 3,
 				human: 1,
 				unconfirmedTarget: 1,
 				unconfirmedTool: 2
 			},
-			c2Statement: "検査した3項目（Node版・モジュール方式・テストFW）に矛盾あり（4 件）。検査範囲外の記述が新しい/古いかは判定していない",
+			c2Statement: "検査した3項目（Node版・モジュール方式・テストFW）に矛盾あり（3 件）。検査範囲外の記述が新しい/古いかは判定していない",
 			barriers: [
 				{
 					key: "C2:.kiro/steering/tech.md:a:- ランタイム: Node.js 16",
@@ -76,13 +76,6 @@ var l = [
 				},
 				{
 					key: "C2:.kiro/steering/tech.md:b:- モジュール形式: CommonJS（`require` / `module.exports` を使用する）",
-					id: "C2",
-					title: "(b) steering は CommonJS と記述しているが実態は ESM",
-					asset: ".kiro/steering/tech.md",
-					remediation: "auto"
-				},
-				{
-					key: "C2:.kiro/steering/tech.md:b:- 言語: TypeScript（`module: \"commonjs\"` でコンパイル）",
 					id: "C2",
 					title: "(b) steering は CommonJS と記述しているが実態は ESM",
 					asset: ".kiro/steering/tech.md",
@@ -314,7 +307,6 @@ var l = [
 					detail: [
 						"C2: (a) steering の Node 16 が実態（engines.node = >=20）と矛盾",
 						"C2: (b) steering は CommonJS と記述しているが実態は ESM",
-						"C2: (b) steering は CommonJS と記述しているが実態は ESM",
 						"C2: (c) steering は Jest を挙げているが、依存は Vitest"
 					],
 					lines: [1, 7],
@@ -511,22 +503,6 @@ var l = [
 					file: ".kiro/steering/tech.md",
 					line: 4,
 					value: "- モジュール形式: CommonJS（`require` / `module.exports` を使用する）"
-				}, {
-					file: "package.json",
-					value: "package.json type = module（tsconfig.json あり）"
-				}]
-			},
-			{
-				axis: "conventions",
-				id: "C2",
-				severity: "death-cause-likely",
-				title: "(b) steering は CommonJS と記述しているが実態は ESM",
-				meaning: "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。",
-				scoring: "duplicate",
-				evidence: [{
-					file: ".kiro/steering/tech.md",
-					line: 5,
-					value: "- 言語: TypeScript（`module: \"commonjs\"` でコンパイル）"
 				}, {
 					file: "package.json",
 					value: "package.json type = module（tsconfig.json あり）"
@@ -868,7 +844,7 @@ var l = [
 				evidence: [{ note: "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する" }]
 			}
 		],
-		notes: ["3 duplicate findings are reported but not counted in the scores (per-check-id deduction caps)."],
+		notes: ["2 duplicate findings are reported but not counted in the scores (per-check-id deduction caps)."],
 		treatment: {
 			proposals: [{
 				id: "t1",
@@ -902,7 +878,7 @@ var l = [
 		id: "kiro-mobile-bridge",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "92e7182",
+			engineCommit: "84a4209",
 			targetCommit: "b4c49bd"
 		},
 		tabLabel: "A: kiro-mobile-bridge",
@@ -3560,7 +3536,7 @@ var l = [
 		id: "saga-bus-navigator",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "92e7182",
+			engineCommit: "84a4209",
 			targetCommit: "e04b183"
 		},
 		tabLabel: "B: saga-bus-navigator",
@@ -9747,7 +9723,7 @@ var l = [
 		id: "dead-link-cli",
 		measurement: {
 			generatedAt: "2026-11-17",
-			engineCommit: "92e7182",
+			engineCommit: "84a4209",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
