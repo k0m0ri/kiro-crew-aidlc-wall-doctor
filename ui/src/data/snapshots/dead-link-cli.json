@@ -2,7 +2,7 @@
   "provenance": {
     "repository": "k0m0ri/dead-link-cli",
     "measuredOn": "2026-11-17",
-    "engineCommit": "63ac9254923ba107af0921259a335b296f23ec3f",
+    "engineCommit": "7a2765c4a5aee3091fc7b0c7cb6919ee6c543a9e",
     "targetCommit": "12b0933968dc0d609415aad532336215501ffb5b",
     "targetCommitDate": "2026-11-11",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
@@ -156,18 +156,18 @@
       "version": "2.11.4",
       "harness": "kiro"
     },
-    "verdictKey": "not-feasible",
-    "verdict": "まだ無理",
+    "verdictKey": "conditional",
+    "verdict": "条件付き可能",
     "provisional": true,
     "verdictReasons": [
-      "移行元ルールの矛盾が多く、memory に載せる前に作り直しが要る: .kiro/steering/tech.md（人判断の C2 障壁 3 件）（人判断の C2 障壁が 1 ファイルに 2 件以上）",
+      "導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 0 件。いずれも下記の作業・確認項目として列挙できる",
       "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない"
     ],
     "decisionRule": "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
     "counts": {
       "total": 4,
-      "auto": 0,
-      "human": 4,
+      "auto": 3,
+      "human": 1,
       "unconfirmedTarget": 0,
       "unconfirmedTool": 0
     },
@@ -185,21 +185,21 @@
         "id": "C2",
         "title": "(a) steering の Node 16 が実態（engines.node = >=20）と矛盾",
         "asset": ".kiro/steering/tech.md",
-        "remediation": "human"
+        "remediation": "auto"
       },
       {
         "key": "C2:.kiro/steering/tech.md:b:- Module system: CommonJS (`require` / `module.exports`)",
         "id": "C2",
         "title": "(b) steering は CommonJS と記述しているが実態は ESM",
         "asset": ".kiro/steering/tech.md",
-        "remediation": "human"
+        "remediation": "auto"
       },
       {
         "key": "C2:.kiro/steering/tech.md:c:- Tests: Jest (`npx jest`)",
         "id": "C2",
         "title": "(c) steering は Jest を挙げているが、依存は Vitest",
         "asset": ".kiro/steering/tech.md",
-        "remediation": "human"
+        "remediation": "auto"
       },
       {
         "key": "C3:.kiro/steering/tech.md",

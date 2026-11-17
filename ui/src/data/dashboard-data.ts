@@ -10,7 +10,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-memo-cli",
     measurement: {
       generatedAt: "2026-11-17",
-      engineCommit: "63ac925",
+      engineCommit: "7a2765c",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -45,6 +45,15 @@ export const DATASETS: Dataset[] = [
         version: "2.11.4",
         harness: "kiro",
       },
+      aidlc: {
+        present: false,
+        version: null,
+        versions: [],
+        mismatch: false,
+        note: null,
+      },
+      decisionRule:
+        "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
       verdictKey: "conditional",
       verdict: "条件付き可能",
       provisional: true,
@@ -202,6 +211,14 @@ export const DATASETS: Dataset[] = [
           note: "AI-DLC 導入とは別枠（Kiro CLI v3 への追従）",
         },
       ],
+      construction: {
+        notes: [
+          "build / test は未実行（静的な痕跡のみ）。通らなくても導入は止まらず、Construction の品質ゲートに効く",
+          "T1 test スクリプトとテストファイルがある",
+          "T3 CI設定が見つからない（テストは自動実行されない）（要確認）",
+          "T4 build スクリプトがある",
+        ],
+      },
       inventory: [
         {
           path: ".kiro/steering/product.md",
@@ -1009,7 +1026,7 @@ export const DATASETS: Dataset[] = [
     id: "kiro-mobile-bridge",
     measurement: {
       generatedAt: "2026-11-17",
-      engineCommit: "63ac925",
+      engineCommit: "7a2765c",
       targetCommit: "b4c49bd",
     },
     tabLabel: "A: kiro-mobile-bridge",
@@ -1042,6 +1059,15 @@ export const DATASETS: Dataset[] = [
         version: "2.11.4",
         harness: "kiro",
       },
+      aidlc: {
+        present: false,
+        version: null,
+        versions: [],
+        mismatch: false,
+        note: null,
+      },
+      decisionRule:
+        "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
       verdictKey: "conditional",
       verdict: "条件付き可能",
       provisional: true,
@@ -1220,6 +1246,14 @@ export const DATASETS: Dataset[] = [
         },
       ],
       kiroFollow: [],
+      construction: {
+        notes: [
+          "build / test は未実行（静的な痕跡のみ）。通らなくても導入は止まらず、Construction の品質ゲートに効く",
+          "T1 test スクリプトもテストファイルも無い（要確認）",
+          "T3 CI設定がある（1件）",
+          "T4 package.json に build スクリプトが無い（要確認）",
+        ],
+      },
       inventory: [
         {
           path: ".kiro/steering/agent.md",
@@ -3801,7 +3835,7 @@ export const DATASETS: Dataset[] = [
     id: "saga-bus-navigator",
     measurement: {
       generatedAt: "2026-11-17",
-      engineCommit: "63ac925",
+      engineCommit: "7a2765c",
       targetCommit: "e04b183",
     },
     tabLabel: "B: saga-bus-navigator",
@@ -3835,6 +3869,15 @@ export const DATASETS: Dataset[] = [
         version: "2.11.4",
         harness: "kiro",
       },
+      aidlc: {
+        present: false,
+        version: null,
+        versions: [],
+        mismatch: false,
+        note: null,
+      },
+      decisionRule:
+        "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
       verdictKey: "conditional",
       verdict: "条件付き可能",
       provisional: true,
@@ -4593,6 +4636,14 @@ export const DATASETS: Dataset[] = [
         },
       ],
       kiroFollow: [],
+      construction: {
+        notes: [
+          "build / test は未実行（静的な痕跡のみ）。通らなくても導入は止まらず、Construction の品質ゲートに効く",
+          "T1 test スクリプトとテストファイルがある",
+          "T3 CI設定がある（2件）",
+          "T4 build スクリプトがある",
+        ],
+      },
       inventory: [
         {
           path: ".kiro/steering/aws-aidlc-rules/core-workflow.md",
@@ -10678,7 +10729,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-link-cli",
     measurement: {
       generatedAt: "2026-11-17",
-      engineCommit: "63ac925",
+      engineCommit: "7a2765c",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -10714,17 +10765,26 @@ export const DATASETS: Dataset[] = [
         version: "2.11.4",
         harness: "kiro",
       },
-      verdictKey: "not-feasible",
-      verdict: "まだ無理",
+      aidlc: {
+        present: false,
+        version: null,
+        versions: [],
+        mismatch: false,
+        note: null,
+      },
+      decisionRule:
+        "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
+      verdictKey: "conditional",
+      verdict: "条件付き可能",
       provisional: true,
       verdictReasons: [
-        "移行元ルールの矛盾が多く、memory に載せる前に作り直しが要る: .kiro/steering/tech.md（人判断の C2 障壁 3 件）（人判断の C2 障壁が 1 ファイルに 2 件以上）",
+        "導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 0 件。いずれも下記の作業・確認項目として列挙できる",
         "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない",
       ],
       counts: {
         total: 4,
-        auto: 0,
-        human: 4,
+        auto: 3,
+        human: 1,
         unconfirmedTarget: 0,
         unconfirmedTool: 0,
       },
@@ -10736,21 +10796,21 @@ export const DATASETS: Dataset[] = [
           id: "C2",
           title: "(a) steering の Node 16 が実態（engines.node = >=20）と矛盾",
           asset: ".kiro/steering/tech.md",
-          remediation: "human",
+          remediation: "auto",
         },
         {
           key: "C2:.kiro/steering/tech.md:b:- Module system: CommonJS (`require` / `module.exports`)",
           id: "C2",
           title: "(b) steering は CommonJS と記述しているが実態は ESM",
           asset: ".kiro/steering/tech.md",
-          remediation: "human",
+          remediation: "auto",
         },
         {
           key: "C2:.kiro/steering/tech.md:c:- Tests: Jest (`npx jest`)",
           id: "C2",
           title: "(c) steering は Jest を挙げているが、依存は Vitest",
           asset: ".kiro/steering/tech.md",
-          remediation: "human",
+          remediation: "auto",
         },
         {
           key: "C3:.kiro/steering/tech.md",
@@ -10803,6 +10863,14 @@ export const DATASETS: Dataset[] = [
         },
       ],
       kiroFollow: [],
+      construction: {
+        notes: [
+          "build / test は未実行（静的な痕跡のみ）。通らなくても導入は止まらず、Construction の品質ゲートに効く",
+          "T1 test スクリプトとテストファイルがある",
+          "T3 CI設定が見つからない（テストは自動実行されない）（要確認）",
+          "T4 build スクリプトがある",
+        ],
+      },
       inventory: [
         {
           path: ".kiro/steering/product.md",
