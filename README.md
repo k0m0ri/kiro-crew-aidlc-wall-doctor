@@ -18,7 +18,7 @@ A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). What gets res
 ### Known issues
 
 - **Claude automatic review is failing.** Since 2026-11-17, runs of `claude-review.yml` have repeatedly ended with an execution error (`is_error`), and no review output has been produced. Until it is fixed, merges are decided from the `gate` / `zizmor` CI results and a coordinator review against the raw diff.
-- The cause has not been identified. To isolate it, a change that resets the model setting in the Claude workflows to the default (a revert of PR #53) is in progress as PR #60, which is open and not yet merged.
+- The cause has not been identified. To isolate it, the model pin in the Claude workflows was reverted to the default via PR #60 (merged into `main` on 2026-11-17). Whether the Claude review runs successfully after the revert has not been confirmed yet: as of this writing, `claude-review.yml` has no runs after the merge.
 
 ## Premise
 
