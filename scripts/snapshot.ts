@@ -167,6 +167,8 @@ export const ENGINE_PATHS = [
   // treat.ts supplies TECH_MD / splitTechSections to the inventory, so it
   // shapes the adoption block.
   "core/treat.ts",
+  // The checks take Finding.meaning from the definitions (Issue #74).
+  "core/definitions.ts",
   // snapshot.ts builds the findings block (findingDetails) and the adoption
   // pass-through, so it is an engine input too. Tests stay excluded.
   "scripts/snapshot.ts",
