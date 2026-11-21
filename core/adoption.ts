@@ -58,11 +58,47 @@ export const PROVISIONAL_NOTE =
 export interface Barrier {
   /** Stable key (no line numbers, so it survives rewrites). */
   key: string;
-  /** Source check id (C2, C3, R3, H4, A2). */
+  /** Source check id: one of BARRIER_KINDS (C2, C3, R3, H4, A2). */
   id: string;
   title: string;
   asset?: string;
   remediation: "auto" | "human";
+}
+
+/** Barrier taxonomy: the source check ids deriveBarriers can emit (in display order). */
+export const BARRIER_KINDS = ["C2", "C3", "R3", "H4", "A2"] as const;
+export type BarrierKind = (typeof BARRIER_KINDS)[number];
+
+/** Barrier counts of one diagnosis, by kind (every kind present, 0 when absent). */
+export interface BarrierCounts {
+  total: number;
+  auto: number;
+  human: number;
+  byKind: Record<BarrierKind, number>;
+}
+
+const isBarrierKind = (id: string): id is BarrierKind =>
+  (BARRIER_KINDS as readonly string[]).includes(id);
+
+/** Counts barriers by kind. Throws on an id outside BARRIER_KINDS (taxonomy drift). */
+export function countBarriers(barriers: readonly Barrier[]): BarrierCounts {
+  const byKind = Object.fromEntries(BARRIER_KINDS.map((k) => [k, 0])) as Record<
+    BarrierKind,
+    number
+  >;
+  let auto = 0;
+  for (const b of barriers) {
+    if (!isBarrierKind(b.id))
+      throw new Error(`barrier kind outside BARRIER_KINDS: ${b.id}`);
+    byKind[b.id]++;
+    if (b.remediation === "auto") auto++;
+  }
+  return {
+    total: barriers.length,
+    auto,
+    human: barriers.length - auto,
+    byKind,
+  };
 }
 
 export interface LostItem {

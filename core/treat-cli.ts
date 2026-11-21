@@ -2,6 +2,13 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  AIDLC_BASELINE_VERSION,
+  BARRIER_KINDS,
+  TARGET_HARNESS,
+  countBarriers,
+  runAdoptionEvaluation,
+} from "./adoption.ts";
 import { isInside } from "./cli.ts";
 import type { CliIO } from "./cli.ts";
 import { countBySeverity } from "./report.ts";
@@ -18,12 +25,12 @@ import {
 import type { PlanOptions, Treatment, TreatmentPlan } from "./treat.ts";
 import type { DiagnosisResult } from "./types.ts";
 import type { EvaluationResult } from "./evaluation.ts";
-import { runAdoptionEvaluation } from "./adoption.ts";
 import type {
   AdoptionCounts,
   AdoptionResult,
   AdoptionVerdictKey,
   Barrier,
+  BarrierCounts,
 } from "./adoption.ts";
 
 export const USAGE =
@@ -100,12 +107,27 @@ export function verifyCopy(dir: string, run: StepRunner): StepResult[] {
   return steps;
 }
 
+/**
+ * Adoption barriers of a directory: the diagnosis is re-run (read-only) and
+ * the barriers are counted by kind. Static probes only, so provisional.
+ */
+export function measureBarriers(
+  dir: string,
+  now: Date = new Date(),
+): BarrierCounts {
+  return countBarriers(runAdoptionEvaluation(dir, now).adoption.barriers);
+}
+
 export interface ReportInput {
   target: string;
   copyDir: string;
   generatedAt: string;
   diagnosis: DiagnosisResult;
   evaluation: EvaluationResult;
+  /** Barriers of the pristine scratch copy (before any treatment). */
+  beforeBarriers: BarrierCounts;
+  /** Barriers of the treated copy (diagnosis re-run after treatment). */
+  afterBarriers: BarrierCounts;
   beforeSteps: StepResult[];
   applied: Treatment[];
   notApplied: Treatment[];
@@ -144,6 +166,11 @@ function summary(d: DiagnosisResult, e: EvaluationResult): string[] {
   ];
 }
 
+function barrierLine(c: BarrierCounts): string {
+  const kinds = BARRIER_KINDS.map((k) => `${k}=${c.byKind[k]}`).join(", ");
+  return `- Adoption barriers (static probes, provisional; baseline AI-DLC ${AIDLC_BASELINE_VERSION}, harness ${TARGET_HARNESS}): total=${c.total} (auto=${c.auto}, human=${c.human}; ${kinds})`;
+}
+
 export function renderTreatmentReport(r: ReportInput): string {
   const L: string[] = [
     "# Treatment Report",
@@ -157,6 +184,7 @@ export function renderTreatmentReport(r: ReportInput): string {
     "Measured on a pristine scratch copy of the target (before any treatment).",
     "",
     ...summary(r.diagnosis, r.evaluation),
+    barrierLine(r.beforeBarriers),
     "",
     ...stepTable(r.beforeSteps),
     ...stepOutput(r.beforeSteps),
@@ -227,6 +255,7 @@ export function renderTreatmentReport(r: ReportInput): string {
     "Measured by running the commands below inside the treated copy. Values are measured results only; nothing here is a projection.",
     "",
     ...summary(r.afterDiagnosis, r.afterEvaluation),
+    barrierLine(r.afterBarriers),
     "",
     ...stepTable(r.afterSteps),
     ...stepOutput(r.afterSteps),
@@ -249,6 +278,25 @@ export function renderTreatmentReport(r: ReportInput): string {
 /** Prefix of the one-line JSON result printed after an applied run (read by the dashboard). */
 export const RESULT_MARKER = "WALL_DOCTOR_RESULT";
 export const RESULT_SCHEMA = "wall-doctor/treatment-result@1";
+/**
+ * Version of the `barriers` block inside the result. It is versioned on its
+ * own so the envelope (RESULT_SCHEMA) stays readable by consumers that only
+ * know build/test: the block is additive and they ignore unknown keys.
+ */
+export const BARRIER_RESULT_SCHEMA = "wall-doctor/treatment-barriers@1";
+
+/** Barrier state before and after treatment, from the same run. */
+export interface TreatmentBarriersJson {
+  schema: typeof BARRIER_RESULT_SCHEMA;
+  /** The reference the barriers are judged against. */
+  baseline: { version: string; harness: string };
+  /** Always true: the barriers come from static probes, not from running AI-DLC. */
+  provisional: true;
+  /** Diagnosis of the pristine scratch copy (before any treatment). */
+  before: BarrierCounts;
+  /** Diagnosis re-run on the treated copy. */
+  after: BarrierCounts;
+}
 
 export interface TreatmentResultJson {
   schema: typeof RESULT_SCHEMA;
@@ -260,6 +308,7 @@ export interface TreatmentResultJson {
   before: { build: number; test: number };
   /** Exit codes measured inside the treated copy. */
   after: { build: number; test: number };
+  barriers: TreatmentBarriersJson;
   revivalVerified: boolean;
   generatedAt: string;
 }
@@ -276,6 +325,8 @@ export function treatmentResultLine(r: {
   notApplied: Treatment[];
   beforeSteps: StepResult[];
   afterSteps: StepResult[];
+  beforeBarriers: BarrierCounts;
+  afterBarriers: BarrierCounts;
   generatedAt: string;
 }): string {
   const after = {
@@ -293,6 +344,13 @@ export function treatmentResultLine(r: {
       test: exitOf(r.beforeSteps, "test"),
     },
     after,
+    barriers: {
+      schema: BARRIER_RESULT_SCHEMA,
+      baseline: { version: AIDLC_BASELINE_VERSION, harness: TARGET_HARNESS },
+      provisional: true,
+      before: r.beforeBarriers,
+      after: r.afterBarriers,
+    },
     revivalVerified: after.build === 0 && after.test === 0,
     generatedAt: r.generatedAt,
   };
@@ -510,9 +568,16 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
     );
     const evaluation = runEvaluation(target, now);
     scratch = makeScratchCopy(target);
+    // Both sides are diagnosed on a copy made by the same copyRepo, before
+    // any install, so only the approved edits differ between them.
+    const beforeBarriers = measureBarriers(scratch, now);
+    const afterBarriers = measureBarriers(result.copyDir, now);
     const beforeSteps = runBuildSteps(scratch, run);
     const afterSteps = verifyCopy(result.copyDir, run);
     for (const s of afterSteps) io.out(`  after: ${s.name} exit ${s.exitCode}`);
+    io.out(
+      `  barriers (static, provisional): before ${beforeBarriers.total} -> after ${afterBarriers.total}`,
+    );
     io.out(
       treatmentResultLine({
         target,
@@ -521,6 +586,8 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         notApplied: result.notApplied,
         beforeSteps,
         afterSteps,
+        beforeBarriers,
+        afterBarriers,
         generatedAt: now.toISOString(),
       }),
     );
@@ -531,6 +598,8 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         generatedAt: now.toISOString(),
         diagnosis,
         evaluation,
+        beforeBarriers,
+        afterBarriers,
         beforeSteps,
         applied: result.applied,
         notApplied: result.notApplied,
