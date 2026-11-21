@@ -40,6 +40,7 @@ import {
   DIRECTION_TONE,
   DIRECTION_WORD,
   REMEDIATION_VIEW,
+  REFERENCE_SOURCE,
   TRUST_KEYS,
   TRUST_VIEW,
   classCounts,
@@ -53,6 +54,7 @@ import {
   verdictSummary,
   type DeltaGroup,
   type DeltaRow,
+  type RowSource,
   type Tone,
   type Trust,
 } from "./view";
@@ -431,7 +433,6 @@ function MiniVerdictBar({ d, visible }: { d: Dataset; visible: boolean }) {
         data-testid="mini-verdict"
         data-visible={visible ? "true" : "false"}
         aria-hidden={visible ? undefined : true}
-        role="status"
         aria-label="Adoption verdict summary"
       >
         <strong style={{ color: "var(--text-strong, var(--text))" }}>
@@ -1306,7 +1307,39 @@ function TrustLegend() {
           <span style={{ color: MUTED }}>{TRUST_VIEW[k].meaning}</span>
         </div>
       ))}
+      <div
+        style={{
+          display: "flex",
+          gap: 10,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
+        <ReferenceSource />
+        <span style={{ color: MUTED }}>{REFERENCE_SOURCE.meaning}</span>
+      </div>
     </div>
+  );
+}
+
+/** Legacy rows: plain text, deliberately not one of the trust badges. */
+function ReferenceSource() {
+  return (
+    <span
+      data-source="reference"
+      title={REFERENCE_SOURCE.meaning}
+      style={{ fontSize: 12, fontWeight: 600, color: MUTED }}
+    >
+      {REFERENCE_SOURCE.label}
+    </span>
+  );
+}
+
+function RowSourceCell({ source }: { source: RowSource }) {
+  return source === "reference" ? (
+    <ReferenceSource />
+  ) : (
+    <TrustBadge trust={source} />
   );
 }
 
@@ -1341,7 +1374,7 @@ function DeltaTable({ rows }: { rows: DeltaRow[] }) {
             <th scope="col" className="wd-n">
               Δ
             </th>
-            <th scope="col">Target commit · recorded</th>
+            <th scope="col">Where the values come from</th>
           </tr>
         </thead>
         <tbody>
@@ -1353,10 +1386,10 @@ function DeltaTable({ rows }: { rows: DeltaRow[] }) {
                 <td colSpan={6}>{DELTA_GROUP_TITLE[g]}</td>
               </tr>,
               ...rs.map((r) => (
-                <tr key={r.key} data-trust={r.trust}>
+                <tr key={r.key} data-source={r.source}>
                   <th scope="row">{r.metric}</th>
                   <td>
-                    <TrustBadge trust={r.trust} />
+                    <RowSourceCell source={r.source} />
                   </td>
                   <td className="wd-n" style={{ color: MUTED }}>
                     {r.before}

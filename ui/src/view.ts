@@ -264,18 +264,31 @@ export function numericDelta(before: unknown, after: unknown): string {
 
 export type DeltaGroup = "live" | "relayed" | "record" | "legacy";
 
+/**
+ * Source shown on a Results row: one of the three trust badges, or
+ * "reference" for legacy rows whose two sides come from different places
+ * (Before: current diagnosis, After: treatment record). Not a trust badge.
+ */
+export type RowSource = Trust | "reference";
+
+export const REFERENCE_SOURCE = {
+  label: "Reference",
+  meaning:
+    "Legacy rows: Before is the current diagnosis, After is the treatment record. Not a measured pair.",
+} as const;
+
 export interface DeltaRow {
   key: string;
   group: DeltaGroup;
   metric: string;
-  trust: Trust;
+  source: RowSource;
   before: string;
   after: string;
   /** Absent for unverified rows: no direction is claimed. */
   direction?: Direction;
   /** Signed difference, "" when not numeric, NO_VALUE when unverified. */
   delta: string;
-  /** Target commit and when the values were recorded, on the same row. */
+  /** Where the values come from (snapshot date and target commit, or the live run), on the same row. */
   provenance: string;
 }
 
@@ -303,7 +316,7 @@ export function deltaRows(
   const rows: DeltaRow[] = [];
   const exitRow = (
     group: DeltaGroup,
-    trust: Trust,
+    source: RowSource,
     name: "build" | "test",
     before: number,
     after: number,
@@ -312,7 +325,7 @@ export function deltaRows(
     key: `${group}-${name}`,
     group,
     metric: name === "build" ? "Build exit code" : "Test exit code",
-    trust,
+    source,
     before: String(before),
     after: String(after),
     direction: exitDirection(before, after),
@@ -334,7 +347,7 @@ export function deltaRows(
         key: `relayed-${name}`,
         group: "relayed",
         metric: name === "build" ? "Build exit code" : "Test exit code",
-        trust: "relayed",
+        source: "relayed",
         before: NO_VALUE,
         after: NO_VALUE,
         delta: NO_VALUE,
@@ -345,7 +358,13 @@ export function deltaRows(
   const t = d.treatment;
   if (!t) return rows;
   const a = t.after;
-  const p = `target ${d.measurement.targetCommit} · recorded ${d.measurement.generatedAt}`;
+  // The treatment record has no date or commit of its own. It is generated and
+  // committed together with the diagnosis snapshot, so the snapshot's date and
+  // target commit are shown, labelled as the snapshot's (not as "recorded at").
+  const snap = `snapshot ${d.measurement.generatedAt} · target ${d.measurement.targetCommit}`;
+  const p = snap;
+  // Legacy rows compare two sources: name both sides.
+  const lp = `current diagnosis → treatment record · ${snap}`;
   rows.push(
     exitRow("record", "recorded", "build", a.build.before, a.build.after, p),
   );
@@ -356,35 +375,35 @@ export function deltaRows(
     key: "legacy-death",
     group: "legacy",
     metric: "Death causes (legacy)",
-    trust: "recorded",
+    source: "reference",
     before: String(d.counts.death),
     after: String(a.deathCount),
     direction: countDirection(d.counts.death, a.deathCount),
     delta: numericDelta(d.counts.death, a.deathCount),
-    provenance: p,
+    provenance: lp,
   });
   rows.push({
     key: "legacy-verdict",
     group: "legacy",
     metric: "Legacy verdict",
-    trust: "recorded",
+    source: "reference",
     before: d.verdict,
     after: a.verdict,
     direction: verdictDirection(d.verdict, a.verdict),
     delta: "",
-    provenance: p,
+    provenance: lp,
   });
   for (const k of AXIS_KEYS.filter((k) => k in a.scores))
     rows.push({
       key: `legacy-${k}`,
       group: "legacy",
       metric: `${AXIS_LABELS[k]} score (legacy)`,
-      trust: "recorded",
+      source: "reference",
       before: scoreText(d.scores[k]),
       after: scoreText(a.scores[k]),
       direction: scoreDirection(d.scores[k], a.scores[k]),
       delta: numericDelta(d.scores[k], a.scores[k]),
-      provenance: p,
+      provenance: lp,
     });
   return rows;
 }

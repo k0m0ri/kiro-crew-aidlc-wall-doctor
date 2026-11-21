@@ -7,6 +7,7 @@ import {
   ADOPTION_VERDICT_VIEW,
   DIRECTION_TONE,
   NO_VALUE,
+  REFERENCE_SOURCE,
   TRUST_KEYS,
   TRUST_VIEW,
   classCounts,
@@ -236,19 +237,21 @@ test("numeric delta is signed and empty for non-numbers", () => {
   assert.equal(numericDelta("too early", "ready"), "");
 });
 
-test("delta rows: recorded pairs carry target commit and recorded date on the row", () => {
+test("delta rows: record rows show the snapshot's date and target commit, labelled as the snapshot's", () => {
   const d = byId("dead-memo-cli");
   const rows = deltaRows(d);
   const build = rows.find((r) => r.key === "record-build")!;
   assert.deepEqual(
-    [build.before, build.after, build.delta, build.direction, build.trust],
+    [build.before, build.after, build.delta, build.direction, build.source],
     ["2", "0", "−2", "improved", "recorded"],
   );
   const testRow = rows.find((r) => r.key === "record-test")!;
   assert.deepEqual([testRow.delta, testRow.direction], ["±0", "unchanged"]);
-  for (const r of rows) {
-    assert.ok(r.provenance.includes(d.measurement.targetCommit), r.key);
-    assert.ok(r.provenance.includes(d.measurement.generatedAt), r.key);
+  const snap = `snapshot ${d.measurement.generatedAt} · target ${d.measurement.targetCommit}`;
+  for (const r of rows.filter((x) => x.group === "record")) {
+    assert.equal(r.provenance, snap, r.key);
+    // The treatment record has no date of its own: never "recorded <date>".
+    assert.doesNotMatch(r.provenance, /recorded/);
   }
   // Only re-measured axes are listed (dead-memo-cli: conventions).
   assert.deepEqual(
@@ -259,6 +262,24 @@ test("delta rows: recorded pairs carry target commit and recorded date on the ro
   assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
 });
 
+test("delta rows: legacy rows are Reference, not Recorded, and name both sides", () => {
+  const d = byId("dead-link-cli");
+  const legacy = deltaRows(d).filter((r) => r.group === "legacy");
+  assert.ok(legacy.length > 0);
+  const snap = `snapshot ${d.measurement.generatedAt} · target ${d.measurement.targetCommit}`;
+  for (const r of legacy) {
+    assert.equal(r.source, "reference", r.key);
+    assert.equal(
+      r.provenance,
+      `current diagnosis → treatment record · ${snap}`,
+      r.key,
+    );
+  }
+  // "reference" is not one of the three trust badges.
+  assert.ok(!(TRUST_KEYS as readonly string[]).includes("reference"));
+  assert.equal(REFERENCE_SOURCE.label, "Reference");
+});
+
 test("delta rows: unverified (relayed) rows show no numbers and no direction", () => {
   const d = byId("dead-memo-cli");
   const relayed = deltaRows(d, undefined, liveResult()).filter(
@@ -266,7 +287,7 @@ test("delta rows: unverified (relayed) rows show no numbers and no direction", (
   );
   assert.equal(relayed.length, 2);
   for (const r of relayed) {
-    assert.equal(r.trust, "relayed");
+    assert.equal(r.source, "relayed");
     assert.deepEqual(
       [r.before, r.after, r.delta],
       [NO_VALUE, NO_VALUE, NO_VALUE],
@@ -292,7 +313,7 @@ test("delta rows: a live measurement replaces the relayed claim and claims no ta
       r.after,
       r.delta,
       r.direction,
-      r.trust,
+      r.source,
     ]),
     [
       ["Build exit code", "2", "0", "−2", "improved", "live"],
@@ -303,6 +324,26 @@ test("delta rows: a live measurement replaces the relayed claim and claims no ta
     assert.ok(!r.provenance.includes(d.measurement.targetCommit));
     assert.ok(r.provenance.includes("2026-11-21T10:00:00Z"));
   }
+});
+
+test("delta rows: a live measurement without a treatment record gives only live rows", () => {
+  const d = byId("kiro-mobile-bridge");
+  assert.equal(d.treatment, undefined);
+  const rows = deltaRows(d, liveResult());
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.group, r.source]),
+    [
+      ["live-build", "live", "live"],
+      ["live-test", "live", "live"],
+    ],
+  );
+});
+
+test("mini verdict bar is not a live region", () => {
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  const bar = src.slice(src.indexOf("function MiniVerdictBar"));
+  const body = bar.slice(0, bar.indexOf("\nfunction "));
+  assert.doesNotMatch(body, /role="status"|aria-live/);
 });
 
 test("App.tsx uses theme tokens only: no color literals, no round charts", () => {
