@@ -1,15 +1,33 @@
 // Every Kiro Crew Gateway call the dashboard makes lives in this file, so the
 // REST paths and response shapes can be adjusted on a real runtime in one place.
 //
-// Source of the paths: KiroCrew docs/app-kit/api-reference.md ("Required
-// permissions" of the embedded chat, "Approvals") and the dashboard's own
-// ChatEmbed. All of them sit under "/api/chat" (declared in app.json):
-//   POST /api/chat/slots                  createSlot(name, agent)
+// Sources (KiroCrew v0.13.0, tag commit b8a44bd): docs/app-kit/api-reference.md
+// ("Required permissions and limitations", "Host Sessions", "Approvals") and,
+// where the docs name a shape without spelling it out, the Gateway and SDK code
+// the docs point to (paths below). All calls sit under "/api/chat" (app.json):
+//   GET  /api/chat/slots                  listSlots(): array of slot rows
+//   POST /api/chat/slots                  createSlot(name, agent): a slot row with `key`
 //   POST /api/chat                        sendMessage(slot, message)
-//   GET  /api/chat/slots/{slot}?limit=N   getSlotHistory(slot)
+//   GET  /api/chat/slots/{slot}?limit=N   getSlotHistory(slot): `{messages, total}`
 //   POST /api/chat/slots/{slot}/approve   approveAction / rejectAction(slot, task)
-// A slot's own tool prompts are permission rows in its history; the global
-// GET /api/approvals list carries background approvals only (empty for an app).
+// The docs say an app reads a slot's pending requests from its history (the
+// global GET /api/approvals list carries background approvals only, empty for an
+// app). Shapes, as the v0.13.0 code builds them:
+// - History row of a tool prompt: `role: "permission"`, `content` = the tool
+//   TITLE (not the tool name), `cls` = the row's JSON fields as a string, and
+//   `meta` = those fields parsed plus the row's delivery id `mid`
+//   (dashboard/chat_utils_display.py _prepare_messages, _carry_row_mid). The
+//   fields are written by dashboard/chat_turn/permission_prompt.py: `request_id`,
+//   `tool_input`, `tool_title`, `tool_kind`, `is_shell` ("1"), `tool_name` when
+//   known, and `resolved` once decided. A row is pending while `resolved` is
+//   falsy (the client's own `!meta.resolved`, store/chat/selectors.ts).
+// - Slot row (GET /api/chat/slots): `pending_approval_info` = `{origin:
+//   "native" | "coordinator", request_id, request_mid?, request_instance?, tool,
+//   tool_input, tool_kind}` (dashboard/slot_projection.py; typed in
+//   website/src/types/index.chat.ts). A coordinator approval writes no history
+//   row, so this is the only place it shows.
+// - Approve body: `{action, origin: "native", request_id, request_mid}`; an app
+//   token also needs `permissions.sessionApproval` (api-reference.md).
 //
 // This module does no React work: it takes the client `useAppApi()` returns,
 // so tests can pass a fake.
@@ -42,19 +60,31 @@ export interface HistoryRow {
   meta: Record<string, unknown>;
 }
 
-/** A tool action waiting for a human decision (a permission row). */
+/** Where a pending approval was read from. */
+export type ApprovalSource = "history" | "slot-list";
+
+/** A tool action waiting for a human decision. */
 export interface PendingApproval {
   slot: string;
-  /** Request id (`meta.approval_id`), the `task` of approveAction(slot, task). */
+  /** Request id (`request_id`, or `approval_id` in the client-store shape), the `task` of approveAction(slot, task). */
   id: string;
-  /** Delivery id of the permission row; binds the decision to this one request. */
+  /** Delivery id of the permission row (`mid` / `request_mid`); binds the decision to this one request. Empty when unknown. */
   mid: string;
-  /** Tool name (row content), e.g. "shell". */
+  /** Tool identity used to classify the action (`tool_name`, "shell" for `is_shell`, else the row content). */
   tool: string;
+  /** What the Gateway shows as the tool (the row content: a title). */
+  title: string;
   /** The command or input the tool will run, as the Gateway shows it. */
   input: string;
-  /** Row index in the history read. */
+  /** Row index in the history read; -1 for an approval read from the slot list only. */
   index: number;
+  source: ApprovalSource;
+  origin: "native" | "coordinator";
+  /**
+   * The slot approve route can decide it from here: a native request with its
+   * delivery id. Anything else is shown but decided in the Crew chat.
+   */
+  decidable: boolean;
 }
 
 export type Decision = "approved" | "rejected";
@@ -65,6 +95,8 @@ export interface Gateway {
   /** createSlot(name, agent) then sendMessage(slot, prompt); resolves to the slot key. */
   startSession(name: string, agent: string, prompt: string): Promise<string>;
   readHistory(slot: string): Promise<HistoryRow[]>;
+  /** This slot's row from the slot list (null when it is not listed). */
+  readSlotRow(slot: string): Promise<Record<string, unknown> | null>;
   approveAction(a: PendingApproval): Promise<void>;
   rejectAction(a: PendingApproval): Promise<void>;
 }
@@ -77,6 +109,18 @@ function record(v: unknown): Record<string, unknown> {
     : {};
 }
 
+/** A JSON object given as an object or as its string form; {} otherwise. */
+function jsonRecord(v: unknown): Record<string, unknown> {
+  if (typeof v !== "string") return record(v);
+  const t = v.trim();
+  if (!t.startsWith("{")) return {};
+  try {
+    return record(JSON.parse(t));
+  } catch {
+    return {};
+  }
+}
+
 /** Slot key from the create response (`key`; older shapes `slot` / `name` / `id`). */
 export function slotKeyOf(created: unknown, fallback: string): string {
   const c = record(created);
@@ -85,22 +129,25 @@ export function slotKeyOf(created: unknown, fallback: string): string {
   );
 }
 
-/** Rows from `GET /api/chat/slots/{slot}` (`{messages: [...]}` or a bare array). */
+/**
+ * Rows from `GET /api/chat/slots/{slot}`: `{messages: [...]}` (documented) or a
+ * bare array (older). A row's `role` may come as `type` (the stream-chunk shape,
+ * chat_utils.py _build_stream_chunk). Its fields are `meta` merged over the
+ * parsed `cls` JSON: the emitted row has both merged already, while a stored or
+ * live-frame row keeps the request fields in `cls` and only `mid` in `meta`.
+ */
 export function historyRows(body: unknown): HistoryRow[] {
   const list = Array.isArray(body) ? body : record(body).messages;
   if (!Array.isArray(list)) return [];
   return list.map((m, index) => {
     const r = record(m);
-    let meta = record(r.meta);
-    // A row whose meta is still the stored JSON string (`cls`).
-    if (Object.keys(meta).length === 0 && typeof r.cls === "string") {
-      try {
-        meta = record(JSON.parse(r.cls));
-      } catch {
-        meta = {};
-      }
-    }
-    return { index, role: str(r.role), content: str(r.content), meta };
+    const meta = { ...jsonRecord(r.cls), ...record(r.meta) };
+    return {
+      index,
+      role: str(r.role) || str(r.type),
+      content: str(r.content),
+      meta,
+    };
   });
 }
 
@@ -122,7 +169,29 @@ export function commandText(input: unknown): string {
   return t;
 }
 
-/** Permission rows that are still waiting (no `resolved` decision recorded). */
+const truthy = (v: unknown) => v === true || v === 1 || v === "1";
+
+/** Tool identity of a permission row: the trusted `tool_name`, "shell" for a shell call, else the row content. */
+function toolOf(meta: Record<string, unknown>, content: string): string {
+  return (
+    str(meta.tool_name) ||
+    (truthy(meta.is_shell) ? "shell" : "") ||
+    str(meta.tool) ||
+    content
+  );
+}
+
+function inputOf(meta: Record<string, unknown>): string {
+  for (const k of ["tool_input", "input", "full_command"]) {
+    const v = meta[k];
+    if (v === undefined || v === null || v === "") continue;
+    const c = commandText(v);
+    if (c) return c;
+  }
+  return "";
+}
+
+/** Permission rows still waiting: `resolved` is falsy (the Gateway's own rule). */
 export function pendingApprovals(
   rows: HistoryRow[],
   slot: string,
@@ -130,21 +199,112 @@ export function pendingApprovals(
   const out: PendingApproval[] = [];
   for (const r of rows) {
     if (r.role !== "permission") continue;
-    if (r.meta.resolved !== undefined && r.meta.resolved !== null) continue;
-    const id = str(r.meta.approval_id) || str(r.meta.request_id);
-    const mid = str(r.meta.mid);
-    // Without a delivery id the row has no live request behind it.
-    if (!id || !mid) continue;
+    const m = r.meta;
+    if (m.resolved) continue;
+    const id = str(m.approval_id) || str(m.request_id);
+    // Without a request id nothing can name the request.
+    if (!id) continue;
+    const mid = str(m.mid) || str(m.request_mid);
+    // Every history row is the slot's own (native) request: the v0.13.0 row
+    // fields carry no origin, and a coordinator approval writes no row (it
+    // shows only in the slot list, see slotPendingApproval).
     out.push({
       slot,
       id,
       mid,
-      tool: r.content,
-      input: commandText(r.meta.tool_input ?? r.meta.input),
+      tool: toolOf(m, r.content),
+      title: str(m.tool_title) || r.content,
+      input: inputOf(m),
       index: r.index,
+      source: "history",
+      origin: "native",
+      decidable: mid !== "",
     });
   }
   return out;
+}
+
+/** This slot's row in a `GET /api/chat/slots` body (an array; `{slots: [...]}` tolerated). */
+export function slotRowOf(
+  body: unknown,
+  slot: string,
+): Record<string, unknown> | null {
+  const list = Array.isArray(body) ? body : record(body).slots;
+  if (!Array.isArray(list)) return null;
+  for (const x of list) {
+    const r = record(x);
+    if (str(r.key) === slot || str(r.slot) === slot) return r;
+  }
+  return null;
+}
+
+/**
+ * The approval a slot row says it waits on (`pending_approval_info`). Its
+ * `tool` is the row title, so the tool identity is left empty: an approval
+ * known only from here is never approvable from the dashboard.
+ */
+export function slotPendingApproval(
+  row: Record<string, unknown> | null,
+  slot: string,
+): PendingApproval | null {
+  if (!row) return null;
+  const info = record(row.pending_approval_info);
+  const id = str(info.request_id) || str(info.approval_id);
+  if (!id) return null;
+  const origin = info.origin === "coordinator" ? "coordinator" : "native";
+  const mid = origin === "native" ? str(info.request_mid) : "";
+  return {
+    slot,
+    id,
+    mid,
+    tool: "",
+    title: str(info.tool),
+    input: commandText(info.tool_input),
+    index: -1,
+    source: "slot-list",
+    origin,
+    decidable: origin === "native" && mid !== "",
+  };
+}
+
+/**
+ * Pending approvals from the history, plus the one the slot list names when no
+ * history row carries its request id. When the history row for that id has no
+ * delivery id but the slot list gives a native `request_mid` (the Gateway's own
+ * live instance of that request), the row takes it, so the card is decidable.
+ * The history row keeps its tool identity: the slot list never supplies one.
+ */
+export function mergePending(
+  fromHistory: PendingApproval[],
+  fromSlot: PendingApproval | null,
+): PendingApproval[] {
+  if (!fromSlot) return fromHistory;
+  if (!fromHistory.some((a) => a.id === fromSlot.id))
+    return [...fromHistory, fromSlot];
+  const slotMid =
+    fromSlot.origin === "native" && fromSlot.mid ? fromSlot.mid : "";
+  if (!slotMid) return fromHistory;
+  return fromHistory.map((a) =>
+    a.id === fromSlot.id && !a.mid
+      ? { ...a, mid: slotMid, decidable: true }
+      : a,
+  );
+}
+
+/** What a history read held, shown in the panel so a device re-test can tell "no rows" from "no match". */
+export interface HistoryStats {
+  rows: number;
+  permissionRows: number;
+  pendingRows: number;
+}
+
+export function historyStats(rows: HistoryRow[]): HistoryStats {
+  const perms = rows.filter((r) => r.role === "permission");
+  return {
+    rows: rows.length,
+    permissionRows: perms.length,
+    pendingRows: perms.filter((r) => !r.meta.resolved).length,
+  };
 }
 
 /** Text a row carries that a command's output can appear in (content, meta.output). */
@@ -163,15 +323,17 @@ export function isToolOutputRow(r: HistoryRow): boolean {
 }
 
 export function createGateway(api: ApiClient): Gateway {
-  const decide = (a: PendingApproval, action: Decision) =>
-    api
-      .post(GATEWAY_PATHS.approve(a.slot), {
-        action,
-        origin: "native",
-        request_id: a.id,
-        request_mid: a.mid,
-      })
-      .then(() => undefined);
+  const decide = async (a: PendingApproval, action: Decision) => {
+    // Only a native request with its delivery id names one live card.
+    if (!a.decidable || a.origin !== "native" || !a.mid)
+      throw new Error("this approval can only be decided in the Crew chat");
+    await api.post(GATEWAY_PATHS.approve(a.slot), {
+      action,
+      origin: "native",
+      request_id: a.id,
+      request_mid: a.mid,
+    });
+  };
   return {
     async probe() {
       await api.get(GATEWAY_PATHS.slots);
@@ -181,6 +343,9 @@ export function createGateway(api: ApiClient): Gateway {
       const slot = slotKeyOf(created, name);
       await api.post(GATEWAY_PATHS.send, { slot, message: prompt, agent });
       return slot;
+    },
+    async readSlotRow(slot) {
+      return slotRowOf(await api.get(GATEWAY_PATHS.slots), slot);
     },
     async readHistory(slot) {
       const body = await api.get(

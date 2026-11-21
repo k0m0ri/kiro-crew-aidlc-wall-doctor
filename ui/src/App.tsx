@@ -11,8 +11,9 @@ import { Btn, PageHeader, StatCard } from "@kirocrew/app-sdk/ui";
 import { DATASETS } from "./data/dashboard-data";
 import { createGateway } from "./gateway";
 import {
-  LIVE_DATASET_ID,
+  PANEL_STATUS_VIEW,
   createLiveTreatment,
+  storageSessionStore,
   validateConfig,
   type LiveConfig,
   type LiveResult,
@@ -36,6 +37,7 @@ import {
 import {
   ADOPTION_VERDICT_VIEW,
   DELTA_GROUP_TITLE,
+  LIVE_ENTRY_ID,
   DIRECTION_SYMBOL,
   DIRECTION_TONE,
   DIRECTION_WORD,
@@ -43,10 +45,13 @@ import {
   REFERENCE_SOURCE,
   TRUST_KEYS,
   TRUST_VIEW,
+  barrierKindRows,
   classCounts,
   deltaRows,
   evidenceFor,
   evidenceLocation,
+  liveAdoptionView,
+  liveEntryView,
   outOfScopeCount,
   scoreBarLabel,
   scoreTone,
@@ -54,6 +59,7 @@ import {
   verdictSummary,
   type DeltaGroup,
   type DeltaRow,
+  type LiveEntryView,
   type RowSource,
   type Tone,
   type Trust,
@@ -1115,10 +1121,23 @@ function useApiOrNull(): AppApiClient | null {
   }
 }
 
+/** The page's Web Storage, or null where the host blocks it (the session then lives for this page only). */
+function storageOrNull(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 function useLiveTreatment(): { live: LiveTreatment; state: LiveState } {
   const api = useApiOrNull();
   const [live] = useState(() =>
-    createLiveTreatment(api ? createGateway(api) : null),
+    createLiveTreatment(
+      api ? createGateway(api) : null,
+      undefined,
+      storageSessionStore(storageOrNull()),
+    ),
   );
   const state = useSyncExternalStore(
     live.subscribe,
@@ -1220,8 +1239,13 @@ function PendingCard({
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Pill tone="yellow">Waiting for approval</Pill>
         <Pill tone={p.command.kind === "other" ? "red" : "slate"}>
-          {p.approval.tool}
+          {p.approval.source === "slot-list"
+            ? `Title: ${p.approval.title || "(none)"}`
+            : p.approval.title || p.approval.tool || "tool"}
         </Pill>
+        {p.approval.source === "slot-list" && (
+          <Pill tone="gray">from the slot list (no history row)</Pill>
+        )}
       </div>
       <p style={{ fontSize: 14, margin: "8px 0 0" }}>
         {KIND_LABEL[p.command.kind]}
@@ -1252,20 +1276,30 @@ function PendingCard({
       >
         {p.approval.input || "(no input shown)"}
       </code>
-      {!p.command.approvable && (
-        <Note tone="red">
-          Approve is not offered here: {p.command.reason}. Reject it, or decide
-          in the Crew chat.
+      {!p.approval.decidable ? (
+        <Note tone="yellow">
+          Shown for information: this {p.approval.origin} approval carries no
+          delivery id this page can decide with. Decide it in the Crew chat.
         </Note>
+      ) : (
+        !p.command.approvable && (
+          <Note tone="red">
+            Approve is not offered here: {p.command.reason}. Reject it, or
+            decide in the Crew chat.
+          </Note>
+        )
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
         <Btn
           onClick={() => void live.approve(p.key)}
-          disabled={busy || !p.command.approvable}
+          disabled={busy || !p.approval.decidable || !p.command.approvable}
         >
           Approve
         </Btn>
-        <Btn onClick={() => void live.reject(p.key)} disabled={busy}>
+        <Btn
+          onClick={() => void live.reject(p.key)}
+          disabled={busy || !p.approval.decidable}
+        >
           Reject
         </Btn>
       </div>
@@ -1280,21 +1314,35 @@ function GatewayPanel({
   state: LiveState;
   live: LiveTreatment;
 }) {
-  const [cfg, setCfg] = useState<LiveConfig>({
-    appDir: "",
-    target: "",
-    copyDir: "",
-  });
+  const [cfg, setCfg] = useState<LiveConfig>(
+    state.config ?? { appDir: "", target: "", copyDir: "" },
+  );
+  // A session picked up again after a reload brings its paths back.
+  const [seenConfig, setSeenConfig] = useState(state.config);
+  if (state.config !== seenConfig) {
+    setSeenConfig(state.config);
+    if (state.config) setCfg(state.config);
+  }
   const errors = validateConfig(cfg);
   const filled = cfg.appDir && cfg.target && cfg.copyDir;
+  const status = PANEL_STATUS_VIEW[liveEntryView(state).status];
   return (
     <Panel style={{ marginTop: 14 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
         <Pill tone="green">Gateway connected</Pill>
+        <Pill tone={status.tone}>{status.label}</Pill>
         <Label>Live treatment (Kiro Crew)</Label>
       </div>
       <Muted>
-        Starts a diagnostician session that diagnoses the patient read-only and
+        Starts a session run by the {liveEntryView(state).operator}. It
+        diagnoses the patient read-only, prints the adoption diagnosis, and
         proposes treatments. Every command it wants to run waits here for your
         decision. Approved treatments run only in the copy directory. The
         Gateway approval mode must be interactive; this page does not change it.
@@ -1335,6 +1383,10 @@ function GatewayPanel({
       {state.slot && (
         <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
           Session: {state.slot}
+          {state.reattached ? " (picked up again after a reload)" : ""}
+          {state.stats
+            ? ` · last read: ${state.stats.rows} rows, ${state.stats.permissionRows} approval rows (${state.stats.pendingRows} open)`
+            : ""}
         </Muted>
       )}
       {state.error && <Note tone="red">{state.error}</Note>}
@@ -1435,12 +1487,21 @@ function LocalApprovalPanel({ d, reason }: { d: Dataset; reason?: string }) {
   );
 }
 
-function LiveSection({ d, lt }: { d: Dataset; lt: LiveProps }) {
+function LiveSection({ lt }: { lt: LiveProps }) {
   const s = lt.state;
   if (s.connection === "checking")
     return <Muted style={{ marginTop: 14 }}>Checking the Gateway…</Muted>;
   if (s.connection === "unavailable")
-    return <LocalApprovalPanel d={d} reason={s.connectionError} />;
+    return (
+      <Panel style={{ marginTop: 14, borderStyle: "dashed" }}>
+        <Pill tone="gray">Gateway not connected</Pill>
+        <Muted>
+          A live session needs the Kiro Crew Gateway. Nothing is sent and
+          nothing runs.
+          {s.connectionError ? ` Reason: ${s.connectionError}` : ""}
+        </Muted>
+      </Panel>
+    );
   return <GatewayPanel state={s} live={lt.live} />;
 }
 
@@ -1486,7 +1547,16 @@ function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
           ))}
         </Panel>
       )}
-      {lt && <LiveSection d={d} lt={lt} />}
+      {t && lt?.state.connection === "unavailable" && (
+        <LocalApprovalPanel d={d} reason={lt.state.connectionError} />
+      )}
+      {lt?.state.connection === "connected" && (
+        <Muted style={{ marginTop: 10 }}>
+          To run a live session on a patient of your choice, open the Live
+          session entry in the dataset switcher. This built-in example stays as
+          recorded.
+        </Muted>
+      )}
     </Section>
   );
 }
@@ -1902,12 +1972,347 @@ function ReferenceSection({ d }: { d: Dataset }) {
   );
 }
 
+// --- Live diagnosis entry ---------------------------------------------------
+
+function DiscardControl({ onDiscard }: { onDiscard: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return <Btn onClick={() => setAsking(true)}>Discard live result</Btn>;
+  return (
+    <div
+      role="group"
+      aria-label="Confirm discard"
+      style={{
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        flexWrap: "wrap",
+      }}
+    >
+      <span style={{ fontSize: 13 }}>
+        Remove this live entry from the dashboard? Only the result record is
+        removed: the patient repo, the copy directory and the Crew session are
+        not touched.
+      </span>
+      <Btn
+        onClick={() => {
+          setAsking(false);
+          onDiscard();
+        }}
+      >
+        Confirm discard
+      </Btn>
+      <Btn onClick={() => setAsking(false)}>Cancel</Btn>
+    </div>
+  );
+}
+
+function LiveChip({ v }: { v: LiveEntryView }) {
+  return (
+    <span
+      data-testid="live-chip"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "2px 9px",
+        borderRadius: 999,
+        border: `1px solid ${TONES.green.border}`,
+        background: TONES.green.bg,
+        color: TONES.green.fg,
+        fontSize: 12,
+        fontWeight: 700,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden="true">●</span>
+      Live · Gateway session{v.timestamp ? ` · ${v.timestamp}` : ""}
+    </span>
+  );
+}
+
+function LiveDiagnosisHero({ v, lt }: { v: LiveEntryView; lt: LiveProps }) {
+  const dx = v.diagnosis;
+  if (!dx) return null;
+  const a = liveAdoptionView(dx);
+  const verdict = ADOPTION_VERDICT_VIEW[dx.verdictKey];
+  const drivers = verdictDrivers(a);
+  const kinds = barrierKindRows(dx);
+  return (
+    <>
+      <section
+        aria-labelledby="live-hero-title"
+        style={{ marginBottom: 36 }}
+        data-testid="live-verdict-hero"
+      >
+        <h2
+          id="live-hero-title"
+          style={{
+            margin: "0 0 10px",
+            fontSize: 13,
+            fontWeight: 600,
+            color: MUTED,
+          }}
+        >
+          Live adoption verdict for{" "}
+          <span style={{ color: "var(--text-strong, var(--text))" }}>
+            {v.targetName}
+          </span>{" "}
+          <code style={{ fontFamily: MONO, fontSize: 12 }}>{v.targetPath}</code>
+        </h2>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "center",
+            marginBottom: 12,
+          }}
+        >
+          <LiveChip v={v} />
+          <span
+            data-testid="baseline"
+            style={{
+              fontSize: 12.5,
+              padding: "2px 9px",
+              borderRadius: 999,
+              border: `1px solid ${BORDER}`,
+              background: "var(--bg-elevated)",
+              fontFamily: MONO,
+            }}
+          >
+            Baseline: AI-DLC {dx.baseline.version} / Target harness:{" "}
+            {dx.baseline.harness}
+          </span>
+          {dx.provisional && <ProvisionalChip />}
+        </div>
+        <div className="wd-hero-grid">
+          <StatCard
+            className="wd-verdict"
+            data-tone={verdict.tone}
+            label="Adoption verdict"
+            value={`${verdict.symbol} ${verdict.label}`}
+            colorClass={STAT_COLOR[verdict.tone]}
+            title={verdict.blurb}
+          />
+          <StatCard
+            label="Barriers blocking adoption"
+            value={dx.counts.total}
+            colorClass={dx.counts.total > 0 ? STAT_COLOR.yellow : undefined}
+          />
+          <StatCard label="Auto-fixable" value={dx.counts.auto} />
+          <StatCard label="Need human work" value={dx.counts.human} />
+        </div>
+        <Panel style={{ marginTop: 12 }}>
+          <Label>
+            Decided by ({drivers.length}
+            {drivers.length === 1 ? " item" : " items"})
+          </Label>
+          {drivers.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 14 }}>
+              No blocking barriers and nothing target-specific unconfirmed.
+            </p>
+          ) : (
+            <ol className="wd-drivers">
+              {drivers.map((x) =>
+                x.kind === "barrier" ? (
+                  <li key={x.key}>
+                    <Pill tone="slate">{x.id}</Pill>
+                    <Pill tone={REMEDIATION_VIEW[x.remediation].tone}>
+                      {REMEDIATION_VIEW[x.remediation].label}
+                    </Pill>
+                    <span>{x.title}</span>
+                  </li>
+                ) : (
+                  <li key={x.key}>
+                    <Pill tone="gray" symbol="?">
+                      target-specific unconfirmed
+                    </Pill>
+                    <span>{x.title}</span>
+                  </li>
+                ),
+              )}
+            </ol>
+          )}
+          <Muted>{verdict.blurb}</Muted>
+          <Muted>
+            Provisional: static evaluation only. Nothing in the target was
+            built, tested or run to reach this verdict.
+          </Muted>
+          <p
+            data-testid="live-provenance"
+            style={{
+              fontSize: 12.5,
+              color: MUTED,
+              margin: "12px 0 0",
+              fontFamily: MONO,
+            }}
+          >
+            Run by the {v.operator} · read from the treat command&apos;s own
+            output · diagnosed {dx.generatedAt}
+            {lt.state.slot ? ` · session ${lt.state.slot}` : ""}
+          </p>
+          {dx.aidlc.present ? (
+            <Muted>
+              AI-DLC found in target: {dx.aidlc.versions.join(", ")}
+            </Muted>
+          ) : (
+            <Muted>No AI-DLC install found in the target.</Muted>
+          )}
+          <details style={{ marginTop: 12 }}>
+            <summary>Why this verdict (engine reasons, as printed)</summary>
+            <ul
+              style={{
+                fontSize: 13,
+                color: TEXT,
+                lineHeight: 1.6,
+                paddingLeft: 18,
+              }}
+            >
+              {dx.verdictReasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </details>
+        </Panel>
+      </section>
+      <Section
+        n={1}
+        icon="barrier"
+        title="What blocks adoption?"
+        hint="Barriers from the live diagnosis, by check id and by who can fix them."
+      >
+        <Panel>
+          <Label>Barriers by kind</Label>
+          {kinds.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 14 }}>No barriers found.</p>
+          ) : (
+            <table className="wd-table" data-testid="live-barrier-kinds">
+              <thead>
+                <tr>
+                  <th>Check</th>
+                  <th>Barriers</th>
+                  <th>Auto-fixable</th>
+                  <th>Need human work</th>
+                </tr>
+              </thead>
+              <tbody>
+                {kinds.map((k) => (
+                  <tr key={k.id}>
+                    <td>
+                      <Pill tone="slate">{k.id}</Pill>
+                    </td>
+                    <td className="wd-num">{k.count}</td>
+                    <td className="wd-num">{k.auto}</td>
+                    <td className="wd-num">{k.human}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+        <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+          {dx.barriers.map((b) => (
+            <Panel key={b.key}>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  marginBottom: 8,
+                }}
+              >
+                <Pill tone="slate">{b.id}</Pill>
+                <Pill tone={REMEDIATION_VIEW[b.remediation].tone}>
+                  {REMEDIATION_VIEW[b.remediation].label}
+                </Pill>
+                {b.asset && (
+                  <code
+                    style={{ fontFamily: MONO, fontSize: 12, color: MUTED }}
+                  >
+                    {b.asset}
+                  </code>
+                )}
+              </div>
+              <p style={{ fontSize: 14, margin: 0, lineHeight: 1.5 }}>
+                {b.title}
+              </p>
+            </Panel>
+          ))}
+        </div>
+        <Muted>
+          The live line carries no finding evidence. Run{" "}
+          <code style={{ fontFamily: MONO }}>npm run evaluate</code> on the
+          patient for file and line evidence.
+        </Muted>
+      </Section>
+    </>
+  );
+}
+
+function LiveEntry({ lt }: { lt: LiveProps }) {
+  const v = liveEntryView(lt.state);
+  const s = lt.state;
+  return (
+    <div data-testid="live-entry">
+      <div
+        style={{
+          display: "flex",
+          gap: 12,
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          marginBottom: 16,
+        }}
+      >
+        <Muted style={{ margin: 0 }}>
+          Live entry: run by the {v.operator} in a Kiro Crew session on the
+          patient you name below. The built-in datasets are recorded examples
+          and do not change.
+        </Muted>
+        {v.discardable && (
+          <DiscardControl onDiscard={() => lt.live.discard()} />
+        )}
+      </div>
+      <LiveDiagnosisHero v={v} lt={lt} />
+      {!v.diagnosis && v.relayedOnly && (
+        <Note tone="gray">
+          ○ Unverified (relayed): a diagnosis line appears only in the
+          agent&apos;s reply, not in the command&apos;s own output. Its values
+          are not shown.
+        </Note>
+      )}
+      {!v.diagnosis && !v.relayedOnly && s.slot && (
+        <Muted>Waiting for the session&apos;s diagnosis line.</Muted>
+      )}
+      {s.ignoredDiagnoses > 0 && (
+        <Note tone="red">
+          {s.ignoredDiagnoses} diagnosis line(s) were ignored: another schema
+          version, a malformed line, or another patient than the one configured.
+        </Note>
+      )}
+      <Section
+        n={v.diagnosis ? 2 : 1}
+        icon="try"
+        title="Live session"
+        hint="Start the session, follow its approvals, and see the measured result."
+      >
+        <LiveSection lt={lt} />
+        {s.live && <LiveResultPanel r={s.live} />}
+        {!s.live && s.relayed && <RelayedResultPanel r={s.relayed} />}
+      </Section>
+    </div>
+  );
+}
+
 export default function WallDoctor() {
   const [id, setId] = useState(DATASETS[0].id);
-  const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
   // Kept here so the session survives switching datasets.
   const lt = useLiveTreatment();
-  const isLive = d.id === LIVE_DATASET_ID;
+  const liveView = liveEntryView(lt.state);
+  const onLive = id === LIVE_ENTRY_ID;
+  const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
   return (
@@ -1915,7 +2320,11 @@ export default function WallDoctor() {
       <style>{CSS}</style>
       <PageHeader
         title="AI-DLC Wall Doctor"
-        subtitle={`Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`}
+        subtitle={
+          onLive
+            ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
+            : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
+        }
         actions={
           <div
             style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
@@ -1931,6 +2340,9 @@ export default function WallDoctor() {
                 {x.tabLabel}
               </Btn>
             ))}
+            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
+              {liveView.tabLabel}
+            </Btn>
           </div>
         }
       />
@@ -1938,20 +2350,23 @@ export default function WallDoctor() {
         className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
         style={{ maxWidth: 1100 }}
       >
-        <MiniVerdictBar d={d} visible={pastHero} />
-        <div key={d.id}>
-          <VerdictHero d={d} onCards={setCards} />
-          <Glossary d={d} live={isLive ? lt.state.proposals : []} />
-          <BlockersSection d={d} />
-          <AssetsSection d={d} />
-          <TrySection d={d} lt={isLive ? lt : undefined} />
-          <ResultSection
-            d={d}
-            live={isLive ? lt.state.live : undefined}
-            relayed={isLive ? lt.state.relayed : undefined}
-          />
-          <ReferenceSection d={d} />
-        </div>
+        {onLive ? (
+          <LiveEntry lt={lt} />
+        ) : (
+          <>
+            <MiniVerdictBar d={d} visible={pastHero} />
+            <div key={d.id}>
+              <VerdictHero d={d} onCards={setCards} />
+              {/* Live proposals belong to the Live session entry, not to a built-in dataset. */}
+              <Glossary d={d} live={[]} />
+              <BlockersSection d={d} />
+              <AssetsSection d={d} />
+              <TrySection d={d} lt={lt} />
+              <ResultSection d={d} />
+              <ReferenceSection d={d} />
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

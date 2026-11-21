@@ -1,24 +1,33 @@
 // Live treatment through the Kiro Crew Gateway: start a diagnostician session,
 // show the tool actions it waits on, send the human's Approve / Reject, and pick
-// up the measured result of an approved run. No React here (tested in node);
-// every Gateway call goes through ./gateway.ts.
+// up the diagnosis and the measured result of an approved run. No React here
+// (tested in node); every Gateway call goes through ./gateway.ts.
 import {
   DIAGNOSTICIAN_AGENT,
+  historyStats,
   isToolOutputRow,
+  mergePending,
   pendingApprovals,
   rowTexts,
+  slotPendingApproval,
   type Decision,
   type Gateway,
   type HistoryRow,
+  type HistoryStats,
   type PendingApproval,
 } from "./gateway.ts";
+import type { AdoptionBarrier, AdoptionVerdictKey } from "./data/types.ts";
 
-/** The only dataset the live run is wired for (our own demo fixture). */
-export const LIVE_DATASET_ID = "dead-memo-cli";
+/** Who runs the session: the app's own agent (agents/diagnostician.json). */
+export const OPERATOR_LABEL = "wall-doctor diagnostician";
 
 /** Must match core/treat-cli.ts RESULT_MARKER / RESULT_SCHEMA. */
 export const RESULT_MARKER = "WALL_DOCTOR_RESULT";
 export const RESULT_SCHEMA = "wall-doctor/treatment-result@1";
+
+/** Must match core/treat-cli.ts DIAGNOSIS_MARKER / DIAGNOSIS_SCHEMA. */
+export const DIAGNOSIS_MARKER = "WALL_DOCTOR_DIAGNOSIS";
+export const DIAGNOSIS_SCHEMA = "wall-doctor/diagnosis-result@1";
 
 export interface LiveConfig {
   /** Wall Doctor checkout on the Crew host (where `npm run treat` runs). */
@@ -69,17 +78,23 @@ export function treatCommand(c: LiveConfig, ids?: string[]): string {
   return ids && ids.length > 0 ? `${base} --approve ${ids.join(",")}` : base;
 }
 
+/** Last path segment: how the patient is named in the dashboard. */
+export function targetName(path: string): string {
+  const parts = norm(path).split("/").filter(Boolean);
+  return parts.at(-1) ?? path;
+}
+
 /** The instructions sent as the session's first message. */
 export function buildPrompt(c: LiveConfig): string {
   return [
-    "Wall Doctor live treatment, started from the dashboard. Follow these steps exactly.",
+    `Wall Doctor live treatment, started from the dashboard. You are the ${OPERATOR_LABEL}. Follow these steps exactly.`,
     "",
     `- Patient repository (read-only, never modify it): ${norm(c.target)}`,
     `- Treatment copy directory (the only place a treatment is applied): ${norm(c.copyDir)}`,
     "",
-    "1. Run exactly this command. It is a dry run: it diagnoses the patient read-only and lists the treatment proposals (t1, t2, ...). Nothing is copied or applied.",
+    "1. Run exactly this command. It is a dry run: it diagnoses the patient read-only, prints the adoption diagnosis, and lists the treatment proposals (t1, t2, ...). Nothing is copied or applied.",
     `   ${treatCommand(c)}`,
-    "2. Summarize the proposals in a few lines.",
+    `2. Before proposing anything, copy the line that starts with ${DIAGNOSIS_MARKER} from its output into your reply, verbatim, on a line of its own. Then summarize the proposals in a few lines.`,
     "3. Run exactly this command, with the ids of all proposals from step 1 (comma-separated, for example t1,t2). It applies them to the copy only, then measures build and test there. It waits for the human's approval in the dashboard.",
     `   ${treatCommand(c, ["<ids>"])}`,
     '   If it is rejected, do not retry and do not run any other command. Reply "Treatment rejected; nothing was applied." and stop.',
@@ -245,6 +260,187 @@ export function findResults(rows: HistoryRow[]): FoundResult[] {
   return out;
 }
 
+// --- Diagnosis line ---------------------------------------------------------
+
+/** The adoption diagnosis a session printed (schema wall-doctor/diagnosis-result@1). */
+export interface LiveDiagnosis {
+  target: string;
+  targetName: string;
+  verdictKey: AdoptionVerdictKey;
+  provisional: true;
+  evaluation: "static";
+  baseline: { version: string; harness: string };
+  counts: {
+    total: number;
+    auto: number;
+    human: number;
+    unconfirmedTarget: number;
+    unconfirmedTool: number;
+  };
+  barriersByKind: Record<string, number>;
+  barriers: AdoptionBarrier[];
+  unconfirmedTarget: { message: string; assets: string[] }[];
+  verdictReasons: string[];
+  aidlc: { present: boolean; versions: string[] };
+  generatedAt: string;
+}
+
+export interface FoundDiagnosis {
+  index: number;
+  /** true: read from the command's own tool output; false: relayed in the agent's reply. */
+  fromTool: boolean;
+  diagnosis: LiveDiagnosis;
+}
+
+const VERDICT_KEYS = new Set<string>([
+  "adoptable",
+  "conditional",
+  "not-feasible",
+  "undeterminable",
+]);
+const isCount = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isStrs = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+const obj = (v: unknown): Record<string, unknown> | undefined =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+
+function barrierOf(v: unknown): AdoptionBarrier | null {
+  const b = obj(v);
+  if (
+    !b ||
+    typeof b.key !== "string" ||
+    typeof b.id !== "string" ||
+    typeof b.title !== "string" ||
+    (b.asset !== undefined && typeof b.asset !== "string") ||
+    (b.remediation !== "auto" && b.remediation !== "human")
+  )
+    return null;
+  return {
+    key: b.key,
+    id: b.id,
+    title: b.title,
+    ...(typeof b.asset === "string" ? { asset: b.asset } : {}),
+    remediation: b.remediation,
+  };
+}
+
+/** Does the line carry the diagnosis marker at all (valid or not)? */
+export function hasDiagnosisMarker(line: string): boolean {
+  return line.includes(`${DIAGNOSIS_MARKER} {`);
+}
+
+/**
+ * The diagnosis on one line, or null when the line has none or it does not
+ * match the schema exactly (another schema version, a missing or mistyped
+ * field, labels other than provisional/static).
+ */
+export function parseDiagnosisLine(line: string): LiveDiagnosis | null {
+  // Anchored: the CLI prints the marker at the start of its own line.
+  const t = line.trim();
+  if (!t.startsWith(`${DIAGNOSIS_MARKER} {`)) return null;
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(t.slice(DIAGNOSIS_MARKER.length + 1));
+  } catch {
+    return null;
+  }
+  const base = obj(j.baseline);
+  const c = obj(j.counts);
+  const byKind = obj(j.barriersByKind);
+  const aidlc = obj(j.aidlc);
+  if (
+    j.schema !== DIAGNOSIS_SCHEMA ||
+    typeof j.target !== "string" ||
+    typeof j.targetName !== "string" ||
+    typeof j.verdictKey !== "string" ||
+    !VERDICT_KEYS.has(j.verdictKey) ||
+    j.provisional !== true ||
+    j.evaluation !== "static" ||
+    !base ||
+    typeof base.version !== "string" ||
+    typeof base.harness !== "string" ||
+    !c ||
+    !["total", "auto", "human", "unconfirmedTarget", "unconfirmedTool"].every(
+      (k) => isCount(c[k]),
+    ) ||
+    !byKind ||
+    !Object.values(byKind).every(isCount) ||
+    !Array.isArray(j.barriers) ||
+    !Array.isArray(j.unconfirmedTarget) ||
+    !isStrs(j.verdictReasons) ||
+    !aidlc ||
+    typeof aidlc.present !== "boolean" ||
+    !isStrs(aidlc.versions) ||
+    typeof j.generatedAt !== "string"
+  )
+    return null;
+  const barriers = j.barriers.map(barrierOf);
+  if (barriers.some((b) => b === null)) return null;
+  const unconfirmed: { message: string; assets: string[] }[] = [];
+  for (const u of j.unconfirmedTarget) {
+    const o = obj(u);
+    if (!o || typeof o.message !== "string" || !isStrs(o.assets)) return null;
+    unconfirmed.push({ message: o.message, assets: o.assets });
+  }
+  return {
+    target: j.target,
+    targetName: j.targetName,
+    verdictKey: j.verdictKey as AdoptionVerdictKey,
+    provisional: true,
+    evaluation: "static",
+    baseline: { version: base.version, harness: base.harness },
+    counts: {
+      total: c.total as number,
+      auto: c.auto as number,
+      human: c.human as number,
+      unconfirmedTarget: c.unconfirmedTarget as number,
+      unconfirmedTool: c.unconfirmedTool as number,
+    },
+    barriersByKind: byKind as Record<string, number>,
+    barriers: barriers as AdoptionBarrier[],
+    unconfirmedTarget: unconfirmed,
+    verdictReasons: j.verdictReasons,
+    aidlc: { present: aidlc.present, versions: aidlc.versions },
+    generatedAt: j.generatedAt,
+  };
+}
+
+/**
+ * The diagnosis lines of a session for the configured patient: the newest one
+ * from the command's own output (`live`), the newest one only the agent's
+ * reply carries (`relayed`), and how many marker lines were ignored because
+ * they did not parse or named another patient (`ignored`).
+ */
+export function findDiagnosis(
+  rows: HistoryRow[],
+  c: LiveConfig,
+): { live?: FoundDiagnosis; relayed?: FoundDiagnosis; ignored: number } {
+  let live: FoundDiagnosis | undefined;
+  let relayed: FoundDiagnosis | undefined;
+  let ignored = 0;
+  for (const r of rows)
+    for (const text of rowTexts(r))
+      for (const line of text.split(/\r?\n/)) {
+        if (!hasDiagnosisMarker(line)) continue;
+        const d = parseDiagnosisLine(line);
+        if (!d || norm(d.target) !== norm(c.target)) {
+          ignored++;
+          continue;
+        }
+        const f = {
+          index: r.index,
+          fromTool: isToolOutputRow(r),
+          diagnosis: d,
+        };
+        if (f.fromTool) live = f;
+        else relayed = f;
+      }
+  return { live, relayed, ignored };
+}
+
 /** Proposal ids and kinds from the newest dry-run output in the history. */
 export function proposalsFromRows(
   rows: HistoryRow[],
@@ -300,9 +496,167 @@ export interface LiveState {
   relayed?: LiveResult;
   /** Results in the history that no approved apply decision explains (not shown as live). */
   unboundResults: number;
+  /** The newest diagnosis for the configured patient, read from the command's own output. */
+  diagnosis?: FoundDiagnosis;
+  /** A diagnosis only the agent's reply carries (unverified; its values are not shown). */
+  relayedDiagnosis?: FoundDiagnosis;
+  /** Diagnosis marker lines ignored (schema drift, or another patient). */
+  ignoredDiagnoses: number;
+  /** When this page started the session (ISO). */
+  startedAt?: string;
+  /** True when the session was picked up again from the saved record after a reload. */
+  reattached: boolean;
+  /** What the last history read held (for device checks). */
+  stats?: HistoryStats;
   deciding?: string;
   error?: string;
 }
+
+/** Five states of the panel, from the newest facts first. */
+export type PanelStatus =
+  "no-session" | "running" | "diagnosed" | "awaiting-approval" | "treated";
+
+export function panelStatus(s: LiveState): PanelStatus {
+  if (s.phase === "idle" || !s.slot) return "no-session";
+  if (s.pending.length > 0) return "awaiting-approval";
+  if (s.live) return "treated";
+  if (s.diagnosis) return "diagnosed";
+  return "running";
+}
+
+export const PANEL_STATUS_VIEW: Record<
+  PanelStatus,
+  { label: string; tone: "gray" | "slate" | "yellow" | "green" }
+> = {
+  "no-session": { label: "No session", tone: "gray" },
+  running: { label: "Running", tone: "slate" },
+  diagnosed: { label: "Diagnosed", tone: "slate" },
+  "awaiting-approval": { label: "Awaiting your approval", tone: "yellow" },
+  treated: { label: "Treated (measured)", tone: "green" },
+};
+
+// --- Saved session record ----------------------------------------------------
+
+/**
+ * What is kept so the panel can pick its session up again after the page
+ * remounts: the slot, the three paths and the decisions sent here. The
+ * diagnosis and results are not stored; they are re-read from the slot history.
+ */
+export interface SavedSession {
+  v: 1;
+  slot: string;
+  config: LiveConfig;
+  startedAt: string;
+  decisions: LiveDecision[];
+}
+
+export interface SessionStore {
+  load(): SavedSession | null;
+  save(s: SavedSession): void;
+  clear(): void;
+}
+
+export const SESSION_STORE_KEY = "kiro-crew-aidlc-wall-doctor.live-session.v1";
+
+/** Validate a stored record; anything else is ignored (and never acted on). */
+export function parseSavedSession(raw: unknown): SavedSession | null {
+  let j: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      j = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  const o = obj(j);
+  const c = obj(o?.config);
+  if (
+    !o ||
+    o.v !== 1 ||
+    typeof o.slot !== "string" ||
+    !o.slot ||
+    typeof o.startedAt !== "string" ||
+    !c ||
+    typeof c.appDir !== "string" ||
+    typeof c.target !== "string" ||
+    typeof c.copyDir !== "string" ||
+    !Array.isArray(o.decisions)
+  )
+    return null;
+  const config = { appDir: c.appDir, target: c.target, copyDir: c.copyDir };
+  // The paths are re-checked: a tampered record must not widen what is approvable.
+  if (validateConfig(config).length > 0) return null;
+  const decisions: LiveDecision[] = [];
+  for (const d of o.decisions) {
+    const x = obj(d);
+    if (
+      !x ||
+      typeof x.key !== "string" ||
+      typeof x.approvalId !== "string" ||
+      typeof x.mid !== "string" ||
+      typeof x.command !== "string" ||
+      (x.kind !== "dry-run" && x.kind !== "apply" && x.kind !== "other") ||
+      !isStrs(x.ids) ||
+      (x.decision !== "approved" && x.decision !== "rejected") ||
+      typeof x.at !== "string"
+    )
+      return null;
+    decisions.push({
+      key: x.key,
+      approvalId: x.approvalId,
+      mid: x.mid,
+      command: x.command,
+      kind: x.kind,
+      ids: x.ids,
+      decision: x.decision,
+      at: x.at,
+    });
+  }
+  return { v: 1, slot: o.slot, config, startedAt: o.startedAt, decisions };
+}
+
+/** A store over a Web Storage object; every failure degrades to "nothing kept". */
+export function storageSessionStore(
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
+  key = SESSION_STORE_KEY,
+): SessionStore {
+  return {
+    load() {
+      try {
+        return storage ? parseSavedSession(storage.getItem(key)) : null;
+      } catch {
+        return null;
+      }
+    },
+    save(v) {
+      try {
+        storage?.setItem(key, JSON.stringify(v));
+      } catch {
+        // storage full or blocked: the session lives for this page only
+      }
+    },
+    clear() {
+      try {
+        storage?.removeItem(key);
+      } catch {
+        // nothing kept
+      }
+    },
+  };
+}
+
+export const memorySessionStore = (): SessionStore => {
+  let v: SavedSession | null = null;
+  return {
+    load: () => v,
+    save: (x) => {
+      v = structuredClone(x);
+    },
+    clear: () => {
+      v = null;
+    },
+  };
+};
 
 export const approvalKey = (a: { id: string; mid: string }) =>
   `${a.id}#${a.mid}`;
@@ -382,42 +736,103 @@ export function bindResults(
 export interface LiveTreatment {
   getState(): LiveState;
   subscribe(fn: () => void): () => void;
+  /** Probe the Gateway; when connected, pick up a saved session (no new one is created). */
   connect(): Promise<void>;
   start(c: LiveConfig): Promise<void>;
   refresh(): Promise<void>;
   approve(key: string): Promise<void>;
   reject(key: string): Promise<void>;
+  /**
+   * Forget the live entry: clear this page's state and the saved record. Sends
+   * nothing to the Gateway and touches no file: the patient repo, the copy
+   * directory and the static datasets stay as they are.
+   */
+  discard(): void;
 }
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+const SESSION_RESET = {
+  phase: "idle",
+  slot: undefined,
+  config: undefined,
+  pending: [],
+  proposals: [],
+  decisions: [],
+  live: undefined,
+  relayed: undefined,
+  unboundResults: 0,
+  diagnosis: undefined,
+  relayedDiagnosis: undefined,
+  ignoredDiagnoses: 0,
+  startedAt: undefined,
+  reattached: false,
+  stats: undefined,
+  deciding: undefined,
+  error: undefined,
+} as const satisfies Partial<LiveState>;
+
 export function createLiveTreatment(
   gateway: Gateway | null,
   now: () => Date = () => new Date(),
+  store: SessionStore = memorySessionStore(),
 ): LiveTreatment {
   let state: LiveState = {
     connection: gateway ? "checking" : "unavailable",
     connectionError: gateway ? undefined : "App SDK client not available",
-    phase: "idle",
+    ...SESSION_RESET,
     pending: [],
     proposals: [],
     decisions: [],
-    unboundResults: 0,
   };
   const subs = new Set<() => void>();
   const set = (patch: Partial<LiveState>) => {
     state = { ...state, ...patch };
     for (const fn of subs) fn();
   };
+  /** Keys of decisions read back from the saved record (not sent from this page instance). */
+  let restored = new Set<string>();
+  const persist = () => {
+    if (!state.slot || !state.config || !state.startedAt) return;
+    store.save({
+      v: 1,
+      slot: state.slot,
+      config: state.config,
+      startedAt: state.startedAt,
+      decisions: state.decisions,
+    });
+  };
 
   const refresh = async () => {
     if (!gateway || !state.slot || !state.config) return;
+    const slot = state.slot;
+    const config = state.config;
     try {
-      const rows = await gateway.readHistory(state.slot);
-      const config = state.config;
-      const pending = pendingApprovals(rows, state.slot)
+      const rows = await gateway.readHistory(slot);
+      // The slot list names an approval the history may not carry (a
+      // coordinator approval writes no row). Its failure is not fatal.
+      const slotRow = await gateway.readSlotRow(slot).catch(() => null);
+      // discarded or replaced while reading
+      if (state.slot !== slot) return;
+      const merged = mergePending(
+        pendingApprovals(rows, slot),
+        slotPendingApproval(slotRow, slot),
+      );
+      // A saved decision whose request (same id + mid) is still pending in a
+      // fresh read (history or slot list) never reached the Gateway, or the
+      // request was re-issued: it is stale. Drop it so the card shows again.
+      const stale = state.decisions.filter(
+        (d) =>
+          restored.has(d.key) && merged.some((a) => approvalKey(a) === d.key),
+      );
+      if (stale.length > 0) {
+        for (const d of stale) restored.delete(d.key);
+        set({ decisions: state.decisions.filter((d) => !stale.includes(d)) });
+        persist();
+      }
+      const pending = merged
         // a request decided here stays hidden until the Gateway marks it resolved
         .filter((a) => !state.decisions.some((d) => d.key === approvalKey(a)))
         .map((approval) => ({
@@ -430,12 +845,17 @@ export function createLiveTreatment(
         state.decisions,
         config,
       );
+      const dx = findDiagnosis(rows, config);
       set({
         pending,
         proposals: proposalsFromRows(rows),
         live,
         relayed,
         unboundResults: unbound,
+        diagnosis: dx.live,
+        relayedDiagnosis: dx.live ? undefined : dx.relayed,
+        ignoredDiagnoses: dx.ignored,
+        stats: historyStats(rows),
         error: undefined,
       });
     } catch (e) {
@@ -447,6 +867,13 @@ export function createLiveTreatment(
     const p = state.pending.find((x) => x.key === key);
     if (!gateway || !p) {
       set({ error: "That approval is no longer pending." });
+      return;
+    }
+    if (!p.approval.decidable) {
+      set({
+        error:
+          "This approval can only be decided in the Crew chat (no delivery id for the slot approve route).",
+      });
       return;
     }
     if (decision === "approved" && !p.command.approvable) {
@@ -476,6 +903,7 @@ export function createLiveTreatment(
         ],
         pending: state.pending.filter((x) => x.key !== key),
       });
+      persist();
     } catch (e) {
       set({ deciding: undefined, error: `Decision not sent: ${message(e)}` });
       return;
@@ -496,7 +924,21 @@ export function createLiveTreatment(
         set({ connection: "connected", connectionError: undefined });
       } catch (e) {
         set({ connection: "unavailable", connectionError: message(e) });
+        return;
       }
+      if (state.phase !== "idle") return;
+      const saved = store.load();
+      if (!saved) return;
+      restored = new Set(saved.decisions.map((d) => d.key));
+      set({
+        phase: "active",
+        slot: saved.slot,
+        config: saved.config,
+        startedAt: saved.startedAt,
+        decisions: saved.decisions,
+        reattached: true,
+      });
+      await refresh();
     },
     async start(c) {
       if (!gateway || state.connection !== "connected") return;
@@ -505,25 +947,19 @@ export function createLiveTreatment(
         set({ error: errors.join("; ") });
         return;
       }
-      set({
-        phase: "starting",
-        config: c,
-        slot: undefined,
-        pending: [],
-        proposals: [],
-        decisions: [],
-        live: undefined,
-        relayed: undefined,
-        unboundResults: 0,
-        error: undefined,
-      });
+      restored = new Set();
+      set({ ...SESSION_RESET, phase: "starting", config: c });
       try {
+        const at = now();
         const slot = await gateway.startSession(
-          `wall-doctor-live-${now().getTime()}`,
+          `wall-doctor-live-${at.getTime()}`,
           DIAGNOSTICIAN_AGENT,
           buildPrompt(c),
         );
-        set({ phase: "active", slot });
+        // discarded while the session was being created: keep nothing
+        if (state.phase !== "starting") return;
+        set({ phase: "active", slot, startedAt: at.toISOString() });
+        persist();
       } catch (e) {
         set({ phase: "idle", error: `Session not started: ${message(e)}` });
         return;
@@ -533,5 +969,10 @@ export function createLiveTreatment(
     refresh,
     approve: (key) => decide(key, "approved"),
     reject: (key) => decide(key, "rejected"),
+    discard() {
+      restored = new Set();
+      store.clear();
+      set({ ...SESSION_RESET, pending: [], proposals: [], decisions: [] });
+    },
   };
 }

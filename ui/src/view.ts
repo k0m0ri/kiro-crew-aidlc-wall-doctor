@@ -12,7 +12,15 @@ import type {
   Verdict,
 } from "./data/types.ts";
 import { AXIS_KEYS, AXIS_LABELS, DISPLAY_CLASS_KEYS } from "./data/types.ts";
-import type { LiveResult } from "./live-treatment.ts";
+import {
+  OPERATOR_LABEL,
+  panelStatus,
+  targetName,
+  type LiveDiagnosis,
+  type LiveResult,
+  type LiveState,
+  type PanelStatus,
+} from "./live-treatment.ts";
 
 export type Tone = "green" | "gray" | "red" | "yellow" | "slate";
 
@@ -114,7 +122,9 @@ export type VerdictDriver =
  * The items the verdict rule looks at: every barrier, then the unknowns
  * specific to this target. Tool-side unknowns are not used in the verdict.
  */
-export function verdictDrivers(a: AdoptionData): VerdictDriver[] {
+export function verdictDrivers(
+  a: Pick<AdoptionData, "barriers" | "unconfirmed">,
+): VerdictDriver[] {
   const barriers: VerdictDriver[] = a.barriers.map((b) => ({
     kind: "barrier",
     key: b.key,
@@ -139,7 +149,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /** One-line summary for the sticky verdict bar. */
-export function verdictSummary(a: AdoptionData): string {
+export function verdictSummary(a: Pick<AdoptionData, "counts">): string {
   const c = a.counts;
   const parts = [
     `${plural(c.total, "barrier")} (${c.auto} auto, ${c.human} human)`,
@@ -437,4 +447,81 @@ export function evidenceLocation(e: FindingEvidence): string {
     return `${file}:${range}`;
   }
   return e.line !== undefined ? `${file}:${e.line}` : file;
+}
+
+// --- Live diagnosis entry ----------------------------------------------------
+
+/** Selection id of the live entry in the dataset switcher (no static dataset uses it). */
+export const LIVE_ENTRY_ID = "live-session";
+
+/** What the dashboard shows for the live entry. */
+export interface LiveEntryView {
+  tabLabel: string;
+  /** Name and path of the patient typed into the panel (absent before a session). */
+  targetName?: string;
+  targetPath?: string;
+  status: PanelStatus;
+  operator: string;
+  /** Present only when read from the command's own output (never from a relayed line). */
+  diagnosis?: LiveDiagnosis;
+  /** A diagnosis line only the agent's reply carries: shown as unverified, without values. */
+  relayedOnly: boolean;
+  /** When the diagnosis was produced (the line's own generatedAt), else when the session started. */
+  timestamp?: string;
+  /** The entry holds a result record that Discard would remove. */
+  discardable: boolean;
+}
+
+export function liveEntryView(s: LiveState): LiveEntryView {
+  const name = s.config ? targetName(s.config.target) : undefined;
+  const diagnosis = s.diagnosis?.diagnosis;
+  return {
+    tabLabel: !name
+      ? "Live session"
+      : diagnosis
+        ? `Live diagnosis: ${name}`
+        : `Live session: ${name}`,
+    targetName: name,
+    targetPath: s.config?.target,
+    status: panelStatus(s),
+    operator: OPERATOR_LABEL,
+    diagnosis,
+    relayedOnly: !diagnosis && s.relayedDiagnosis !== undefined,
+    timestamp: diagnosis?.generatedAt ?? s.startedAt,
+    discardable: s.slot !== undefined,
+  };
+}
+
+/** Barrier counts per check id, split by who can fix them, in check-id order. */
+export function barrierKindRows(
+  d: Pick<LiveDiagnosis, "barriers" | "barriersByKind">,
+): { id: string; count: number; auto: number; human: number }[] {
+  const ids = new Set([
+    ...Object.keys(d.barriersByKind),
+    ...d.barriers.map((b) => b.id),
+  ]);
+  return [...ids].sort().map((id) => {
+    const bs = d.barriers.filter((b) => b.id === id);
+    return {
+      id,
+      count: d.barriersByKind[id] ?? bs.length,
+      auto: bs.filter((b) => b.remediation === "auto").length,
+      human: bs.filter((b) => b.remediation === "human").length,
+    };
+  });
+}
+
+/** The live diagnosis in the shape the verdict helpers read. */
+export function liveAdoptionView(
+  d: LiveDiagnosis,
+): Pick<AdoptionData, "barriers" | "unconfirmed" | "counts"> {
+  return {
+    barriers: d.barriers,
+    unconfirmed: d.unconfirmedTarget.map((u) => ({
+      scope: "target",
+      message: u.message,
+      assets: u.assets,
+    })),
+    counts: d.counts,
+  };
 }

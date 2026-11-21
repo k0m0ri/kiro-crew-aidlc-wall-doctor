@@ -30,7 +30,14 @@ import {
   replaceIdentifier,
   TECH_MD,
 } from "./treat.ts";
-import { main, RESULT_MARKER, renderTreatmentReport } from "./treat-cli.ts";
+import { runAdoptionEvaluation } from "./adoption.ts";
+import {
+  DIAGNOSIS_MARKER,
+  DIAGNOSIS_SCHEMA,
+  main,
+  RESULT_MARKER,
+  renderTreatmentReport,
+} from "./treat-cli.ts";
 import type { StepResult } from "./treat-cli.ts";
 
 const PKG = JSON.stringify({
@@ -358,6 +365,89 @@ describe("CLI", () => {
       assert.match(c.o.join("\n"), /Dry-run/);
       assert.doesNotMatch(c.o.join("\n"), new RegExp(RESULT_MARKER));
       assert.ok(!existsSync(copy));
+    });
+  });
+
+  test("dry-run prints one machine-readable diagnosis line before the proposals", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const code = main([dir, "--copy-to", join(tmp, "copy")], c.io, {
+        plan: failing,
+      });
+      assert.equal(code, 0);
+      const at = c.o.findIndex((l) => l.startsWith(`${DIAGNOSIS_MARKER} `));
+      assert.equal(
+        c.o.filter((l) => l.startsWith(`${DIAGNOSIS_MARKER} `)).length,
+        1,
+      );
+      const proposals = c.o.findIndex((l) => /t1 \[fix-rename-miss\]/.test(l));
+      assert.ok(at >= 0 && at < proposals, "diagnosis comes first");
+      const line = c.o[at]!;
+      assert.ok(!line.includes("\n"));
+      const j = JSON.parse(line.slice(DIAGNOSIS_MARKER.length + 1));
+      const expected = runAdoptionEvaluation(dir).adoption;
+      assert.equal(j.schema, DIAGNOSIS_SCHEMA);
+      assert.equal(j.schema, "wall-doctor/diagnosis-result@1");
+      assert.equal(j.target, dir);
+      assert.equal(j.verdictKey, expected.verdict.key);
+      assert.equal(j.provisional, true);
+      assert.equal(j.evaluation, "static");
+      assert.deepEqual(j.baseline, { version: "2.11.4", harness: "kiro" });
+      assert.deepEqual(j.counts, expected.counts);
+      const byKind: Record<string, number> = {};
+      for (const b of expected.barriers) byKind[b.id] = (byKind[b.id] ?? 0) + 1;
+      assert.deepEqual(j.barriersByKind, byKind);
+      assert.equal(j.barriers.length, expected.counts.total);
+    });
+  });
+
+  test("a failing adoption evaluation skips the diagnosis line, warns, and does not abort the run", () => {
+    const boom = () => {
+      throw new Error("boom");
+    };
+    withFixture(FILES, (dir, tmp) => {
+      const dry = io();
+      assert.equal(
+        main([dir, "--copy-to", join(tmp, "dry")], dry.io, {
+          plan: failing,
+          adoption: boom,
+        }),
+        0,
+      );
+      assert.ok(!dry.o.some((l) => l.includes(DIAGNOSIS_MARKER)));
+      assert.match(
+        dry.e.join("\n"),
+        /warning: WALL_DOCTOR_DIAGNOSIS line skipped.*boom/,
+      );
+      assert.match(dry.o.join("\n"), /t1 \[fix-rename-miss\]/);
+
+      // an approved treatment still applies and reports its measured result
+      const c = io();
+      const copy = join(tmp, "copy");
+      const code = main([dir, "--copy-to", copy, "--approve", "t1"], c.io, {
+        plan: failing,
+        adoption: boom,
+        run: () => ({ exitCode: 0, output: "" }),
+      });
+      assert.equal(code, 0, c.e.join("\n"));
+      assert.ok(existsSync(copy));
+      assert.equal(
+        c.o.filter((l) => l.startsWith(`${RESULT_MARKER} `)).length,
+        1,
+      );
+      assert.match(c.e.join("\n"), /line skipped/);
+    });
+  });
+
+  test("the adoption evaluation behind the diagnosis line leaves the target unmodified", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const before = hashDir(dir);
+      runAdoptionEvaluation(dir);
+      assert.equal(hashDir(dir), before);
+      const c = io();
+      main([dir, "--copy-to", join(tmp, "copy")], c.io, { plan: failing });
+      assert.ok(c.o.some((l) => l.startsWith(`${DIAGNOSIS_MARKER} `)));
+      assert.equal(hashDir(dir), before);
     });
   });
 
