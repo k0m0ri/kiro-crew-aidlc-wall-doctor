@@ -229,6 +229,73 @@ test("escape helpers", () => {
   assert.equal(mdCode("`x`"), "`` `x` ``");
 });
 
+test("a bare URL in a title stays non-clickable text", () => {
+  const title =
+    "Docs at https://evil.example/x, x_http://evil.example, ftp://f.example, WWW.evil.example, mailto:me@evil.example, ping @user, see #12 or o/r#12 or GH-12";
+  const d: Dataset = structuredClone(CONDITIONAL);
+  d.adoption.barriers[0].title = title;
+  const md = renderDiagnosisMarkdown(d);
+  // The title appears in the verdict drivers, the barrier heading and next actions.
+  const lines = md.split("\n").filter((l) => l.includes("Docs at"));
+  assert.equal(lines.length, 3);
+  for (const l of lines) {
+    // GFM autolink triggers are broken: the scheme colon, the www. dot, ...
+    assert.doesNotMatch(l, /(?<!\\):\/\//);
+    assert.doesNotMatch(l, /www(?!\\\.)/i);
+    assert.doesNotMatch(l, /(?<!\\)mailto:/);
+    // ... and GitHub's email / @mention / issue-reference linker is split by an empty comment.
+    assert.doesNotMatch(l, /@(?!<!-- -->)/);
+    assert.doesNotMatch(l, /#(?!<!-- -->)\d/);
+    assert.doesNotMatch(l, /GH-(?!<!-- -->)/);
+    assert.ok(l.includes("https\\://evil.example/x"));
+    assert.ok(l.includes("\\@<!-- -->user"));
+  }
+  // Read back as plain text (escapes and comments removed), the title is unchanged.
+  const plain = (s: string) =>
+    s.replace(/<!-- -->/g, "").replace(/\\(.)/g, "$1");
+  assert.ok(plain(lines[1]).endsWith(title));
+});
+
+test("a newline, CR or pipe in a table cell keeps the row on one line with six cells", () => {
+  const md = renderDiagnosisMarkdown(TREATED, {
+    live: liveResult({ copyDir: "/tmp/a\r\nb|c\rd" }),
+  });
+  const live = md
+    .split("\n")
+    .filter((l) =>
+      l.startsWith(`| Build exit code | ${TRUST_VIEW.live.label}`),
+    );
+  assert.equal(live.length, 1);
+  assert.ok(!md.includes("\r"));
+  assert.equal(tableRows(live[0])[0].length, 6);
+  assert.ok(live[0].includes("copy /tmp/a b\\|c d ·"));
+});
+
+test("mdCode: empty or whitespace-only input becomes the placeholder", () => {
+  assert.equal(mdCode(""), NO_VALUE);
+  assert.equal(mdCode("   "), NO_VALUE);
+  assert.equal(mdCode("\n"), NO_VALUE);
+  const d: Dataset = structuredClone(TREATED);
+  d.measurement.targetCommit = "";
+  const md = renderDiagnosisMarkdown(d, {
+    live: liveResult({ copyDir: "" }),
+  });
+  assert.ok(md.includes(`target commit ${NO_VALUE}\n`));
+  assert.ok(md.includes(`copy ${NO_VALUE} ·`));
+  // No empty code span (two literal backticks) is left.
+  assert.ok(!md.includes("target commit ``"));
+  assert.ok(!md.includes("copy `` "));
+});
+
+test("mdCode: leading or trailing spaces are padded so they render word for word", () => {
+  // CommonMark strips exactly one space on each side when both are present.
+  assert.equal(mdCode(" x"), "`  x `");
+  assert.equal(mdCode("x "), "` x  `");
+  assert.equal(mdCode(" x "), "`  x  `");
+  assert.equal(mdCode(" `a` "), "``  `a`  ``");
+  assert.equal(mdCode("a b"), "`a b`");
+});
+
 test("renderer is deterministic and names the file after dataset and snapshot", () => {
   assert.equal(
     renderDiagnosisMarkdown(TREATED),

@@ -20,6 +20,7 @@ import {
   DELTA_GROUP_TITLE,
   DIRECTION_SYMBOL,
   DIRECTION_WORD,
+  NO_VALUE,
   REFERENCE_SOURCE,
   REMEDIATION_VIEW,
   TRUST_VIEW,
@@ -72,16 +73,43 @@ export interface LiveEntries {
 
 // --- Escaping ----------------------------------------------------------------
 // Titles, paths and evidence come from the target repository, so they are
-// untrusted: newlines are folded (no injected blocks) and Markdown/HTML
-// punctuation is backslash-escaped (no injected links, tables or raw HTML).
+// untrusted: newlines are folded (no injected blocks), Markdown/HTML
+// punctuation is backslash-escaped (no injected links, tables or raw HTML),
+// and GFM bare-URL autolinks are defused (no clickable links).
 
-const INLINE_SPECIAL = /[\\`*_[\]<>|~#&!]/g;
+const INLINE_SPECIAL = /[\\`*_[\]<>|~#&!@]/g;
+
+/**
+ * Breaks the GFM extended autolink triggers wherever they occur (no word
+ * boundary is required, since an escaped `_` before them would hide one):
+ * the colon of `scheme://` (http, https, ftp or any other scheme), of
+ * `mailto:` / `xmpp:`, and the dot of `www.`. A backslash before ASCII
+ * punctuation renders as the punctuation alone, so the text reads the same.
+ *
+ * Emails, @mentions and issue references (#12, owner/repo#12, GH-12) need
+ * more: GitHub links `me\@host.tld`, `me&#64;host.tld`, `\@user` and `\#12`
+ * alike (checked with its /markdown API, mode gfm), because it matches the
+ * rendered text. An empty HTML comment right after the trigger splits that
+ * text and renders as nothing, so the words read the same but are not linked
+ * (and an exported ticket pings no one and cross-references no issue).
+ */
+const SPLIT = "<!-- -->";
+
+function defuseAutolinks(s: string): string {
+  return s
+    .replace(/:(?=\/\/)/g, "\\:")
+    .replace(/(mailto|xmpp):/gi, "$1\\:")
+    .replace(/(www)\./gi, "$1\\.")
+    .replace(/\\@(?=[A-Za-z0-9])/g, `\\@${SPLIT}`)
+    .replace(/\\#(?=\d)/g, `\\#${SPLIT}`)
+    .replace(/\b(GH)-(?=\d)/gi, `$1-${SPLIT}`);
+}
 
 /** Untrusted text as one escaped line of inline Markdown. */
 export function mdText(s: string): string {
-  return s
-    .replace(/\s*[\r\n]+\s*/g, " ")
-    .replace(INLINE_SPECIAL, (c) => `\\${c}`);
+  return defuseAutolinks(
+    s.replace(/\s*[\r\n]+\s*/g, " ").replace(INLINE_SPECIAL, (c) => `\\${c}`),
+  );
 }
 
 /** Untrusted text as a paragraph: also keeps a leading "1." or "-" from starting a list. */
@@ -91,15 +119,22 @@ export function mdPara(s: string): string {
     .replace(/^([-+=])/, "\\$1");
 }
 
-/** Untrusted text as a code span, with a fence longer than any backtick run inside. */
+/**
+ * Untrusted text as a code span, with a fence longer than any backtick run
+ * inside. Empty or whitespace-only text becomes the NO_VALUE placeholder (a
+ * code span cannot show it). Content that starts or ends with a backtick or
+ * a space is padded with one space on each side; CommonMark strips exactly
+ * that pair, so the value renders word for word.
+ */
 export function mdCode(s: string): string {
   const one = s.replace(/\s*[\r\n]+\s*/g, " ");
+  if (one.trim() === "") return NO_VALUE;
   const longest = Math.max(
     0,
     ...(one.match(/`+/g) ?? []).map((run) => run.length),
   );
   const fence = "`".repeat(longest + 1);
-  const pad = one.startsWith("`") || one.endsWith("`") ? " " : "";
+  const pad = /^[` ]|[` ]$/.test(one) ? " " : "";
   return `${fence}${pad}${one}${pad}${fence}`;
 }
 
