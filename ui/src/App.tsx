@@ -9,6 +9,10 @@ import {
 import { useAppApi, useAppEvents, type AppApiClient } from "@kirocrew/app-sdk";
 import { Btn, PageHeader, StatCard } from "@kirocrew/app-sdk/ui";
 import { DATASETS } from "./data/dashboard-data";
+import {
+  markdownFileName,
+  renderDiagnosisMarkdown,
+} from "../../core/markdown-export";
 import { createGateway } from "./gateway";
 import {
   PANEL_STATUS_VIEW,
@@ -2449,6 +2453,72 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
   );
 }
 
+// --- Export as Markdown (Issue #80) ----------------------------------------
+
+/** "Copy as Markdown" / "Download .md": the core renderer, fed the data shown on this view. */
+function ExportActions({
+  d,
+  live,
+  relayed,
+}: {
+  d: Dataset;
+  live?: LiveResult;
+  relayed?: LiveResult;
+}) {
+  const [status, setStatus] = useState("");
+  const markdown = () => renderDiagnosisMarkdown(d, { live, relayed });
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(markdown());
+      setStatus("Copied as Markdown.");
+    } catch (e) {
+      setStatus(
+        `Copy failed (${e instanceof Error ? e.message : String(e)}). Use Download .md instead.`,
+      );
+    }
+  };
+  const download = () => {
+    try {
+      const url = URL.createObjectURL(
+        new Blob([markdown()], { type: "text/markdown;charset=utf-8" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = markdownFileName(d, { live, relayed });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      setStatus(`Downloaded ${a.download}.`);
+    } catch (e) {
+      setStatus(
+        `Download failed (${e instanceof Error ? e.message : String(e)}).`,
+      );
+    }
+  };
+  return (
+    <div
+      role="group"
+      aria-label="Export this diagnosis"
+      data-testid="export-actions"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 8,
+        alignItems: "center",
+        margin: "12px 0 20px",
+      }}
+    >
+      <Btn onClick={() => void copy()}>Copy as Markdown</Btn>
+      <Btn onClick={download}>Download .md</Btn>
+      <span role="status" style={{ fontSize: 12.5, color: MUTED }}>
+        {status ||
+          (live || relayed
+            ? "Includes the live result shown below."
+            : "Exports what this view shows.")}
+      </span>
+    </div>
+  );
+}
+
 export default function WallDoctor() {
   const [id, setId] = useState(DATASETS[0].id);
   // Kept here so the session survives switching datasets.
@@ -2500,6 +2570,7 @@ export default function WallDoctor() {
           <>
             <MiniVerdictBar d={d} visible={pastHero} />
             <div key={d.id}>
+              <ExportActions d={d} />
               <VerdictHero d={d} onCards={setCards} />
               {/* Live proposals belong to the Live session entry, not to a built-in dataset. */}
               <Glossary d={d} live={[]} />
