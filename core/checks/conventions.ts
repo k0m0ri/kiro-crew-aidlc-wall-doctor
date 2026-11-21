@@ -5,25 +5,182 @@ import type { Evidence, Finding } from "../types.ts";
 const AXIS = "conventions" as const;
 const STEERING_DIR = ".kiro/steering";
 
-function steeringFiles(repo: Repo): string[] {
-  return repo.walk(STEERING_DIR).filter((f) => f.endsWith(".md"));
+// ------------------------------------------------------ convention sources
+
+/**
+ * Root-level rule files read as conventions alongside steering. Only the repo
+ * root is read: nested CLAUDE.md / AGENTS.md, .claude/, .cursorrules and
+ * `@path` imports are not followed.
+ */
+export const ROOT_CONVENTION_FILES = ["CLAUDE.md", "AGENTS.md"] as const;
+
+export type ConventionOrigin =
+  "steering" | (typeof ROOT_CONVENTION_FILES)[number];
+
+export interface ConventionSource {
+  /** Repo-relative path. */
+  file: string;
+  origin: ConventionOrigin;
 }
 
-const STEERING_KINDS: { key: string; label: string; re: RegExp }[] = [
-  { key: "product", label: "product", re: /product|overview|vision|about/i },
-  { key: "tech", label: "tech", re: /tech|stack|technology/i },
+/**
+ * The conventions the C checks read: steering Markdown (sorted), then the
+ * root CLAUDE.md and AGENTS.md when they exist and have a non-blank line.
+ */
+export function conventionSources(repo: Repo): ConventionSource[] {
+  const out: ConventionSource[] = repo
+    .walk(STEERING_DIR)
+    .filter((f) => f.endsWith(".md"))
+    .map((file) => ({ file, origin: "steering" }));
+  for (const f of ROOT_CONVENTION_FILES)
+    if (repo.isFile(f) && /\S/.test(repo.read(f) ?? ""))
+      out.push({ file: f, origin: f });
+  return out;
+}
+
+/**
+ * Label for a set of sources in titles: "steering" when only steering is
+ * involved (or nothing is), so steering-only output is unchanged; otherwise
+ * the origins joined with " / " (e.g. "steering / CLAUDE.md").
+ */
+function scopeLabel(origins: Iterable<ConventionOrigin>): string {
+  const set = new Set(origins);
+  const order: ConventionOrigin[] = ["steering", ...ROOT_CONVENTION_FILES];
+  const names = order.filter((o) => set.has(o));
+  return names.length === 0 ? "steering" : names.join(" / ");
+}
+
+/**
+ * Normalised form of a rule line used to detect the same rule in several
+ * sources: list / quote / checkbox markers dropped, whitespace collapsed,
+ * trailing "." / "。" dropped. Case is kept, because some claims are
+ * case-sensitive (CommonJS vs commonjs, see extractModuleClaim).
+ */
+export function normalizeRuleLine(text: string): string {
+  return text
+    .replace(/^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?/, "")
+    .replace(/\s+/g, " ")
+    .replace(/[\s.。]+$/, "")
+    .trim();
+}
+
+export interface SourceLoc {
+  file: string;
+  line: number;
+  origin: ConventionOrigin;
+}
+
+/** One rule line and every place it appears (first place first). */
+export interface ConventionLine {
+  text: string;
+  at: SourceLoc[];
+}
+
+/**
+ * All non-blank lines of the convention sources, deduplicated across sources.
+ * Steering lines are kept one per occurrence, as before this set included the
+ * root files. A CLAUDE.md / AGENTS.md line whose normalised form already
+ * appeared (in steering or an earlier root file) is not a new line: its place
+ * is added to the first occurrence, so it is counted once and keeps every
+ * source attribution.
+ */
+export function conventionLines(
+  repo: Repo,
+  sources: readonly ConventionSource[] = conventionSources(repo),
+): ConventionLine[] {
+  const out: ConventionLine[] = [];
+  const byKey = new Map<string, ConventionLine>();
+  for (const s of sources) {
+    for (const l of iterLines(repo.read(s.file) ?? "")) {
+      const key = normalizeRuleLine(l.text);
+      if (key === "") continue;
+      const loc: SourceLoc = { file: s.file, line: l.n, origin: s.origin };
+      const seen = byKey.get(key);
+      if (s.origin !== "steering" && seen) {
+        seen.at.push(loc);
+        continue;
+      }
+      const entry: ConventionLine = { text: l.text, at: [loc] };
+      out.push(entry);
+      if (!seen) byKey.set(key, entry);
+    }
+  }
+  return out;
+}
+
+/** Note on a repeated place of a deduplicated rule line. */
+function dupNote(first: SourceLoc): string {
+  return `${first.file}:${first.line} と同一の規則（重複のため1件として数える）`;
+}
+
+/** Evidence for every place of a rule line, first place first. */
+function placesEvidence(entry: ConventionLine, value: string): Evidence[] {
+  const [first] = entry.at;
+  return entry.at.map((p, i) => ({
+    file: p.file,
+    line: p.line,
+    value,
+    ...(i > 0 && first ? { note: dupNote(first) } : {}),
+  }));
+}
+
+const STEERING_KINDS: {
+  key: string;
+  label: string;
+  re: RegExp;
+  /** Stricter whole-word pattern for headings of root rule files. */
+  heading: RegExp;
+}[] = [
+  {
+    key: "product",
+    label: "product",
+    re: /product|overview|vision|about/i,
+    heading:
+      /\b(?:product|overview|vision)\b|\babout\s+(?:the\s+)?(?:project|product|app)\b/i,
+  },
+  {
+    key: "tech",
+    label: "tech",
+    re: /tech|stack|technology/i,
+    heading: /\b(?:tech|stack|technolog(?:y|ies))\b/i,
+  },
   {
     key: "structure",
     label: "structure",
     re: /structure|layout|organi[sz]ation|architecture|directory/i,
+    heading: /\b(?:structure|layout|organi[sz]ation|architecture)\b/i,
   },
 ];
 
-/** C1: steering dir exists; product / tech / structure present vs missing. */
+/** First heading of a root rule file that matches a kind (fences skipped). */
+function headingHit(
+  repo: Repo,
+  file: string,
+  re: RegExp,
+): { line: number; heading: string } | undefined {
+  for (const l of iterLines(repo.read(file) ?? "")) {
+    if (l.inFence) continue;
+    const h = /^\s*#{1,6}\s+(.+?)\s*#*\s*$/.exec(l.text)?.[1];
+    if (h !== undefined && re.test(h)) return { line: l.n, heading: h };
+  }
+  return undefined;
+}
+
+/**
+ * C1: product / tech / structure present vs missing. Steering files count by
+ * file name. A root CLAUDE.md / AGENTS.md usually holds every kind in one
+ * file, so there a kind counts by a matching heading. When there is no
+ * steering and no root rule file the conventions are absent (death cause).
+ * When root rule files exist, missing kinds are a sign only: the repository
+ * does have conventions, they are just not split the steering way.
+ */
 export function checkC1(repo: Repo): Finding[] {
   const meaning =
     "Steering（product/tech/structure）はAIに常時渡す規約の土台で、欠けるとAIがプロジェクト固有のルールを知らずに動く。";
-  if (!repo.isDir(STEERING_DIR)) {
+  const sources = conventionSources(repo);
+  const roots = sources.filter((s) => s.origin !== "steering");
+  const hasSteeringDir = repo.isDir(STEERING_DIR);
+  if (!hasSteeringDir && roots.length === 0) {
     return [
       {
         axis: AXIS,
@@ -35,37 +192,64 @@ export function checkC1(repo: Repo): Finding[] {
       },
     ];
   }
-  const files = steeringFiles(repo);
+  const files = sources
+    .filter((s) => s.origin === "steering")
+    .map((s) => s.file);
   const evidence: Evidence[] = [];
   const missing: string[] = [];
   for (const k of STEERING_KINDS) {
     const hit = files.find((f) => k.re.test(f.split("/").pop() ?? ""));
-    if (hit) evidence.push({ file: hit, note: `${k.label}: あり` });
-    else {
-      missing.push(k.label);
-      evidence.push({
-        file: STEERING_DIR,
-        note: `${k.label}: なし（相当するファイル名が無い）`,
-      });
+    if (hit) {
+      evidence.push({ file: hit, note: `${k.label}: あり` });
+      continue;
     }
+    const rootHit = roots
+      .map((s) => ({ s, h: headingHit(repo, s.file, k.heading) }))
+      .find((x) => x.h !== undefined);
+    if (rootHit?.h) {
+      evidence.push({
+        file: rootHit.s.file,
+        line: rootHit.h.line,
+        value: clip(rootHit.h.heading),
+        note: `${k.label}: あり（見出し）`,
+      });
+      continue;
+    }
+    missing.push(k.label);
+    evidence.push(
+      roots.length === 0
+        ? {
+            file: STEERING_DIR,
+            note: `${k.label}: なし（相当するファイル名が無い）`,
+          }
+        : {
+            ...(hasSteeringDir ? { file: STEERING_DIR } : {}),
+            note: `${k.label}: なし（相当する steering のファイル名も ${roots.map((s) => s.file).join(" / ")} の見出しも無い）`,
+          },
+    );
   }
   const allMissing = missing.length === STEERING_KINDS.length;
+  const label = scopeLabel(sources.map((s) => s.origin));
   return [
     {
       axis: AXIS,
       id: "C1",
-      severity: allMissing
-        ? "death-cause-likely"
-        : missing.length > 0
-          ? "sign"
-          : "info",
+      severity:
+        allMissing && roots.length === 0
+          ? "death-cause-likely"
+          : missing.length > 0
+            ? "sign"
+            : "info",
       title:
         missing.length === 0
-          ? "steering の product/tech/structure が揃っている"
-          : `steering に ${missing.join(", ")} が無い`,
+          ? `${label} の product/tech/structure が揃っている`
+          : `${label} に ${missing.join(", ")} が無い`,
       meaning,
       evidence,
-      detail: `steering Markdown: ${files.length}件`,
+      detail:
+        roots.length === 0
+          ? `steering Markdown: ${files.length}件`
+          : `steering Markdown: ${files.length}件 / ルートの規約ファイル: ${roots.map((s) => s.file).join(", ")}`,
     },
   ];
 }
@@ -330,29 +514,37 @@ function measuredPackageManager(repo: Repo): string | undefined {
   return locks.find(([f]) => repo.isFile(f))?.[1];
 }
 
-/** C2: steering text vs package.json reality (Node major / module system / test framework). */
+/**
+ * C2: convention text (steering, root CLAUDE.md / AGENTS.md) vs package.json
+ * reality (Node major / module system / test framework). A rule line that
+ * appears in several sources is checked once; its finding lists every place.
+ */
 export function checkC2(repo: Repo): Finding[] {
   const meaning =
     "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。";
-  const files = steeringFiles(repo);
+  const sources = conventionSources(repo);
   const pkg = readPkg(repo);
-  if (files.length === 0 || pkg === undefined) {
+  if (sources.length === 0 || pkg === undefined) {
     return [
       {
         axis: AXIS,
         id: "C2",
         severity: "no-material",
         title:
-          files.length === 0
+          sources.length === 0
             ? "steering が無く実態との乖離を判定できない"
             : "package.json が無い/読めないため実態との乖離を判定できない",
         meaning,
         evidence: [
-          { file: files.length === 0 ? STEERING_DIR : "package.json" },
+          { file: sources.length === 0 ? STEERING_DIR : "package.json" },
         ],
       },
     ];
   }
+  const lines = conventionLines(repo, sources);
+  const label = scopeLabel(sources.map((s) => s.origin));
+  const lineLabel = (e: ConventionLine): string =>
+    scopeLabel(e.at.map((p) => p.origin));
   const findings: Finding[] = [];
   const status: string[] = [];
 
@@ -363,29 +555,27 @@ export function checkC2(repo: Repo): Finding[] {
   // (a) Node major
   const nodeReal = nodeReality(repo, pkg);
   let nodeMentioned = false;
-  for (const file of files) {
-    for (const l of iterLines(repo.read(file) ?? "")) {
-      for (const claimed of extractNodeClaims(l.text)) {
-        nodeMentioned = true;
-        if (!nodeReal) continue;
-        if (!nodeClaimOk(nodeReal, claimed)) {
-          findings.push({
-            axis: AXIS,
-            id: "C2",
-            severity: "death-cause-likely",
-            title: `(a) steering の Node ${claimed} が実態（${nodeReal.value}）と矛盾`,
-            meaning,
-            evidence: [
-              { file, line: l.n, value: clip(l.text) },
-              { file: nodeReal.file, value: nodeReal.value },
-            ],
-          });
-        }
+  for (const e of lines) {
+    for (const claimed of extractNodeClaims(e.text)) {
+      nodeMentioned = true;
+      if (!nodeReal) continue;
+      if (!nodeClaimOk(nodeReal, claimed)) {
+        findings.push({
+          axis: AXIS,
+          id: "C2",
+          severity: "death-cause-likely",
+          title: `(a) ${lineLabel(e)} の Node ${claimed} が実態（${nodeReal.value}）と矛盾`,
+          meaning,
+          evidence: [
+            ...placesEvidence(e, clip(e.text)),
+            { file: nodeReal.file, value: nodeReal.value },
+          ],
+        });
       }
     }
   }
   status.push(
-    `(a) Node: ${nodeMentioned ? "steering に記述あり" : "steering に記述なし"} / 実態 ${nodeReal ? nodeReal.value : "判定材料なし"}`,
+    `(a) Node: ${nodeMentioned ? `${label} に記述あり` : `${label} に記述なし`} / 実態 ${nodeReal ? nodeReal.value : "判定材料なし"}`,
   );
 
   // (b) CommonJS vs ESM
@@ -393,29 +583,27 @@ export function checkC2(repo: Repo): Finding[] {
   const reality = typeVal === "module" ? "esm" : "commonjs";
   const realityText = `package.json type = ${typeVal ?? "(未設定 → CommonJS扱い)"}（${tsconfigNote}）`;
   let moduleMentioned = false;
-  for (const file of files) {
-    for (const l of iterLines(repo.read(file) ?? "")) {
-      const claim = extractModuleClaim(l.text);
-      if (claim === undefined) continue;
-      const cjs = claim === "commonjs";
-      moduleMentioned = true;
-      if (claim !== reality) {
-        findings.push({
-          axis: AXIS,
-          id: "C2",
-          severity: "death-cause-likely",
-          title: `(b) steering は ${cjs ? "CommonJS" : "ESM"} と記述しているが実態は ${reality === "esm" ? "ESM" : "CommonJS"}`,
-          meaning,
-          evidence: [
-            { file, line: l.n, value: clip(l.text) },
-            { file: "package.json", value: realityText },
-          ],
-        });
-      }
+  for (const e of lines) {
+    const claim = extractModuleClaim(e.text);
+    if (claim === undefined) continue;
+    const cjs = claim === "commonjs";
+    moduleMentioned = true;
+    if (claim !== reality) {
+      findings.push({
+        axis: AXIS,
+        id: "C2",
+        severity: "death-cause-likely",
+        title: `(b) ${lineLabel(e)} は ${cjs ? "CommonJS" : "ESM"} と記述しているが実態は ${reality === "esm" ? "ESM" : "CommonJS"}`,
+        meaning,
+        evidence: [
+          ...placesEvidence(e, clip(e.text)),
+          { file: "package.json", value: realityText },
+        ],
+      });
     }
   }
   status.push(
-    `(b) モジュール方式: ${moduleMentioned ? "steering に記述あり" : "steering に記述なし"} / 実態 ${realityText}`,
+    `(b) モジュール方式: ${moduleMentioned ? `${label} に記述あり` : `${label} に記述なし`} / 実態 ${realityText}`,
   );
 
   // (c) test framework
@@ -427,35 +615,33 @@ export function checkC2(repo: Repo): Finding[] {
     Object.keys(deps).some((d) => f.dep.test(d)),
   );
   let tfMentioned = false;
-  for (const file of files) {
-    for (const l of iterLines(repo.read(file) ?? "")) {
-      const claimed = extractTestFrameworkClaims(l.text);
-      for (const f of TEST_FRAMEWORKS) {
-        if (!claimed.includes(f.name)) continue;
-        tfMentioned = true;
-        if (used.length > 0 && !used.some((u) => u.name === f.name)) {
-          findings.push({
-            axis: AXIS,
-            id: "C2",
-            severity: "death-cause-likely",
-            title: `(c) steering は ${f.name} を挙げているが、依存は ${used.map((u) => u.name).join(", ")}`,
-            meaning,
-            evidence: [
-              { file, line: l.n, value: clip(l.text) },
-              {
-                file: "package.json",
-                value: `dependencies/devDependencies: ${Object.keys(deps)
-                  .filter((d) => used.some((u) => u.dep.test(d)))
-                  .join(", ")}`,
-              },
-            ],
-          });
-        }
+  for (const e of lines) {
+    const claimed = extractTestFrameworkClaims(e.text);
+    for (const f of TEST_FRAMEWORKS) {
+      if (!claimed.includes(f.name)) continue;
+      tfMentioned = true;
+      if (used.length > 0 && !used.some((u) => u.name === f.name)) {
+        findings.push({
+          axis: AXIS,
+          id: "C2",
+          severity: "death-cause-likely",
+          title: `(c) ${lineLabel(e)} は ${f.name} を挙げているが、依存は ${used.map((u) => u.name).join(", ")}`,
+          meaning,
+          evidence: [
+            ...placesEvidence(e, clip(e.text)),
+            {
+              file: "package.json",
+              value: `dependencies/devDependencies: ${Object.keys(deps)
+                .filter((d) => used.some((u) => u.dep.test(d)))
+                .join(", ")}`,
+            },
+          ],
+        });
       }
     }
   }
   status.push(
-    `(c) テストFW: ${tfMentioned ? "steering に記述あり" : "steering に記述なし"} / 実態 ${used.map((u) => u.name).join(", ") || "テストFW依存なし"}`,
+    `(c) テストFW: ${tfMentioned ? `${label} に記述あり` : `${label} に記述なし`} / 実態 ${used.map((u) => u.name).join(", ") || "テストFW依存なし"}`,
   );
 
   if (findings.length === 0) {
@@ -463,8 +649,7 @@ export function checkC2(repo: Repo): Finding[] {
       axis: AXIS,
       id: "C2",
       severity: "info",
-      title:
-        "steering と package.json の間に矛盾は検出されなかった（3プローブ）",
+      title: `${label} と package.json の間に矛盾は検出されなかった（3プローブ）`,
       meaning,
       evidence: status.map((s) => ({ file: "package.json", note: s })),
     });
@@ -561,12 +746,18 @@ export function extractPathRefs(line: string): string[] {
   return [...new Set(refs)];
 }
 
-/** C3: path references in steering that do not exist in the target repo. */
+/**
+ * C3: path references in the conventions (steering, root CLAUDE.md /
+ * AGENTS.md) that do not exist in the target repo. A path is counted once
+ * per file of its first place; a CLAUDE.md / AGENTS.md line that repeats a
+ * rule line from another source is not counted again, but its place is kept
+ * in the evidence.
+ */
 export function checkC3(repo: Repo): Finding[] {
   const meaning =
     "Steeringが存在しないパスを参照していると、AIは実在しない構造を前提に実装して迷走する（規約の陳腐化）。";
-  const files = steeringFiles(repo);
-  if (files.length === 0) {
+  const sources = conventionSources(repo);
+  if (sources.length === 0) {
     return [
       {
         axis: AXIS,
@@ -578,23 +769,35 @@ export function checkC3(repo: Repo): Finding[] {
       },
     ];
   }
+  const label = scopeLabel(sources.map((s) => s.origin));
   const missing: Evidence[] = [];
-  const seen = new Set<string>();
+  const counted = new Map<string, SourceLoc>();
   let checked = 0;
-  for (const file of files) {
-    for (const l of iterLines(repo.read(file) ?? "")) {
-      for (const p of extractPathRefs(l.text)) {
-        const key = `${file}\0${p}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
+  let missingCount = 0;
+  for (const e of conventionLines(repo, sources)) {
+    const [head] = e.at;
+    if (!head) continue;
+    for (const p of extractPathRefs(e.text)) {
+      const key = `${head.file}\0${p}`;
+      const prior = counted.get(key);
+      const first = prior ?? head;
+      if (!prior) {
+        counted.set(key, head);
         checked++;
-        if (!repo.exists(p))
-          missing.push({
-            file,
-            line: l.n,
-            value: p,
-            note: "対象リポジトリに存在しない",
-          });
+      }
+      if (repo.exists(p)) continue;
+      if (!prior) missingCount++;
+      const places = prior ? e.at.slice(1) : e.at;
+      for (const loc of places) {
+        const isFirst = loc === first;
+        missing.push({
+          file: loc.file,
+          line: loc.line,
+          value: p,
+          note: isFirst
+            ? "対象リポジトリに存在しない"
+            : `対象リポジトリに存在しない（${dupNote(first)}）`,
+        });
       }
     }
   }
@@ -602,28 +805,34 @@ export function checkC3(repo: Repo): Finding[] {
     {
       axis: AXIS,
       id: "C3",
-      severity: missing.length > 0 ? "sign" : "info",
+      severity: missingCount > 0 ? "sign" : "info",
       title:
-        missing.length > 0
-          ? `steering が参照する ${missing.length} 個のパスが存在しない（確認${checked}件中）`
-          : `steering の参照パス ${checked} 件はすべて存在する`,
+        missingCount > 0
+          ? `${label} が参照する ${missingCount} 個のパスが存在しない（確認${checked}件中）`
+          : `${label} の参照パス ${checked} 件はすべて存在する`,
       meaning,
       evidence:
-        missing.length > 0
+        missingCount > 0
           ? missing
-          : [{ note: `${files.length}ファイルから${checked}件を確認` }],
+          : [{ note: `${sources.length}ファイルから${checked}件を確認` }],
     },
   ];
 }
 
 const THIN_LIMIT = 10;
 
-/** C4: very thin steering files. */
+/**
+ * C4: very thin convention files (steering, root CLAUDE.md / AGENTS.md).
+ * Steering files are judged one by one, as before. A thin root CLAUDE.md /
+ * AGENTS.md is often only a pointer ("see .kiro/steering", "@AGENTS.md"), so
+ * it is flagged only when no convention file in the set is thick enough;
+ * otherwise it is listed in the evidence as an exempt pointer.
+ */
 export function checkC4(repo: Repo): Finding[] {
   const meaning =
     "内容が極端に薄いSteeringは実質的に規約を伝えられず、AIの判断基準が不足する。";
-  const files = steeringFiles(repo);
-  if (files.length === 0) {
+  const sources = conventionSources(repo);
+  if (sources.length === 0) {
     return [
       {
         axis: AXIS,
@@ -635,12 +844,20 @@ export function checkC4(repo: Repo): Finding[] {
       },
     ];
   }
-  const counts = files.map((f) => ({
+  const label = scopeLabel(sources.map((s) => s.origin));
+  const counts = sources.map(({ file: f, origin }) => ({
     f,
+    origin,
     n: (repo.read(f) ?? "").split(/\r?\n/).filter((l) => l.trim() !== "")
       .length,
   }));
-  const thin = counts.filter((c) => c.n < THIN_LIMIT);
+  const hasThick = counts.some((c) => c.n >= THIN_LIMIT);
+  const isThin = (c: (typeof counts)[number]): boolean => c.n < THIN_LIMIT;
+  const exempt = counts.filter(
+    (c) => isThin(c) && c.origin !== "steering" && hasThick,
+  );
+  const thin = counts.filter((c) => isThin(c) && !exempt.includes(c));
+  const exemptNote = `非空行 < ${THIN_LIMIT} だが、十分な厚みの規約ファイルが他にあるため指摘しない（参照用の短いファイルとして扱う）`;
   return [
     {
       axis: AXIS,
@@ -648,12 +865,15 @@ export function checkC4(repo: Repo): Finding[] {
       severity: thin.length > 0 ? "sign" : "info",
       title:
         thin.length > 0
-          ? `極端に薄い steering が ${thin.length} 件（非空行 < ${THIN_LIMIT}）`
-          : `すべての steering が非空行 ${THIN_LIMIT} 以上`,
+          ? `極端に薄い ${label} が ${thin.length} 件（非空行 < ${THIN_LIMIT}）`
+          : exempt.length > 0
+            ? `${label} に極端に薄い規約ファイルは無い（短い ${exempt.map((c) => c.f).join(" / ")} は参照用として除外）`
+            : `すべての ${label} が非空行 ${THIN_LIMIT} 以上`,
       meaning,
       evidence: (thin.length > 0 ? thin : counts).map((c) => ({
         file: c.f,
         value: `非空行 ${c.n}`,
+        ...(exempt.includes(c) ? { note: exemptNote } : {}),
       })),
     },
   ];

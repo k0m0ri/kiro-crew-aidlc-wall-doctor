@@ -29,7 +29,7 @@ Wall Doctor detects the barriers to moving an existing project onto AI-DLC v2, j
 
 ## What it does
 
-1. **Barrier detection** — static, read-only checks over the target repository: requirements/specs (R1–R5), steering conventions (C1–C4), the agent harness (H1–H5), and architecture (A1–A4). Every finding carries a severity and evidence (file paths and excerpts). The findings feed the adoption barriers.
+1. **Barrier detection** — static, read-only checks over the target repository: requirements/specs (R1–R5), conventions in steering and a root `CLAUDE.md` / `AGENTS.md` (C1–C4), the agent harness (H1–H5), and architecture (A1–A4). Every finding carries a severity and evidence (file paths and excerpts). The findings feed the adoption barriers.
 2. **Adoption evaluation** — scores five axes (conventions, requirements/specs, harness, test foundation, review setup), gives the adoption verdict, classifies each existing asset, and lists the next actions. It is a report only; it changes nothing.
 3. **Treatment (barrier-removal trial)** — exactly two deterministic treatments, nothing else:
    - `fix-rename-miss`: fixes a half-finished rename that breaks `tsc`.
