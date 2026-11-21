@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAppApi, useAppEvents, type AppApiClient } from "@kirocrew/app-sdk";
-import { Btn, PageHeader } from "@kirocrew/app-sdk/ui";
+import { Btn, PageHeader, StatCard } from "@kirocrew/app-sdk/ui";
 import { DATASETS } from "./data/dashboard-data";
 import { createGateway } from "./gateway";
 import {
@@ -35,94 +35,137 @@ import {
 } from "./data/types";
 import {
   ADOPTION_VERDICT_VIEW,
+  DELTA_GROUP_TITLE,
+  DIRECTION_SYMBOL,
   DIRECTION_TONE,
   DIRECTION_WORD,
   REMEDIATION_VIEW,
+  REFERENCE_SOURCE,
+  TRUST_KEYS,
+  TRUST_VIEW,
   classCounts,
-  countDirection,
+  deltaRows,
   evidenceFor,
   evidenceLocation,
   outOfScopeCount,
-  exitDirection,
   scoreBarLabel,
-  scoreDirection,
   scoreTone,
-  verdictDirection,
-  type Direction,
+  verdictDrivers,
+  verdictSummary,
+  type DeltaGroup,
+  type DeltaRow,
+  type RowSource,
   type Tone,
+  type Trust,
 } from "./view";
 
 const NO_MATERIAL = "no material (excluded)";
 
-// Design tokens. One accent (indigo) for chrome; status colors only carry meaning.
-const SURFACE = "#111114";
-const BORDER = "rgba(255,255,255,.08)";
-const TEXT = "#ededef";
-const MUTED = "#8b8b94";
-const FONT =
-  'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+// Colors come only from the host's semantic theme tokens, so the page follows
+// the dashboard's light, dark and custom palettes. No color literals here.
+const SURFACE = "var(--card)";
+const BORDER = "var(--border)";
+const TEXT = "var(--text)";
+const MUTED = "var(--muted)";
+const MONO = "var(--mono, ui-monospace, monospace)";
+
+/** Tinted border derived from a token (no literal colors). */
+const tint = (token: string, pct: number) =>
+  `color-mix(in srgb, var(${token}) ${pct}%, transparent)`;
 
 const TONES: Record<Tone, { fg: string; bg: string; border: string }> = {
   green: {
-    fg: "#4ade80",
-    bg: "rgba(74,222,128,.10)",
-    border: "rgba(74,222,128,.35)",
+    fg: "var(--ok-text, var(--ok))",
+    bg: "var(--ok-subtle)",
+    border: tint("--ok", 45),
   },
   gray: {
-    fg: "#a1a1aa",
-    bg: "rgba(161,161,170,.10)",
-    border: "rgba(161,161,170,.30)",
+    fg: "var(--muted)",
+    bg: "var(--bg-hover)",
+    border: "var(--border-strong)",
   },
   red: {
-    fg: "#f87171",
-    bg: "rgba(248,113,113,.10)",
-    border: "rgba(248,113,113,.35)",
+    fg: "var(--danger-text, var(--danger))",
+    bg: "var(--danger-subtle)",
+    border: tint("--danger", 45),
   },
   yellow: {
-    fg: "#facc15",
-    bg: "rgba(250,204,21,.10)",
-    border: "rgba(250,204,21,.35)",
+    fg: "var(--warn-text, var(--warn))",
+    bg: "var(--warn-subtle)",
+    border: tint("--warn", 50),
   },
   slate: {
-    fg: "#94a3b8",
-    bg: "rgba(148,163,184,.10)",
-    border: "rgba(148,163,184,.30)",
+    fg: "var(--info-text, var(--info))",
+    bg: tint("--info", 12),
+    border: tint("--info", 40),
   },
 };
 
-const BAR_GRADIENTS: Record<"green" | "yellow" | "red" | "gray", string> = {
-  green: "linear-gradient(90deg,#16a34a,#4ade80)",
-  yellow: "linear-gradient(90deg,#ca8a04,#facc15)",
-  red: "linear-gradient(90deg,#dc2626,#f87171)",
-  gray: "linear-gradient(90deg,#52525b,#a1a1aa)",
+/** Host utility classes for the StatCard value (the same tokens as TONES). */
+const STAT_COLOR: Record<Tone, string> = {
+  green: "text-ok-text",
+  yellow: "text-warn-text",
+  red: "text-danger-text",
+  gray: "text-muted",
+  slate: "text-info-text",
+};
+
+const BAR_FILL: Record<"green" | "yellow" | "red" | "gray", string> = {
+  green: "var(--ok)",
+  yellow: "var(--warn)",
+  red: "var(--danger)",
+  gray: "var(--muted)",
 };
 
 const CSS = `
-.wd-root{font-family:${FONT};color:${TEXT};-webkit-font-smoothing:antialiased;
-  background:radial-gradient(900px 360px at 12% -80px,rgba(129,140,248,.14),transparent 70%),#09090b;
-  min-height:100%;}
-.wd-card{background:${SURFACE};border:1px solid ${BORDER};border-radius:14px;padding:18px;
-  box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 8px 24px rgba(0,0,0,.35);}
+.wd-root{color:${TEXT};display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;}
+.wd-card{background:${SURFACE};border:1px solid ${BORDER};border-radius:10px;padding:18px;
+  box-shadow:var(--shadow-sm);}
 .wd-num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
 .wd-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));}
 .wd-scroll{max-height:380px;overflow:auto;border:1px solid ${BORDER};border-radius:10px;}
 .wd-table{width:100%;border-collapse:collapse;font-size:12.5px;}
-.wd-table th{position:sticky;top:0;background:#16161a;text-align:left;font-size:11px;
+.wd-table th{position:sticky;top:0;background:var(--bg-elevated);text-align:left;font-size:11px;
   letter-spacing:.05em;text-transform:uppercase;color:${MUTED};padding:8px 10px;}
 .wd-table td{padding:7px 10px;border-top:1px solid ${BORDER};vertical-align:top;}
+.wd-delta td.wd-n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.wd-delta th.wd-n{text-align:right;}
+.wd-delta tbody th{position:static;background:none;text-align:left;text-transform:none;letter-spacing:0;
+  font-size:12.5px;font-weight:600;color:${TEXT};padding:7px 10px;border-top:1px solid ${BORDER};vertical-align:top;}
+.wd-delta tr.wd-group td{background:var(--bg-elevated);color:${MUTED};font-size:11.5px;font-weight:600;}
 .wd-root details>summary{cursor:pointer;color:${MUTED};font-size:13px;}
-.wd-root details>summary:focus-visible,.wd-root button:focus-visible{outline:2px solid #818cf8;outline-offset:2px;}
+.wd-root details>summary:focus-visible,.wd-root button:focus-visible,.wd-root a:focus-visible{
+  outline:2px solid var(--ring, var(--accent));outline-offset:2px;}
+.wd-hero-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));}
+.wd-hero-grid>*{margin:0;}
+.wd-root .wd-verdict{grid-column:span 2;}
+.wd-root .wd-verdict[data-tone="green"]{border-color:${TONES.green.border};}
+.wd-root .wd-verdict[data-tone="yellow"]{border-color:${TONES.yellow.border};}
+.wd-root .wd-verdict[data-tone="red"]{border-color:${TONES.red.border};}
+.wd-root .wd-verdict[data-tone="gray"]{border-color:${TONES.gray.border};}
+@media (max-width:520px){.wd-root .wd-verdict{grid-column:auto;}}
+.wd-sticky{position:sticky;top:0;height:0;z-index:20;}
+.wd-minibar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:6px;padding:8px 12px;
+  background:var(--chrome, var(--card));border:1px solid ${BORDER};border-radius:10px;box-shadow:var(--shadow-md);
+  font-size:12.5px;transition:opacity .15s ease,transform .15s ease;}
+.wd-minibar[data-visible="false"]{opacity:0;transform:translateY(-6px);pointer-events:none;visibility:hidden;}
+@media (prefers-reduced-motion:reduce){.wd-minibar{transition:none;}}
+.wd-drivers{list-style:none;margin:0;padding:0;}
+.wd-drivers>li{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;padding:8px 0;border-top:1px solid ${BORDER};font-size:13.5px;}
+.wd-drivers>li:first-child{border-top:none;}
 `;
 
 function Pill({
   tone,
   children,
   big,
+  symbol,
 }: {
   tone: Tone;
   children: ReactNode;
   big?: boolean;
+  /** Shown instead of the dot, so the state is not told by color alone. */
+  symbol?: string;
 }) {
   const c = TONES[tone];
   return (
@@ -142,16 +185,81 @@ function Pill({
         whiteSpace: "nowrap",
       }}
     >
-      <span
-        aria-hidden="true"
-        style={{
-          width: big ? 9 : 6,
-          height: big ? 9 : 6,
-          borderRadius: 999,
-          background: c.fg,
-        }}
-      />
+      {symbol ? (
+        <span aria-hidden="true">{symbol}</span>
+      ) : (
+        <span
+          aria-hidden="true"
+          style={{
+            width: big ? 9 : 6,
+            height: big ? 9 : 6,
+            borderRadius: 999,
+            background: "currentColor",
+          }}
+        />
+      )}
       {children}
+    </span>
+  );
+}
+
+/** Measured (live) / Recorded / Unverified (relayed): word + symbol + border style. */
+function TrustBadge({ trust }: { trust: Trust }) {
+  const t = TRUST_VIEW[trust];
+  const c = TONES[t.tone];
+  return (
+    <span
+      data-trust={trust}
+      title={t.meaning}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "2px 9px",
+        borderRadius: 999,
+        border: `1px ${t.line} ${c.border}`,
+        background: t.line === "dashed" ? "transparent" : c.bg,
+        color: c.fg,
+        fontSize: 12,
+        fontWeight: 700,
+        lineHeight: 1.4,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden="true">{t.symbol}</span>
+      {t.label}
+    </span>
+  );
+}
+
+function VerdictPill({ d, big }: { d: Dataset; big?: boolean }) {
+  const v = ADOPTION_VERDICT_VIEW[d.adoption.verdictKey];
+  return (
+    <Pill tone={v.tone} symbol={v.symbol} big={big}>
+      {v.label}
+    </Pill>
+  );
+}
+
+function ProvisionalChip() {
+  return (
+    <span
+      data-testid="provisional"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "2px 9px",
+        borderRadius: 999,
+        border: `1px dashed ${TONES.yellow.border}`,
+        color: TONES.yellow.fg,
+        fontSize: 12,
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden="true">◔</span>
+      Provisional · static evaluation
     </span>
   );
 }
@@ -228,7 +336,6 @@ function Icon({ d }: { d: string }) {
 }
 
 const ICONS = {
-  project: "M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4",
   barrier: "M12 3l9 16H3L12 3zM12 10v4M12 17h.01",
   assets: "M4 4h16v16H4zM4 10h16M10 10v10",
   try: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",
@@ -257,7 +364,7 @@ function Section({
           alignItems: "center",
           gap: 10,
           marginBottom: 4,
-          color: "#a5b4fc",
+          color: "var(--accent)",
         }}
       >
         <Icon d={ICONS[icon]} />
@@ -272,11 +379,6 @@ function Section({
       {children}
     </section>
   );
-}
-
-function show(score: Score | undefined): string {
-  if (score === undefined) return "—";
-  return score === null ? NO_MATERIAL : String(score);
 }
 
 function Stat({
@@ -306,111 +408,179 @@ function Stat({
   );
 }
 
-// --- 1. What is this project? ---------------------------------------------
+// --- Verdict hero -----------------------------------------------------------
 
-function ProjectSection({ d }: { d: Dataset }) {
+/** True while `el` is scrolled out of view (false when it cannot be observed). */
+function useScrolledPast(el: Element | null): boolean {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setPast(!e.isIntersecting), {
+      threshold: 0,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el]);
+  return past;
+}
+
+/** Sticky summary that appears once the hero's cards scroll out of view. */
+function MiniVerdictBar({ d, visible }: { d: Dataset; visible: boolean }) {
+  return (
+    <div className="wd-sticky">
+      <div
+        className="wd-minibar"
+        data-testid="mini-verdict"
+        data-visible={visible ? "true" : "false"}
+        aria-hidden={visible ? undefined : true}
+        aria-label="Adoption verdict summary"
+      >
+        <strong style={{ color: "var(--text-strong, var(--text))" }}>
+          {d.targetName}
+        </strong>
+        <VerdictPill d={d} />
+        <span className="wd-num">{verdictSummary(d.adoption)}</span>
+        {d.adoption.provisional && (
+          <span style={{ color: MUTED }}>Provisional (static)</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function VerdictHero({
+  d,
+  onCards,
+}: {
+  d: Dataset;
+  onCards: (el: HTMLDivElement | null) => void;
+}) {
   const a = d.adoption;
   const v = ADOPTION_VERDICT_VIEW[a.verdictKey];
+  const drivers = verdictDrivers(a);
   return (
-    <Section
-      n={1}
-      icon="project"
-      title="What is this project?"
-      hint="Which project, measured when, against which baseline, and whether it can adopt AI-DLC."
+    <section
+      aria-labelledby="hero-title"
+      style={{ marginBottom: 36 }}
+      data-testid="verdict-hero"
     >
-      <Panel style={{ borderColor: TONES[v.tone].border }}>
-        <div
+      <h2
+        id="hero-title"
+        style={{
+          margin: "0 0 10px",
+          fontSize: 13,
+          fontWeight: 600,
+          color: MUTED,
+        }}
+      >
+        Adoption verdict for{" "}
+        <span style={{ color: "var(--text-strong, var(--text))" }}>
+          {d.targetName}
+        </span>
+      </h2>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          alignItems: "center",
+          marginBottom: 12,
+        }}
+      >
+        <span
+          data-testid="baseline"
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 24,
-            alignItems: "flex-start",
-            justifyContent: "space-between",
+            fontSize: 12.5,
+            padding: "2px 9px",
+            borderRadius: 999,
+            border: `1px solid ${BORDER}`,
+            background: "var(--bg-elevated)",
+            fontFamily: MONO,
           }}
         >
-          <div style={{ minWidth: 240 }}>
-            <Label>Dataset</Label>
-            <div
-              style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-.02em" }}
-            >
-              {d.targetName}
-            </div>
-            <Muted>{d.meta.join(" · ")}</Muted>
-            <p
-              data-testid="measurement"
-              style={{
-                fontSize: 12.5,
-                color: MUTED,
-                margin: "12px 0 0",
-                fontFamily: MONO,
-              }}
-            >
-              Measured: {d.measurement.generatedAt} · engine commit{" "}
-              {d.measurement.engineCommit} · target commit{" "}
-              {d.measurement.targetCommit}
-            </p>
-            <p
-              data-testid="baseline"
-              style={{ fontSize: 13.5, margin: "6px 0 0" }}
-            >
-              Baseline: AI-DLC {a.baseline.version} / Target harness:{" "}
-              {a.baseline.harness}
-            </p>
-            {a.aidlc.present ? (
-              <Muted>
-                AI-DLC found in target:{" "}
-                {a.aidlc.versions.join(", ") || a.aidlc.version}
-                {a.aidlc.note ? ` — ${a.aidlc.note}` : ""}
-              </Muted>
-            ) : (
-              <Muted>No AI-DLC install found in the target.</Muted>
+          Baseline: AI-DLC {a.baseline.version} / Target harness:{" "}
+          {a.baseline.harness}
+        </span>
+        {a.provisional && <ProvisionalChip />}
+      </div>
+      <div className="wd-hero-grid" ref={onCards}>
+        <StatCard
+          className="wd-verdict"
+          data-tone={v.tone}
+          label="Adoption verdict"
+          value={`${v.symbol} ${v.label}`}
+          colorClass={STAT_COLOR[v.tone]}
+          title={v.blurb}
+        />
+        <StatCard
+          label="Barriers blocking adoption"
+          value={a.counts.total}
+          colorClass={a.counts.total > 0 ? STAT_COLOR.yellow : undefined}
+        />
+        <StatCard label="Auto-fixable" value={a.counts.auto} />
+        <StatCard label="Need human work" value={a.counts.human} />
+      </div>
+      <Panel style={{ marginTop: 12 }}>
+        <Label>
+          Decided by ({drivers.length}
+          {drivers.length === 1 ? " item" : " items"})
+        </Label>
+        {drivers.length === 0 ? (
+          <p style={{ margin: 0, fontSize: 14 }}>
+            No blocking barriers and nothing target-specific unconfirmed.
+          </p>
+        ) : (
+          <ol className="wd-drivers" data-testid="verdict-drivers">
+            {drivers.map((x) =>
+              x.kind === "barrier" ? (
+                <li key={x.key}>
+                  <Pill tone="slate">{x.id}</Pill>
+                  <Pill tone={REMEDIATION_VIEW[x.remediation].tone}>
+                    {REMEDIATION_VIEW[x.remediation].label}
+                  </Pill>
+                  <span>{x.title}</span>
+                </li>
+              ) : (
+                <li key={x.key}>
+                  <Pill tone="gray" symbol="?">
+                    target-specific unconfirmed
+                  </Pill>
+                  <span>{x.title}</span>
+                </li>
+              ),
             )}
-          </div>
-          <div style={{ minWidth: 240 }}>
-            <Label>Adoption verdict</Label>
-            <Pill tone={v.tone} big>
-              {v.label}
-            </Pill>
-            <Muted>{v.blurb}</Muted>
-            {a.provisional && (
-              <p
-                data-testid="provisional"
-                style={{
-                  fontSize: 12.5,
-                  margin: "10px 0 0",
-                  padding: "6px 10px",
-                  borderRadius: 8,
-                  background: TONES.yellow.bg,
-                  border: `1px solid ${TONES.yellow.border}`,
-                  color: TONES.yellow.fg,
-                }}
-              >
-                Provisional: static evaluation only. Nothing in the target was
-                built, tested or run.
-              </p>
-            )}
-          </div>
-        </div>
-        <div
-          className="wd-grid"
+          </ol>
+        )}
+        <Muted>{v.blurb}</Muted>
+        {a.provisional && (
+          <Muted>
+            Provisional: static evaluation only. Nothing in the target was
+            built, tested or run.
+          </Muted>
+        )}
+        <p
+          data-testid="measurement"
           style={{
-            marginTop: 20,
-            gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))",
+            fontSize: 12.5,
+            color: MUTED,
+            margin: "12px 0 0",
+            fontFamily: MONO,
           }}
         >
-          <Stat
-            value={a.counts.total}
-            label="barriers"
-            tone={a.counts.total > 0 ? "yellow" : "green"}
-          />
-          <Stat value={a.counts.auto} label="auto-fixable" />
-          <Stat value={a.counts.human} label="need human judgment" />
-          <Stat
-            value={a.counts.unconfirmedTarget}
-            label="target-specific unconfirmed"
-          />
-        </div>
-        <details style={{ marginTop: 16 }}>
+          {d.meta.join(" · ")} · measured {d.measurement.generatedAt} · engine
+          commit {d.measurement.engineCommit} · target commit{" "}
+          {d.measurement.targetCommit}
+        </p>
+        {a.aidlc.present ? (
+          <Muted>
+            AI-DLC found in target:{" "}
+            {a.aidlc.versions.join(", ") || a.aidlc.version}
+            {a.aidlc.note ? ` — ${a.aidlc.note}` : ""}
+          </Muted>
+        ) : (
+          <Muted>No AI-DLC install found in the target.</Muted>
+        )}
+        <details style={{ marginTop: 12 }}>
           <summary>Why this verdict (engine reasons, as recorded)</summary>
           <ul
             style={{
@@ -427,11 +597,11 @@ function ProjectSection({ d }: { d: Dataset }) {
           <Muted>{a.decisionRule}</Muted>
         </details>
       </Panel>
-    </Section>
+    </section>
   );
 }
 
-// --- 2. What blocks adoption? ---------------------------------------------
+// --- 1. What blocks adoption? ---------------------------------------------
 
 function EvidenceList({ items }: { items: FindingEvidence[] }) {
   if (items.length === 0)
@@ -454,7 +624,7 @@ function EvidenceList({ items }: { items: FindingEvidence[] }) {
           }}
         >
           {e.file && (
-            <code style={{ fontFamily: MONO, color: "#a5b4fc" }}>
+            <code style={{ fontFamily: MONO, color: "var(--accent)" }}>
               {evidenceLocation(e)}
             </code>
           )}
@@ -501,7 +671,7 @@ function BlockersSection({ d }: { d: Dataset }) {
   const tool = a.unconfirmed.filter((u) => u.scope === "tool");
   return (
     <Section
-      n={2}
+      n={1}
       icon="barrier"
       title="What blocks adoption?"
       hint="Barriers stop adoption until removed. Each shows its check id, who can fix it, and the evidence behind it."
@@ -562,7 +732,7 @@ function BlockersSection({ d }: { d: Dataset }) {
   );
 }
 
-// --- 3. What happens to its assets? ---------------------------------------
+// --- 2. What happens to its assets? ---------------------------------------
 
 const CLASS_TONE: Record<DisplayClassKey, Tone> = {
   "as-is": "green",
@@ -609,7 +779,7 @@ function AssetsSection({ d }: { d: Dataset }) {
   const inScope = a.inventory.filter((x) => !x.outOfScope);
   return (
     <Section
-      n={3}
+      n={2}
       icon="assets"
       title="What happens to its assets?"
       hint="Where each existing asset lands in AI-DLC, and which ones lose their effect on adoption."
@@ -719,7 +889,7 @@ function AssetsSection({ d }: { d: Dataset }) {
   );
 }
 
-// --- 4. What can be tried? / 5. Did it work? --------------------------------
+// --- 3. What can be tried? --------------------------------------------------
 
 // --- Live treatment through the Gateway ------------------------------------
 
@@ -805,7 +975,7 @@ function PathField({
           padding: "6px 8px",
           borderRadius: 8,
           border: `1px solid ${BORDER}`,
-          background: "#0c0c0f",
+          background: "var(--bg)",
           color: TEXT,
           fontFamily: MONO,
           fontSize: 12.5,
@@ -1013,7 +1183,7 @@ function LocalApprovalPanel({ d, reason }: { d: Dataset; reason?: string }) {
       <Pill tone="gray">Local display (Gateway not connected)</Pill>
       <Muted>
         Approve and Reject here only change this page. Nothing is sent and
-        nothing runs. Section 5 shows the recorded result.
+        nothing runs. Section 4 shows the recorded result.
         {reason ? ` Reason: ${reason}` : ""}
       </Muted>
       {proposals.map((p) => (
@@ -1070,7 +1240,7 @@ function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
   const t = d.treatment;
   return (
     <Section
-      n={4}
+      n={3}
       icon="try"
       title="What can be tried?"
       hint="Treatments that try to remove barriers. Shown only where a treatment record exists."
@@ -1105,62 +1275,146 @@ function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
   );
 }
 
-function Change({
-  label,
-  before,
-  after,
-  dir,
-  paired,
-  source,
-}: {
-  label: string;
-  before: string;
-  after: string;
-  dir: Direction;
-  /** true: both values come from the treatment record (a measured pair). */
-  paired?: boolean;
-  /** Overrides the provenance line (used by the live run). */
-  source?: string;
-}) {
-  const c = TONES[DIRECTION_TONE[dir]];
+// --- 4. Did it work? ------------------------------------------------------
+
+function TrustLegend() {
   return (
-    <Panel style={{ padding: 14 }}>
-      <Label>{label}</Label>
-      <div style={{ fontSize: 11, color: MUTED, marginBottom: 4 }}>
-        {source ??
-          (paired
-            ? "Recorded before → recorded after (treatment record)"
-            : "Current diagnosis → treatment record")}
-      </div>
-      <div className="wd-num" style={{ fontSize: 22, fontWeight: 700 }}>
-        <span style={{ color: MUTED }}>{before}</span>
-        <span aria-hidden="true" style={{ margin: "0 8px", color: MUTED }}>
-          →
-        </span>
-        <span style={{ color: c.fg }}>{after}</span>
-      </div>
+    <div
+      data-testid="trust-legend"
+      role="note"
+      aria-label="How to read the source badges"
+      style={{
+        display: "grid",
+        gap: 6,
+        marginBottom: 14,
+        padding: "10px 12px",
+        border: `1px solid ${BORDER}`,
+        borderRadius: 10,
+        fontSize: 12.5,
+      }}
+    >
+      {TRUST_KEYS.map((k) => (
+        <div
+          key={k}
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <TrustBadge trust={k} />
+          <span style={{ color: MUTED }}>{TRUST_VIEW[k].meaning}</span>
+        </div>
+      ))}
       <div
-        data-direction={dir}
-        style={{ fontSize: 12, color: c.fg, marginTop: 4 }}
+        style={{
+          display: "flex",
+          gap: 10,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
       >
-        <span aria-hidden="true">
-          {dir === "improved"
-            ? "▲ "
-            : dir === "worse"
-              ? "▼ "
-              : dir === "changed"
-                ? "◆ "
-                : "= "}
-        </span>
-        {DIRECTION_WORD[dir]}
+        <ReferenceSource />
+        <span style={{ color: MUTED }}>{REFERENCE_SOURCE.meaning}</span>
       </div>
-    </Panel>
+    </div>
+  );
+}
+
+/** Legacy rows: plain text, deliberately not one of the trust badges. */
+function ReferenceSource() {
+  return (
+    <span
+      data-source="reference"
+      title={REFERENCE_SOURCE.meaning}
+      style={{ fontSize: 12, fontWeight: 600, color: MUTED }}
+    >
+      {REFERENCE_SOURCE.label}
+    </span>
+  );
+}
+
+function RowSourceCell({ source }: { source: RowSource }) {
+  return source === "reference" ? (
+    <ReferenceSource />
+  ) : (
+    <TrustBadge trust={source} />
+  );
+}
+
+function DeltaCell({ row }: { row: DeltaRow }) {
+  if (!row.direction) return <span style={{ color: MUTED }}>{row.delta}</span>;
+  const c = TONES[DIRECTION_TONE[row.direction]];
+  return (
+    <span data-direction={row.direction} style={{ color: c.fg }}>
+      <span aria-hidden="true">{DIRECTION_SYMBOL[row.direction]} </span>
+      {row.delta && <span className="wd-num">{row.delta} </span>}
+      {DIRECTION_WORD[row.direction]}
+    </span>
+  );
+}
+
+const GROUP_ORDER: DeltaGroup[] = ["live", "relayed", "record", "legacy"];
+
+function DeltaTable({ rows }: { rows: DeltaRow[] }) {
+  return (
+    <div className="wd-scroll" style={{ maxHeight: "none" }}>
+      <table className="wd-table wd-delta" data-testid="delta-table">
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            <th scope="col">Source</th>
+            <th scope="col" className="wd-n">
+              Before
+            </th>
+            <th scope="col" className="wd-n">
+              After
+            </th>
+            <th scope="col" className="wd-n">
+              Δ
+            </th>
+            <th scope="col">Where the values come from</th>
+          </tr>
+        </thead>
+        <tbody>
+          {GROUP_ORDER.flatMap((g) => {
+            const rs = rows.filter((r) => r.group === g);
+            if (rs.length === 0) return [];
+            return [
+              <tr key={`g-${g}`} className="wd-group">
+                <td colSpan={6}>{DELTA_GROUP_TITLE[g]}</td>
+              </tr>,
+              ...rs.map((r) => (
+                <tr key={r.key} data-source={r.source}>
+                  <th scope="row">{r.metric}</th>
+                  <td>
+                    <RowSourceCell source={r.source} />
+                  </td>
+                  <td className="wd-n" style={{ color: MUTED }}>
+                    {r.before}
+                  </td>
+                  <td className="wd-n" style={{ fontWeight: 700 }}>
+                    {r.after}
+                  </td>
+                  <td className="wd-n">
+                    <DeltaCell row={r} />
+                  </td>
+                  <td style={{ fontFamily: MONO, fontSize: 12, color: MUTED }}>
+                    {r.provenance}
+                  </td>
+                </tr>
+              )),
+            ];
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function LiveResultPanel({ r }: { r: LiveResult }) {
   const x = r.result;
-  const src = "Pristine copy → treated copy (live run)";
   return (
     <Panel style={{ marginBottom: 14, borderColor: TONES.green.border }}>
       <div
@@ -1171,8 +1425,11 @@ function LiveResultPanel({ r }: { r: LiveResult }) {
           flexWrap: "wrap",
         }}
       >
-        <Pill tone="green">Measured (live)</Pill>
-        <Pill tone={x.revivalVerified ? "green" : "red"}>
+        <TrustBadge trust="live" />
+        <Pill
+          tone={x.revivalVerified ? "green" : "red"}
+          symbol={x.revivalVerified ? "✓" : "✕"}
+        >
           {x.revivalVerified
             ? "Build + test pass in the treated copy"
             : "Not verified: build or test did not exit 0"}
@@ -1185,39 +1442,28 @@ function LiveResultPanel({ r }: { r: LiveResult }) {
         {x.generatedAt ? ` at ${x.generatedAt}` : ""}. Read from the command's
         own output. The patient repo was not modified.
       </Muted>
-      <div className="wd-grid" style={{ marginTop: 12 }}>
-        <Change
-          label="Build exit code (live)"
-          before={String(x.before.build)}
-          after={String(x.after.build)}
-          dir={exitDirection(x.before.build, x.after.build)}
-          source={src}
-        />
-        <Change
-          label="Test exit code (live)"
-          before={String(x.before.test)}
-          after={String(x.after.test)}
-          dir={exitDirection(x.before.test, x.after.test)}
-          source={src}
-        />
-      </div>
     </Panel>
   );
 }
 
-/** A result line only found in the agent's reply: shown as a claim, never as measured values. */
+/** A result line only found in the agent's reply: a claim, so no values are shown. */
 function RelayedResultPanel({ r }: { r: LiveResult }) {
   const x = r.result;
   return (
-    <Panel style={{ marginBottom: 14, borderStyle: "dashed" }}>
-      <Pill tone="gray">Unverified (relayed by agent)</Pill>
+    <Panel
+      style={{
+        marginBottom: 14,
+        borderStyle: "dashed",
+        background: "transparent",
+        boxShadow: "none",
+      }}
+    >
+      <TrustBadge trust="relayed" />
       <Muted>
         The agent's reply contains a result line for the run you approved (
         {x.applied.join(", ") || "no treatments applied"}), but the command's
-        own output was not found in the session history. These are the agent's
-        words, not measured values: build {x.before.build} → {x.after.build},
-        test {x.before.test} → {x.after.test} (exit codes as written in the
-        reply). Check the session transcript.
+        own output was not found in the session history. Its values are not
+        shown here because nothing measured them. Check the session transcript.
       </Muted>
     </Panel>
   );
@@ -1234,112 +1480,76 @@ function ResultSection({
 }) {
   const t = d.treatment;
   const a = t?.after;
-  const shown = live ?? relayed;
+  const rows = deltaRows(d, live, relayed);
   return (
     <Section
-      n={5}
+      n={4}
       icon="result"
       title="Did it work?"
-      hint="Current diagnosis (untreated target) vs. the recorded treatment outcome. Green = improved, red = worse, slate = no clear direction."
+      hint="Before | After | Δ for each value, with its source. ▲ improved, ▼ worse, ◆ changed with no clear direction, = unchanged."
     >
+      <TrustLegend />
       {live && <LiveResultPanel r={live} />}
       {!live && relayed && <RelayedResultPanel r={relayed} />}
-      {shown && t && a && (
-        <Label>Recorded (treatment record, not this live run)</Label>
-      )}
       {!t || !a ? (
-        <Panel>
+        <Panel style={{ marginBottom: 14 }}>
           <p style={{ margin: 0, fontSize: 14 }}>
             No measurement: this dataset has no treatment record.
           </p>
         </Panel>
       ) : (
-        <>
-          <Panel style={{ marginBottom: 14 }}>
-            <div
-              style={{
-                display: "flex",
-                gap: 10,
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
+        <Panel style={{ marginBottom: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <TrustBadge trust="recorded" />
+            <Pill
+              tone={t.revival.verified ? "green" : "red"}
+              symbol={t.revival.verified ? "✓" : "✕"}
             >
-              <Pill tone="slate">Recorded</Pill>
-              <Pill tone={t.revival.verified ? "green" : "red"}>
-                {t.revival.verified
-                  ? "Build + test pass (verified)"
-                  : "Not verified"}
-              </Pill>
-              {a.build.after === 0 && a.test.after === 0 && (
-                <span style={{ fontSize: 13, color: MUTED }}>
-                  Legacy revival check: build and test both exit 0 on the
-                  treated copy.
-                </span>
-              )}
-            </div>
-            <Muted>{t.revival.note}</Muted>
-            <p
-              data-testid="legacy-caveat"
-              style={{
-                fontSize: 12.5,
-                margin: "10px 0 0",
-                padding: "6px 10px",
-                borderRadius: 8,
-                background: TONES.slate.bg,
-                border: `1px solid ${TONES.slate.border}`,
-                color: TONES.slate.fg,
-              }}
-            >
-              This record was measured under the earlier (legacy axis-score)
-              premise. It does not verify the adoption verdict above, which
-              remains a static, provisional evaluation.
-            </p>
-          </Panel>
-          <div className="wd-grid">
-            <Change
-              label="Build exit code"
-              before={String(a.build.before)}
-              after={String(a.build.after)}
-              dir={exitDirection(a.build.before, a.build.after)}
-              paired
-            />
-            <Change
-              label="Test exit code"
-              before={String(a.test.before)}
-              after={String(a.test.after)}
-              dir={exitDirection(a.test.before, a.test.after)}
-              paired
-            />
-            <Change
-              label="Death causes (legacy)"
-              before={String(d.counts.death)}
-              after={String(a.deathCount)}
-              dir={countDirection(d.counts.death, a.deathCount)}
-            />
-            <Change
-              label="Legacy verdict"
-              before={d.verdict}
-              after={a.verdict}
-              dir={verdictDirection(d.verdict, a.verdict)}
-            />
-            {AXIS_KEYS.filter((k) => k in a.scores).map((k) => (
-              <Change
-                key={k}
-                label={`${AXIS_LABELS[k]} score`}
-                before={show(d.scores[k])}
-                after={show(a.scores[k])}
-                dir={scoreDirection(d.scores[k], a.scores[k])}
-              />
-            ))}
+              {t.revival.verified
+                ? "Build + test pass (verified)"
+                : "Not verified"}
+            </Pill>
+            {a.build.after === 0 && a.test.after === 0 && (
+              <span style={{ fontSize: 13, color: MUTED }}>
+                Legacy revival check: build and test both exit 0 on the treated
+                copy.
+              </span>
+            )}
           </div>
-          <Muted>
-            Only the build and test exit codes are a measured pair inside the
-            treatment record. Death causes, legacy verdict and scores compare
-            the current untreated diagnosis with the recorded outcome. Axes not
-            listed were not re-measured. Exit codes: 0 is success, so a lower
-            code is better.
-          </Muted>
-        </>
+          <Muted>{t.revival.note}</Muted>
+          <p
+            data-testid="legacy-caveat"
+            style={{
+              fontSize: 12.5,
+              margin: "10px 0 0",
+              padding: "6px 10px",
+              borderRadius: 8,
+              background: TONES.slate.bg,
+              border: `1px solid ${TONES.slate.border}`,
+              color: TONES.slate.fg,
+            }}
+          >
+            This record was measured under the earlier (legacy axis-score)
+            premise. It does not verify the adoption verdict above, which
+            remains a static, provisional evaluation.
+          </p>
+        </Panel>
+      )}
+      {rows.length > 0 && <DeltaTable rows={rows} />}
+      {t && a && (
+        <Muted>
+          Only the build and test exit codes are a measured pair inside the
+          treatment record. The legacy rows compare the current untreated
+          diagnosis with the recorded outcome. Axes not listed were not
+          re-measured. Exit codes: 0 is success, so a lower code is better.
+        </Muted>
       )}
     </Section>
   );
@@ -1374,7 +1584,7 @@ function ScoreBar({
         style={{
           height: 6,
           borderRadius: 999,
-          background: "rgba(255,255,255,.08)",
+          background: "var(--bg-hover)",
           marginTop: 8,
           overflow: "hidden",
         }}
@@ -1384,7 +1594,7 @@ function ScoreBar({
             width: `${score ?? 0}%`,
             height: "100%",
             background:
-              BAR_GRADIENTS[
+              BAR_FILL[
                 tone === "green" || tone === "yellow" || tone === "red"
                   ? tone
                   : "gray"
@@ -1400,7 +1610,7 @@ function ScoreBar({
 function ReferenceSection({ d }: { d: Dataset }) {
   return (
     <Section
-      n={6}
+      n={5}
       icon="ref"
       title="Reference: legacy scores"
       hint="Earlier 5-axis score and verdict ('dead project revival' premise). For reference only; the adoption verdict above is the primary judgment."
@@ -1482,35 +1692,39 @@ export default function WallDoctor() {
   // Kept here so the session survives switching datasets.
   const lt = useLiveTreatment();
   const isLive = d.id === LIVE_DATASET_ID;
+  const [cards, setCards] = useState<HTMLDivElement | null>(null);
+  const pastHero = useScrolledPast(cards);
   return (
     <div className="wd-root">
       <style>{CSS}</style>
       <PageHeader
         title="AI-DLC Wall Doctor"
         subtitle={`Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`}
+        actions={
+          <div
+            style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+            role="group"
+            aria-label="Dataset"
+          >
+            {DATASETS.map((x) => (
+              <Btn
+                key={x.id}
+                onClick={() => setId(x.id)}
+                disabled={x.id === id}
+              >
+                {x.tabLabel}
+              </Btn>
+            ))}
+          </div>
+        }
       />
       <div
         className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
         style={{ maxWidth: 1100 }}
       >
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            flexWrap: "wrap",
-            margin: "0 0 28px",
-          }}
-          role="group"
-          aria-label="Dataset"
-        >
-          {DATASETS.map((x) => (
-            <Btn key={x.id} onClick={() => setId(x.id)} disabled={x.id === id}>
-              {x.tabLabel}
-            </Btn>
-          ))}
-        </div>
+        <MiniVerdictBar d={d} visible={pastHero} />
         <div key={d.id}>
-          <ProjectSection d={d} />
+          <VerdictHero d={d} onCards={setCards} />
           <BlockersSection d={d} />
           <AssetsSection d={d} />
           <TrySection d={d} lt={isLive ? lt : undefined} />
