@@ -30,7 +30,7 @@ import {
   replaceIdentifier,
   TECH_MD,
 } from "./treat.ts";
-import { main, renderTreatmentReport } from "./treat-cli.ts";
+import { main, RESULT_MARKER, renderTreatmentReport } from "./treat-cli.ts";
 import type { StepResult } from "./treat-cli.ts";
 
 const PKG = JSON.stringify({
@@ -356,7 +356,41 @@ describe("CLI", () => {
       assert.equal(code, 0);
       assert.match(c.o.join("\n"), /t1 \[fix-rename-miss\]/);
       assert.match(c.o.join("\n"), /Dry-run/);
+      assert.doesNotMatch(c.o.join("\n"), new RegExp(RESULT_MARKER));
       assert.ok(!existsSync(copy));
+    });
+  });
+
+  test("--approve prints one machine-readable result line with measured exit codes", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const copy = join(tmp, "copy");
+      const code = main([dir, "--copy-to", copy, "--approve", "t1"], c.io, {
+        plan: failing,
+        // pristine scratch copy: build fails (2); treated copy: build passes, test fails (1)
+        run: (cwd, cmd, args) => ({
+          exitCode:
+            args[0] === "run" && args[1] === "build"
+              ? cwd === copy
+                ? 0
+                : 2
+              : cmd === "npm" && args[0] === "test"
+                ? 1
+                : 0,
+          output: "",
+        }),
+      });
+      assert.equal(code, 0, c.e.join("\n"));
+      const lines = c.o.filter((l) => l.startsWith(`${RESULT_MARKER} `));
+      assert.equal(lines.length, 1);
+      const r = JSON.parse(lines[0]!.slice(RESULT_MARKER.length + 1));
+      assert.equal(r.schema, "wall-doctor/treatment-result@1");
+      assert.equal(r.copyDir, copy);
+      assert.deepEqual(r.applied, ["t1"]);
+      assert.deepEqual(r.notApplied, ["t2"]);
+      assert.deepEqual(r.before, { build: 2, test: 1 });
+      assert.deepEqual(r.after, { build: 0, test: 1 });
+      assert.equal(r.revivalVerified, false);
     });
   });
 

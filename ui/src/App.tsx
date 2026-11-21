@@ -1,6 +1,25 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { useAppApi, useAppEvents, type AppApiClient } from "@kirocrew/app-sdk";
 import { Btn, PageHeader } from "@kirocrew/app-sdk/ui";
 import { DATASETS } from "./data/dashboard-data";
+import { createGateway } from "./gateway";
+import {
+  LIVE_DATASET_ID,
+  createLiveTreatment,
+  validateConfig,
+  type LiveConfig,
+  type LiveResult,
+  type LiveState,
+  type LiveTreatment,
+  type PendingView,
+} from "./live-treatment";
 import {
   AXIS_KEYS,
   AXIS_LABELS,
@@ -702,7 +721,346 @@ function AssetsSection({ d }: { d: Dataset }) {
 
 // --- 4. What can be tried? / 5. Did it work? --------------------------------
 
-function TrySection({ d }: { d: Dataset }) {
+// --- Live treatment through the Gateway ------------------------------------
+
+/** `useAppApi()`, or null when this host has no scoped client for the page. */
+function useApiOrNull(): AppApiClient | null {
+  try {
+    return useAppApi();
+  } catch {
+    return null;
+  }
+}
+
+function useLiveTreatment(): { live: LiveTreatment; state: LiveState } {
+  const api = useApiOrNull();
+  const [live] = useState(() =>
+    createLiveTreatment(api ? createGateway(api) : null),
+  );
+  const state = useSyncExternalStore(
+    live.subscribe,
+    live.getState,
+    live.getState,
+  );
+  const refresh = useCallback(() => {
+    void live.refresh();
+  }, [live]);
+  useEffect(() => {
+    void live.connect();
+  }, [live]);
+  useAppEvents("approval", refresh);
+  useAppEvents("slots", refresh);
+  // Events may not reach an app page on every host: poll while a session runs.
+  useEffect(() => {
+    if (state.phase !== "active") return;
+    const t = setInterval(refresh, 2000);
+    return () => clearInterval(t);
+  }, [state.phase, refresh]);
+  return { live, state };
+}
+
+function Note({ tone, children }: { tone: Tone; children: ReactNode }) {
+  const c = TONES[tone];
+  return (
+    <p
+      style={{
+        fontSize: 12.5,
+        margin: "10px 0 0",
+        padding: "6px 10px",
+        borderRadius: 8,
+        background: c.bg,
+        border: `1px solid ${c.border}`,
+        color: c.fg,
+      }}
+    >
+      {children}
+    </p>
+  );
+}
+
+function PathField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <label style={{ display: "block", fontSize: 12.5, color: MUTED }}>
+      {label}
+      <input
+        value={value}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        style={{
+          display: "block",
+          width: "100%",
+          boxSizing: "border-box",
+          marginTop: 4,
+          padding: "6px 8px",
+          borderRadius: 8,
+          border: `1px solid ${BORDER}`,
+          background: "#0c0c0f",
+          color: TEXT,
+          fontFamily: MONO,
+          fontSize: 12.5,
+        }}
+      />
+    </label>
+  );
+}
+
+const KIND_LABEL: Record<PendingView["command"]["kind"], string> = {
+  "dry-run": "Dry run (read-only: diagnose and list proposals; nothing copied)",
+  apply: "Apply treatments to the copy, then measure build and test",
+  other: "Unexpected tool action",
+};
+
+function PendingCard({
+  p,
+  state,
+  live,
+}: {
+  p: PendingView;
+  state: LiveState;
+  live: LiveTreatment;
+}) {
+  const kinds = new Map(state.proposals.map((x) => [x.id, x.kind]));
+  const busy = state.deciding !== undefined;
+  return (
+    <Panel style={{ padding: 14, borderColor: TONES.yellow.border }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <Pill tone="yellow">Waiting for approval</Pill>
+        <Pill tone={p.command.kind === "other" ? "red" : "slate"}>
+          {p.approval.tool}
+        </Pill>
+      </div>
+      <p style={{ fontSize: 14, margin: "8px 0 0" }}>
+        {KIND_LABEL[p.command.kind]}
+      </p>
+      {p.command.ids.length > 0 && (
+        <Muted>
+          Treatments:{" "}
+          {p.command.ids
+            .map((id) => (kinds.has(id) ? `${id} (${kinds.get(id)})` : id))
+            .join(", ")}
+        </Muted>
+      )}
+      <code
+        style={{
+          display: "block",
+          marginTop: 8,
+          fontFamily: MONO,
+          fontSize: 12,
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-all",
+        }}
+      >
+        {p.approval.input || "(no input shown)"}
+      </code>
+      {!p.command.approvable && (
+        <Note tone="red">
+          Approve is not offered here: {p.command.reason}. Reject it, or decide
+          in the Crew chat.
+        </Note>
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <Btn
+          onClick={() => void live.approve(p.key)}
+          disabled={busy || !p.command.approvable}
+        >
+          Approve
+        </Btn>
+        <Btn onClick={() => void live.reject(p.key)} disabled={busy}>
+          Reject
+        </Btn>
+      </div>
+    </Panel>
+  );
+}
+
+function GatewayPanel({
+  state,
+  live,
+}: {
+  state: LiveState;
+  live: LiveTreatment;
+}) {
+  const [cfg, setCfg] = useState<LiveConfig>({
+    appDir: "",
+    target: "",
+    copyDir: "",
+  });
+  const errors = validateConfig(cfg);
+  const filled = cfg.appDir && cfg.target && cfg.copyDir;
+  return (
+    <Panel style={{ marginTop: 14 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <Pill tone="green">Gateway connected</Pill>
+        <Label>Live treatment (Kiro Crew)</Label>
+      </div>
+      <Muted>
+        Starts a diagnostician session that diagnoses the patient read-only and
+        proposes treatments. Every command it wants to run waits here for your
+        decision. Approved treatments run only in the copy directory. The
+        Gateway approval mode must be interactive; this page does not change it.
+      </Muted>
+      <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+        <PathField
+          label="Wall Doctor checkout on the Crew host"
+          placeholder="/path/to/kiro-crew-aidlc-wall-doctor"
+          value={cfg.appDir}
+          onChange={(appDir) => setCfg({ ...cfg, appDir })}
+        />
+        <PathField
+          label="Patient repo (read-only, never modified)"
+          placeholder="/path/to/dead-memo-cli"
+          value={cfg.target}
+          onChange={(target) => setCfg({ ...cfg, target })}
+        />
+        <PathField
+          label="Copy directory (empty or new; treatments run only here)"
+          placeholder="/tmp/wall-doctor-dead-memo-cli-copy"
+          value={cfg.copyDir}
+          onChange={(copyDir) => setCfg({ ...cfg, copyDir })}
+        />
+      </div>
+      {filled && errors.length > 0 && (
+        <Note tone="red">{errors.join(". ")}</Note>
+      )}
+      <div style={{ marginTop: 12 }}>
+        <Btn
+          onClick={() => void live.start(cfg)}
+          disabled={!filled || errors.length > 0 || state.phase === "starting"}
+        >
+          {state.phase === "active"
+            ? "Start a new session"
+            : "Start diagnostician session"}
+        </Btn>
+      </div>
+      {state.slot && (
+        <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
+          Session: {state.slot}
+        </Muted>
+      )}
+      {state.error && <Note tone="red">{state.error}</Note>}
+      {state.unboundResults > 0 && (
+        <Note tone="red">
+          {state.unboundResults} treatment result(s) appeared that no approval
+          on this page explains. They are not shown as live. Check that the
+          Gateway approval mode is interactive.
+        </Note>
+      )}
+      {state.phase === "active" && (
+        <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+          <Label>Pending approvals ({state.pending.length})</Label>
+          {state.pending.length === 0 ? (
+            <Muted style={{ marginTop: 0 }}>
+              Nothing is waiting. The agent may still be working.
+            </Muted>
+          ) : (
+            state.pending.map((p) => (
+              <PendingCard key={p.key} p={p} state={state} live={live} />
+            ))
+          )}
+        </div>
+      )}
+      {state.decisions.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <Label>Decisions sent ({state.decisions.length})</Label>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
+            {state.decisions.map((x) => (
+              <li key={x.key}>
+                <span
+                  style={{
+                    color:
+                      x.decision === "approved" ? TONES.green.fg : TONES.red.fg,
+                  }}
+                >
+                  {x.decision}
+                </span>{" "}
+                {x.kind}
+                {x.ids.length > 0 ? ` ${x.ids.join(",")}` : ""}{" "}
+                <span style={{ color: MUTED }}>{x.at}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/** Fallback without a Gateway: decisions stay in page state and nothing runs. */
+function LocalApprovalPanel({ d, reason }: { d: Dataset; reason?: string }) {
+  const [local, setLocal] = useState<Record<string, "approved" | "rejected">>(
+    {},
+  );
+  const proposals = d.treatment?.proposals ?? [];
+  return (
+    <Panel style={{ marginTop: 14, borderStyle: "dashed" }}>
+      <Pill tone="gray">Local display (Gateway not connected)</Pill>
+      <Muted>
+        Approve and Reject here only change this page. Nothing is sent and
+        nothing runs. Section 5 shows the recorded result.
+        {reason ? ` Reason: ${reason}` : ""}
+      </Muted>
+      {proposals.map((p) => (
+        <div
+          key={p.id}
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            flexWrap: "wrap",
+            marginTop: 10,
+          }}
+        >
+          <Pill tone="slate">{p.id}</Pill>
+          <span style={{ fontSize: 13.5 }}>{p.name}</span>
+          <Btn
+            onClick={() => setLocal({ ...local, [p.id]: "approved" })}
+            disabled={local[p.id] !== undefined}
+          >
+            Approve
+          </Btn>
+          <Btn
+            onClick={() => setLocal({ ...local, [p.id]: "rejected" })}
+            disabled={local[p.id] !== undefined}
+          >
+            Reject
+          </Btn>
+          {local[p.id] && (
+            <span style={{ fontSize: 12.5, color: MUTED }}>
+              {local[p.id]} (local only, not run)
+            </span>
+          )}
+        </div>
+      ))}
+    </Panel>
+  );
+}
+
+function LiveSection({ d, lt }: { d: Dataset; lt: LiveProps }) {
+  const s = lt.state;
+  if (s.connection === "checking")
+    return <Muted style={{ marginTop: 14 }}>Checking the Gateway…</Muted>;
+  if (s.connection === "unavailable")
+    return <LocalApprovalPanel d={d} reason={s.connectionError} />;
+  return <GatewayPanel state={s} live={lt.live} />;
+}
+
+interface LiveProps {
+  live: LiveTreatment;
+  state: LiveState;
+}
+
+function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
   const t = d.treatment;
   return (
     <Section
@@ -736,6 +1094,7 @@ function TrySection({ d }: { d: Dataset }) {
           ))}
         </Panel>
       )}
+      {lt && <LiveSection d={d} lt={lt} />}
     </Section>
   );
 }
@@ -746,6 +1105,7 @@ function Change({
   after,
   dir,
   paired,
+  source,
 }: {
   label: string;
   before: string;
@@ -753,15 +1113,18 @@ function Change({
   dir: Direction;
   /** true: both values come from the treatment record (a measured pair). */
   paired?: boolean;
+  /** Overrides the provenance line (used by the live run). */
+  source?: string;
 }) {
   const c = TONES[DIRECTION_TONE[dir]];
   return (
     <Panel style={{ padding: 14 }}>
       <Label>{label}</Label>
       <div style={{ fontSize: 11, color: MUTED, marginBottom: 4 }}>
-        {paired
-          ? "Recorded before → recorded after (treatment record)"
-          : "Current diagnosis → treatment record"}
+        {source ??
+          (paired
+            ? "Recorded before → recorded after (treatment record)"
+            : "Current diagnosis → treatment record")}
       </div>
       <div className="wd-num" style={{ fontSize: 22, fontWeight: 700 }}>
         <span style={{ color: MUTED }}>{before}</span>
@@ -789,7 +1152,60 @@ function Change({
   );
 }
 
-function ResultSection({ d }: { d: Dataset }) {
+function LiveResultPanel({ r }: { r: LiveResult }) {
+  const x = r.result;
+  const src = "Pristine copy → treated copy (live run)";
+  return (
+    <Panel style={{ marginBottom: 14, borderColor: TONES.green.border }}>
+      <div
+        style={{
+          display: "flex",
+          gap: 10,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
+        <Pill tone="green">Measured (live)</Pill>
+        <Pill tone={x.revivalVerified ? "green" : "red"}>
+          {x.revivalVerified
+            ? "Build + test pass in the treated copy"
+            : "Not verified: build or test did not exit 0"}
+        </Pill>
+      </div>
+      <Muted>
+        Measured by the run you approved on this page: treatments{" "}
+        {x.applied.join(", ")} applied in{" "}
+        <code style={{ fontFamily: MONO }}>{x.copyDir}</code>
+        {x.generatedAt ? ` at ${x.generatedAt}` : ""}. The patient repo was not
+        modified.
+      </Muted>
+      {!r.fromTool && (
+        <Note tone="yellow">
+          Read from the agent's reply, not from the command output itself. Check
+          the session transcript before relying on it.
+        </Note>
+      )}
+      <div className="wd-grid" style={{ marginTop: 12 }}>
+        <Change
+          label="Build exit code (live)"
+          before={String(x.before.build)}
+          after={String(x.after.build)}
+          dir={exitDirection(x.before.build, x.after.build)}
+          source={src}
+        />
+        <Change
+          label="Test exit code (live)"
+          before={String(x.before.test)}
+          after={String(x.after.test)}
+          dir={exitDirection(x.before.test, x.after.test)}
+          source={src}
+        />
+      </div>
+    </Panel>
+  );
+}
+
+function ResultSection({ d, live }: { d: Dataset; live?: LiveResult }) {
   const t = d.treatment;
   const a = t?.after;
   return (
@@ -799,6 +1215,10 @@ function ResultSection({ d }: { d: Dataset }) {
       title="Did it work?"
       hint="Current diagnosis (untreated target) vs. the recorded treatment outcome. Green = improved, red = worse, slate = no clear direction."
     >
+      {live && <LiveResultPanel r={live} />}
+      {live && t && a && (
+        <Label>Recorded (treatment record, not this live run)</Label>
+      )}
       {!t || !a ? (
         <Panel>
           <p style={{ margin: 0, fontSize: 14 }}>
@@ -816,6 +1236,7 @@ function ResultSection({ d }: { d: Dataset }) {
                 flexWrap: "wrap",
               }}
             >
+              <Pill tone="slate">Recorded</Pill>
               <Pill tone={t.revival.verified ? "green" : "red"}>
                 {t.revival.verified
                   ? "Build + test pass (verified)"
@@ -1030,6 +1451,9 @@ function ReferenceSection({ d }: { d: Dataset }) {
 export default function WallDoctor() {
   const [id, setId] = useState(DATASETS[0].id);
   const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
+  // Kept here so the session survives switching datasets.
+  const lt = useLiveTreatment();
+  const isLive = d.id === LIVE_DATASET_ID;
   return (
     <div className="wd-root">
       <style>{CSS}</style>
@@ -1061,8 +1485,8 @@ export default function WallDoctor() {
           <ProjectSection d={d} />
           <BlockersSection d={d} />
           <AssetsSection d={d} />
-          <TrySection d={d} />
-          <ResultSection d={d} />
+          <TrySection d={d} lt={isLive ? lt : undefined} />
+          <ResultSection d={d} live={isLive ? lt.state.live : undefined} />
           <ReferenceSection d={d} />
         </div>
       </div>
