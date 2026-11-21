@@ -70,6 +70,31 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 
 `--copy-to` and `--out` must be outside the target; the copy directory must be empty or absent.
 
+## Bot setup (about 3 minutes)
+
+Verified on Kiro Crew 0.13.0 (2026-11-21). Labels and counts may differ in later versions.
+
+Two names are involved. The **agent** is `diagnostician`; it registers automatically when the app is enabled. The **Bot** is `wall-doctor`; you create it by hand. The Bot name `diagnostician` is reserved by a template and cannot be used.
+
+What is automatic: when you enable the app, Crew registers the `diagnostician` agent and the `diagnosis` skill. Crew does not create the Bot itself.
+
+The diagnostician agent and diagnosis skill register automatically when the app is enabled. The `wall-doctor` Bot is created by hand in about 3 minutes; its auto-approvals must be turned off by hand, as Crew does not let an app or a share file set them.
+
+1. **Create the Bot.** Open Bots → New bot and set Name to `wall-doctor`. Under Advanced settings, set Model to `claude-opus-5.5` and paste this Goal:
+
+   ```text
+   You are the diagnostician of AI-DLC Wall Doctor. When asked to diagnose a repository's barriers to adopting AI-DLC v2, run the static, read-only checks for requirements (R1–R5), conventions (C1–C4) and harness (H1–H5), and report each finding with its evidence (file paths and excerpts). Baseline AI-DLC 2.11.4, target harness kiro. Begin every diagnosis report with the Bot name and the model name. State that any verdict is a provisional result of static evaluation. Never modify the target repository. Treatment runs separately, only after a human approves it, and only inside a copy of the target. Never send diagnosis results or pull requests to external repositories.
+   ```
+
+2. **Turn off every Bot-layer auto-approval, right after creating the Bot, and confirm the list shows 0/39.** This is the most important step. A new Bot starts with all 39 auto-approvals on, which is the same as the old Trust mode. This is a manual step that fails open: if you skip it, the Bot approves everything by itself. Then open Profile → Settings → Permissions and confirm it is Normal.
+3. **Add the agent's abilities.** Open Edit bot → Abilities → Add abilities and choose `diagnostician`. This copies the agent's tools and skill to the Bot, and its instructions become the Bot's instructions. Afterwards, check again that the auto-approvals still show 0/39.
+4. **Check the schedules.** Open Schedules and confirm that Heartbeat is off and that no schedule exists.
+
+Notes:
+
+- The Goal text is not a safety control. It is an instruction to the model. What actually limits the Bot is the approval settings (step 2) and the tool allowlist.
+- The Bot's model is set by the Bot's own settings. The `"model": "auto"` in `agents/diagnostician.json` applies only to chats that use the agent directly.
+
 ## Measured results
 
 - **Tests:** `npm test` — 276 tests, 276 passed, 0 failed (measured when this README was written).

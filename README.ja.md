@@ -72,6 +72,33 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 
 `--copy-to` と `--out` は対象の外側である必要があり、コピー先は空または未作成でなければなりません。
 
+## Bot セットアップ（約3分）
+
+Kiro Crew 0.13.0（2026-11-21）で確認した手順です。以降の版では表示名や件数が変わる可能性があります。
+
+名前が 2 つあります。**エージェント**は `diagnostician` で、アプリを有効化すると自動で登録されます。**Bot** は `wall-doctor` で、手で作ります。Bot 名 `diagnostician` はテンプレートで予約済みのため使えません。
+
+自動で行われる範囲: アプリを Enable すると、Crew が `diagnostician` エージェントと `diagnosis` スキルを登録します。Bot 自体は自動では作られません。
+
+diagnostician エージェントと diagnosis スキルは、アプリを有効化すると自動で登録されます。`wall-doctor` Bot は約3分で手作業で作ります。Crew はアプリにも共有ファイルにも自動承認の設定を許さないため、Bot の自動承認は手でオフにする必要があります。
+
+1. **Bot を作る。** Bots → New bot を開き、Name を `wall-doctor` にします。Advanced settings で Model を `claude-opus-5.5` にし、Goal に次の文面を貼り付けます（英語版 README と同じ文面をそのまま使います）。
+
+   ```text
+   You are the diagnostician of AI-DLC Wall Doctor. When asked to diagnose a repository's barriers to adopting AI-DLC v2, run the static, read-only checks for requirements (R1–R5), conventions (C1–C4) and harness (H1–H5), and report each finding with its evidence (file paths and excerpts). Baseline AI-DLC 2.11.4, target harness kiro. Begin every diagnosis report with the Bot name and the model name. State that any verdict is a provisional result of static evaluation. Never modify the target repository. Treatment runs separately, only after a human approves it, and only inside a copy of the target. Never send diagnosis results or pull requests to external repositories.
+   ```
+
+   文面の要旨: AI-DLC v2 導入障壁の診断を依頼されたら、要件（R1–R5）・規約（C1–C4）・ハーネス（H1–H5）の静的・読み取り専用チェックを実行し、所見を根拠（ファイルパスと抜粋）付きで報告する。基準は AI-DLC 2.11.4、導入先ハーネスは kiro。診断レポートの冒頭に Bot 名とモデル名を書く。判定は静的評価の暫定結果と明示する。対象リポジトリは変更しない。治療は人間の承認後に、対象のコピーの中でのみ別途実行する。診断結果や PR を外部リポジトリへ送らない。
+
+2. **Bot を作ったらすぐに、Bot レイヤーの自動承認をすべてオフにし、一覧が 0/39 になっていることを確認する。** 最も重要な手順です。新規 Bot は 39 件すべての自動承認がオンの状態（旧 Trust 相当）で始まります。これは飛ばすと開いたままになる（fail-open）手作業で、飛ばすと Bot はすべてを自分で承認します。続けて Profile → Settings → Permissions を開き、Normal になっていることを確認します。
+3. **エージェントの能力を追加する。** Edit bot → Abilities → Add abilities を開き、`diagnostician` を選びます。エージェントのツールとスキルが Bot にコピーされ、エージェントの指示が Bot の指示になります。追加後、自動承認が 0/39 のままであることをもう一度確認します。
+4. **スケジュールを確認する。** Schedules を開き、Heartbeat がオフで、スケジュールが 1 件もないことを確認します。
+
+注意:
+
+- Goal の文面は安全制御ではありません。モデルへの指示にすぎません。Bot を実際に制限するのは、承認設定（手順 2）とツールの allowlist です。
+- Bot のモデルは Bot 自身の設定で決まります。`agents/diagnostician.json` の `"model": "auto"` は、このエージェントを直接使うチャットにだけ効きます。
+
 ## 実測結果
 
 - **テスト:** `npm test` — 276 件中 276 件成功、失敗 0（この README 作成時に実測）。
