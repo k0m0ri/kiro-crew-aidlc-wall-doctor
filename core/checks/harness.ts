@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { clip, isRecord, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
 import type { Evidence, Finding } from "../types.ts";
@@ -30,8 +31,7 @@ function parseAll(repo: Repo, files: string[]): Parsed[] {
 
 /** H1: agent definitions parse as JSON. */
 export function checkH1(repo: Repo): Finding[] {
-  const meaning =
-    "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。";
+  const meaning = CHECK_DEFINITIONS.H1.meaning;
   const files = jsonFiles(repo, AGENTS_DIR);
   if (files.length === 0) {
     return [
@@ -74,8 +74,7 @@ const AUTO_CONV_NOTE =
 
 /** H2: patterns the Kiro CLI v3 auto-conversion cannot map. */
 export function checkH2(repo: Repo): Finding[] {
-  const meaning =
-    "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。";
+  const meaning = CHECK_DEFINITIONS.H2.meaning;
   const files = jsonFiles(repo, AGENTS_DIR);
   const agents = parseAll(repo, files).filter(
     (p) => p.error === undefined && isRecord(p.value),
@@ -209,8 +208,7 @@ export function classifyTrigger(value: string): {
   return { cls: "legacy-or-unknown", suggestion: LEGACY_IDE_TYPES[value] };
 }
 
-const H3_MEANING =
-  "現行の単独フックはv1スキーマ+PascalCaseトリガーで、旧形式のフックは発火しない/移行が必要になり、自動化が静かに止まる。";
+const H3_MEANING = CHECK_DEFINITIONS.H3.meaning;
 
 function triggerFinding(
   file: string,
@@ -452,8 +450,7 @@ function commandLooksLikePath(cmd: string): boolean {
 
 /** H4: MCP server commands exist. */
 export function checkH4(repo: Repo): Finding[] {
-  const meaning =
-    "MCPサーバーのcommandが実在しないと、そのツールは起動せずエージェントが必要な能力を失う。";
+  const meaning = CHECK_DEFINITIONS.H4.meaning;
   const files = jsonFiles(repo, SETTINGS_DIR);
   if (files.length === 0) {
     return [
@@ -556,8 +553,7 @@ function findDeny(v: unknown, path: string, out: DenyHit[]): void {
 
 /** H5: deny rules defined anywhere in agents / settings. */
 export function checkH5(repo: Repo): Finding[] {
-  const meaning =
-    "denyルールが無いと、エージェントに危険な操作を禁じる防波堤が無く、暴走時の被害を止められない。";
+  const meaning = CHECK_DEFINITIONS.H5.meaning;
   const files = [
     ...jsonFiles(repo, AGENTS_DIR),
     ...jsonFiles(repo, SETTINGS_DIR),

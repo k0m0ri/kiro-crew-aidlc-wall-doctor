@@ -1,3 +1,4 @@
+import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { clip, iterLines } from "../repo.ts";
 import type { Repo } from "../repo.ts";
 import type { Evidence, Finding } from "../types.ts";
@@ -37,8 +38,7 @@ function rootRequirementDocs(repo: Repo): string[] {
 
 /** R1: Inception / spec documents present per spec. */
 export function checkR1(repo: Repo): Finding[] {
-  const meaning =
-    "Inception成果物（requirements/design/tasks）が揃っていないと、AIが従うべき要件の拠り所が無く開発が壁にぶつかる。";
+  const meaning = CHECK_DEFINITIONS.R1.meaning;
   const specs = discoverSpecs(repo);
   const rootDocs = rootRequirementDocs(repo);
   if (specs.length === 0) {
@@ -147,8 +147,7 @@ export function findHeadings(text: string): Heading[] {
 
 /** R2: exception flows / NFR / acceptance criteria headings in each requirements doc. */
 export function checkR2(repo: Repo): Finding[] {
-  const meaning =
-    "例外・非機能・受け入れ条件が要件に無いと、完了の定義が曖昧になりAIが「できたつもり」で止まる/暴走する。";
+  const meaning = CHECK_DEFINITIONS.R2.meaning;
   const docs = [
     ...discoverSpecs(repo)
       .filter((s) => s.requirements)
@@ -211,8 +210,7 @@ const LINE_CAP = 10;
 
 /** R3: TBD / 未定 / 要確認 in specs and steering. */
 export function checkR3(repo: Repo): Finding[] {
-  const meaning =
-    "TBD/未定/要確認が残った仕様はAIが勝手に埋めて矛盾や手戻りを生むため、未決事項が開発停止の火種になる。";
+  const meaning = CHECK_DEFINITIONS.R3.meaning;
   const files = [
     ...repo.walk(SPECS_DIR),
     ...repo.walk(".kiro/steering"),
@@ -305,8 +303,7 @@ export function parseTasks(text: string): TaskItem[] {
 
 /** R4: checked vs unchecked tasks per spec. */
 export function checkR4(repo: Repo): Finding[] {
-  const meaning =
-    "未完了タスクや最終タスクの未完は、実装が途中で止まったまま放置された（Unfinished work）兆候である。";
+  const meaning = CHECK_DEFINITIONS.R4.meaning;
   const specs = discoverSpecs(repo).filter((s) => s.tasks);
   if (specs.length === 0) {
     return [
@@ -398,8 +395,7 @@ export function strategyTerms(lines: MatchLine[]): Set<string> {
  * terms on those lines (部分一致 / 前方一致 ...) are compared as sets.
  */
 export function checkR5(repo: Repo): Finding[] {
-  const meaning =
-    "要件と設計で一致方式などの前提が食い違うと、実装がどちらかに倒れて受け入れ時に必ず手戻りする。";
+  const meaning = CHECK_DEFINITIONS.R5.meaning;
   const specs = discoverSpecs(repo).filter((s) => s.requirements && s.design);
   if (specs.length === 0) {
     return [

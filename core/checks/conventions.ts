@@ -1,3 +1,4 @@
+import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { clip, isRecord, iterLines, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
 import type { Evidence, Finding } from "../types.ts";
@@ -175,8 +176,7 @@ function headingHit(
  * does have conventions, they are just not split the steering way.
  */
 export function checkC1(repo: Repo): Finding[] {
-  const meaning =
-    "Steering（product/tech/structure）はAIに常時渡す規約の土台で、欠けるとAIがプロジェクト固有のルールを知らずに動く。";
+  const meaning = CHECK_DEFINITIONS.C1.meaning;
   const sources = conventionSources(repo);
   const roots = sources.filter((s) => s.origin !== "steering");
   const hasSteeringDir = repo.isDir(STEERING_DIR);
@@ -520,8 +520,7 @@ function measuredPackageManager(repo: Repo): string | undefined {
  * appears in several sources is checked once; its finding lists every place.
  */
 export function checkC2(repo: Repo): Finding[] {
-  const meaning =
-    "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。";
+  const meaning = CHECK_DEFINITIONS.C2.meaning;
   const sources = conventionSources(repo);
   const pkg = readPkg(repo);
   if (sources.length === 0 || pkg === undefined) {
@@ -754,8 +753,7 @@ export function extractPathRefs(line: string): string[] {
  * in the evidence.
  */
 export function checkC3(repo: Repo): Finding[] {
-  const meaning =
-    "Steeringが存在しないパスを参照していると、AIは実在しない構造を前提に実装して迷走する（規約の陳腐化）。";
+  const meaning = CHECK_DEFINITIONS.C3.meaning;
   const sources = conventionSources(repo);
   if (sources.length === 0) {
     return [
@@ -829,8 +827,7 @@ const THIN_LIMIT = 10;
  * otherwise it is listed in the evidence as an exempt pointer.
  */
 export function checkC4(repo: Repo): Finding[] {
-  const meaning =
-    "内容が極端に薄いSteeringは実質的に規約を伝えられず、AIの判断基準が不足する。";
+  const meaning = CHECK_DEFINITIONS.C4.meaning;
   const sources = conventionSources(repo);
   if (sources.length === 0) {
     return [

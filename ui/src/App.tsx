@@ -58,6 +58,17 @@ import {
   type Tone,
   type Trust,
 } from "./view";
+import {
+  TREATMENT_LABEL_RULE,
+  TREATMENT_SAFETY,
+  barrierKinds,
+  checkName,
+  checkTitle,
+  displayedTreatments,
+  glossaryAreas,
+  otherTreatmentKinds,
+  treatmentTitle,
+} from "./glossary";
 
 const NO_MATERIAL = "no material (excluded)";
 
@@ -153,6 +164,10 @@ const CSS = `
 .wd-drivers{list-style:none;margin:0;padding:0;}
 .wd-drivers>li{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;padding:8px 0;border-top:1px solid ${BORDER};font-size:13.5px;}
 .wd-drivers>li:first-child{border-top:none;}
+.wd-gloss{list-style:none;margin:0;padding:0;}
+.wd-gloss>li{display:grid;grid-template-columns:minmax(64px,max-content) 1fr;gap:4px 12px;align-items:baseline;
+  padding:8px 0;border-top:1px solid ${BORDER};font-size:13.5px;}
+.wd-gloss>li:first-child{border-top:none;}
 `;
 
 function Pill({
@@ -160,16 +175,20 @@ function Pill({
   children,
   big,
   symbol,
+  title,
 }: {
   tone: Tone;
   children: ReactNode;
   big?: boolean;
   /** Shown instead of the dot, so the state is not told by color alone. */
   symbol?: string;
+  /** Hover text (e.g. what a check id means). */
+  title?: string;
 }) {
   const c = TONES[tone];
   return (
     <span
+      title={title}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -534,7 +553,9 @@ function VerdictHero({
             {drivers.map((x) =>
               x.kind === "barrier" ? (
                 <li key={x.key}>
-                  <Pill tone="slate">{x.id}</Pill>
+                  <Pill tone="slate" title={checkTitle(x.id)}>
+                    {x.id}
+                  </Pill>
                   <Pill tone={REMEDIATION_VIEW[x.remediation].tone}>
                     {REMEDIATION_VIEW[x.remediation].label}
                   </Pill>
@@ -601,6 +622,191 @@ function VerdictHero({
   );
 }
 
+// --- Glossary: what the short labels mean (Issue #74) -----------------------
+// All texts come from core/definitions.ts through ./glossary.
+
+function GlossaryRow({
+  label,
+  name,
+  children,
+}: {
+  label: ReactNode;
+  name: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li>
+      <span>{label}</span>
+      <div>
+        <strong>{name}</strong>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function GlossaryHeading({ children }: { children: ReactNode }) {
+  return <h3 style={{ fontSize: 15, margin: "18px 0 4px" }}>{children}</h3>;
+}
+
+function Glossary({
+  d,
+  live,
+}: {
+  d: Dataset;
+  live: readonly { id: string; kind: string }[];
+}) {
+  const areas = glossaryAreas(d);
+  const treatments = displayedTreatments(d, live);
+  const others = otherTreatmentKinds(treatments);
+  return (
+    <Panel style={{ marginBottom: 36 }}>
+      <details data-testid="glossary">
+        <summary>
+          What do these labels mean? Check ids (C2, R3, …) and treatment ids
+          (t1, t2, …)
+        </summary>
+        <Muted>
+          A check id is an area letter plus a number. A barrier carries the id
+          of the check that raised it. Ids marked “on this page” appear for{" "}
+          {d.targetName}. Hover over an id elsewhere on the page for the same
+          text.
+        </Muted>
+
+        <GlossaryHeading>Barrier labels</GlossaryHeading>
+        <Muted style={{ marginTop: 0 }}>
+          Only these checks can raise a barrier that blocks adoption.
+        </Muted>
+        <ul className="wd-gloss" data-testid="glossary-barriers">
+          {barrierKinds().map((b) => (
+            <GlossaryRow
+              key={b.id}
+              label={<Pill tone="slate">{b.id}</Pill>}
+              name={b.name}
+            >
+              <Muted style={{ marginTop: 2, color: TEXT }}>{b.barrier}</Muted>
+            </GlossaryRow>
+          ))}
+        </ul>
+
+        <GlossaryHeading>Check labels</GlossaryHeading>
+        {areas.map((a) => (
+          <div key={a.area} style={{ marginTop: 12 }}>
+            <Label>
+              {a.prefix} · {a.name}
+            </Label>
+            <Muted style={{ margin: "-4px 0 6px" }}>{a.summary}</Muted>
+            <ul className="wd-gloss" data-testid={`glossary-${a.area}`}>
+              {a.checks.map((c) => (
+                <GlossaryRow
+                  key={c.id}
+                  label={
+                    <Pill
+                      tone={c.shown ? "slate" : "gray"}
+                      symbol={c.shown ? "●" : "○"}
+                    >
+                      {c.id}
+                    </Pill>
+                  }
+                  name={
+                    <>
+                      {c.name}
+                      {c.shown && (
+                        <span
+                          style={{
+                            fontWeight: 400,
+                            fontSize: 12,
+                            color: MUTED,
+                          }}
+                        >
+                          {" "}
+                          · on this page
+                        </span>
+                      )}
+                    </>
+                  }
+                >
+                  <Muted style={{ marginTop: 2, color: TEXT }}>
+                    {c.summary}
+                  </Muted>
+                  <div lang="ja">
+                    <Muted style={{ marginTop: 2, fontSize: 12 }}>
+                      {c.meaning}
+                    </Muted>
+                  </div>
+                  {Object.entries(c.branches ?? {}).map(([k, b]) => (
+                    <Muted key={k} style={{ marginTop: 2, fontSize: 12 }}>
+                      {b.when} <span lang="ja">{b.meaning}</span>
+                    </Muted>
+                  ))}
+                </GlossaryRow>
+              ))}
+            </ul>
+          </div>
+        ))}
+
+        <GlossaryHeading>Treatment labels</GlossaryHeading>
+        <Muted style={{ marginTop: 0 }}>{TREATMENT_LABEL_RULE}</Muted>
+        <ul className="wd-gloss" data-testid="glossary-treatments">
+          {treatments.map((t) => (
+            <GlossaryRow
+              key={`${t.id}:${t.kind}`}
+              label={<Pill tone="slate">{t.id}</Pill>}
+              name={
+                <>
+                  {t.def?.name ?? "Unknown treatment"}{" "}
+                  <code style={{ fontFamily: MONO, fontWeight: 400 }}>
+                    {t.kind}
+                  </code>
+                </>
+              }
+            >
+              {t.def ? (
+                <>
+                  <Muted style={{ marginTop: 2, color: TEXT }}>
+                    {t.def.summary}
+                  </Muted>
+                  <Muted style={{ marginTop: 2 }}>
+                    Removes: {t.def.removes}
+                  </Muted>
+                </>
+              ) : (
+                <Muted style={{ marginTop: 2 }}>
+                  The engine has no definition for this kind.
+                </Muted>
+              )}
+            </GlossaryRow>
+          ))}
+          {others.map((t) => (
+            <GlossaryRow
+              key={t.kind}
+              label={
+                <Pill tone="gray" symbol="○">
+                  not proposed here
+                </Pill>
+              }
+              name={
+                <>
+                  {t.def.name}{" "}
+                  <code style={{ fontFamily: MONO, fontWeight: 400 }}>
+                    {t.kind}
+                  </code>
+                </>
+              }
+            >
+              <Muted style={{ marginTop: 2, color: TEXT }}>
+                {t.def.summary}
+              </Muted>
+              <Muted style={{ marginTop: 2 }}>Removes: {t.def.removes}</Muted>
+            </GlossaryRow>
+          ))}
+        </ul>
+        <Muted>{TREATMENT_SAFETY}</Muted>
+      </details>
+    </Panel>
+  );
+}
+
 // --- 1. What blocks adoption? ---------------------------------------------
 
 function EvidenceList({ items }: { items: FindingEvidence[] }) {
@@ -650,7 +856,14 @@ function BarrierCard({ b, d }: { b: AdoptionBarrier; d: Dataset }) {
           marginBottom: 8,
         }}
       >
-        <Pill tone="slate">{b.id}</Pill>
+        <Pill tone="slate" title={checkTitle(b.id)}>
+          {b.id}
+        </Pill>
+        {checkName(b.id) && (
+          <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+            {checkName(b.id)}
+          </span>
+        )}
         <Pill tone={r.tone}>{r.label}</Pill>
         {b.asset && (
           <code style={{ fontFamily: MONO, fontSize: 12, color: MUTED }}>
@@ -1263,7 +1476,10 @@ function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
               }}
             >
               <p style={{ fontSize: 14, margin: 0 }}>
-                <Pill tone="slate">{p.id}</Pill> <strong>{p.name}</strong>
+                <Pill tone="slate" title={treatmentTitle(p.id, p.name)}>
+                  {p.id}
+                </Pill>{" "}
+                <strong>{p.name}</strong>
               </p>
               <Muted>{p.detail}</Muted>
             </div>
@@ -1660,7 +1876,7 @@ function ReferenceSection({ d }: { d: Dataset }) {
           <ul style={{ paddingLeft: 18 }}>
             {d.adoption.auxiliary.map((x, i) => (
               <li key={i}>
-                <strong>{x.id}</strong> {x.title}{" "}
+                <strong title={checkTitle(x.id)}>{x.id}</strong> {x.title}{" "}
                 <span style={{ color: MUTED }}>— {x.note}</span>
               </li>
             ))}
@@ -1669,7 +1885,7 @@ function ReferenceSection({ d }: { d: Dataset }) {
           <ul style={{ paddingLeft: 18 }}>
             {d.adoption.kiroFollow.map((x, i) => (
               <li key={i}>
-                <strong>{x.id}</strong> {x.title}{" "}
+                <strong title={checkTitle(x.id)}>{x.id}</strong> {x.title}{" "}
                 <span style={{ color: MUTED }}>— {x.note}</span>
               </li>
             ))}
@@ -1725,6 +1941,7 @@ export default function WallDoctor() {
         <MiniVerdictBar d={d} visible={pastHero} />
         <div key={d.id}>
           <VerdictHero d={d} onCards={setCards} />
+          <Glossary d={d} live={isLive ? lt.state.proposals : []} />
           <BlockersSection d={d} />
           <AssetsSection d={d} />
           <TrySection d={d} lt={isLive ? lt : undefined} />

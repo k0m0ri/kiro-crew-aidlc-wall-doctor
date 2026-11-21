@@ -64,6 +64,8 @@ test("tests and the other scripts are not engine paths; snapshot.ts and treat.ts
   assert.ok(ENGINE_PATHS.includes("core/treat.ts"));
   assert.ok(ENGINE_PATHS.includes("core/adoption.ts"));
   assert.ok(ENGINE_PATHS.includes("core/inventory.ts"));
+  // The checks read Finding.meaning from it, so it shapes every finding.
+  assert.ok(ENGINE_PATHS.includes("core/definitions.ts"));
 });
 
 describe("findAbsolutePaths", () => {
