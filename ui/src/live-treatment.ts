@@ -816,24 +816,23 @@ export function createLiveTreatment(
       const slotRow = await gateway.readSlotRow(slot).catch(() => null);
       // discarded or replaced while reading
       if (state.slot !== slot) return;
-      const fromHistory = pendingApprovals(rows, slot);
+      const merged = mergePending(
+        pendingApprovals(rows, slot),
+        slotPendingApproval(slotRow, slot),
+      );
       // A saved decision whose request (same id + mid) is still pending in a
-      // fresh history read never reached the Gateway, or the request was
-      // re-issued: it is stale. Drop it so the card shows again.
+      // fresh read (history or slot list) never reached the Gateway, or the
+      // request was re-issued: it is stale. Drop it so the card shows again.
       const stale = state.decisions.filter(
         (d) =>
-          restored.has(d.key) &&
-          fromHistory.some((a) => approvalKey(a) === d.key),
+          restored.has(d.key) && merged.some((a) => approvalKey(a) === d.key),
       );
       if (stale.length > 0) {
         for (const d of stale) restored.delete(d.key);
         set({ decisions: state.decisions.filter((d) => !stale.includes(d)) });
         persist();
       }
-      const pending = mergePending(
-        fromHistory,
-        slotPendingApproval(slotRow, slot),
-      )
+      const pending = merged
         // a request decided here stays hidden until the Gateway marks it resolved
         .filter((a) => !state.decisions.some((d) => d.key === approvalKey(a)))
         .map((approval) => ({

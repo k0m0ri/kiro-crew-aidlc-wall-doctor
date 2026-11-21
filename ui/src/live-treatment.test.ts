@@ -950,3 +950,58 @@ test("a decision sent from this page still hides its card until the Gateway mark
   assert.ok(!live.getState().pending.some((p) => p.key === dry.key));
   assert.ok(live.getState().decisions.some((d) => d.key === dry.key));
 });
+
+test("after reattach, a restored decision on a slot-list-only approval that is still pending shows its card again", async () => {
+  const store = memorySessionStore();
+  const posts: { path: string; body: unknown }[] = [];
+  // The approval is visible only in the slot list (no history row), and the
+  // Gateway never processes the decision: it stays pending.
+  const slotRows = [
+    {
+      key: "s1",
+      pending_approval_info: {
+        origin: "native",
+        request_id: "9",
+        request_mid: "m9",
+        tool: `Running: ${treatCommand(CFG)}`,
+        tool_input: JSON.stringify({ command: treatCommand(CFG) }),
+        tool_kind: "execute",
+      },
+    },
+  ];
+  const api: ApiClient = {
+    async get<T>(path: string) {
+      if (path === GATEWAY_PATHS.slots) return structuredClone(slotRows) as T;
+      if (path.startsWith(GATEWAY_PATHS.slot("s1")))
+        return { messages: [{ role: "user", content: "go" }] } as T;
+      throw new Error(`API 404: ${path}`);
+    },
+    async post<T>(path: string, body?: unknown) {
+      posts.push({ path, body });
+      if (path === GATEWAY_PATHS.slots) return { key: "s1" } as T;
+      return undefined as T;
+    },
+  };
+  const first = createLiveTreatment(createGateway(api), undefined, store);
+  await first.connect();
+  await first.start(CFG);
+  const card = first.getState().pending[0]!;
+  assert.equal(card.approval.source, "slot-list");
+  assert.equal(card.approval.decidable, true);
+  // never approvable (no tool identity), but it can be rejected
+  assert.equal(card.command.approvable, false);
+  await first.reject(card.key);
+  assert.equal(first.getState().pending.length, 0, "hidden on this page");
+  assert.equal(store.load()!.decisions.length, 1);
+
+  const second = createLiveTreatment(createGateway(api), undefined, store);
+  await second.connect();
+  const s = second.getState();
+  assert.equal(s.reattached, true);
+  assert.ok(
+    s.pending.some((p) => p.key === card.key),
+    "card shows again",
+  );
+  assert.equal(s.decisions.length, 0);
+  assert.equal(store.load()!.decisions.length, 0);
+});

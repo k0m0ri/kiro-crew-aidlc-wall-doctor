@@ -401,6 +401,56 @@ describe("CLI", () => {
     });
   });
 
+  test("a failing adoption evaluation skips the diagnosis line, warns, and does not abort the run", () => {
+    const boom = () => {
+      throw new Error("boom");
+    };
+    withFixture(FILES, (dir, tmp) => {
+      const dry = io();
+      assert.equal(
+        main([dir, "--copy-to", join(tmp, "dry")], dry.io, {
+          plan: failing,
+          adoption: boom,
+        }),
+        0,
+      );
+      assert.ok(!dry.o.some((l) => l.includes(DIAGNOSIS_MARKER)));
+      assert.match(
+        dry.e.join("\n"),
+        /warning: WALL_DOCTOR_DIAGNOSIS line skipped.*boom/,
+      );
+      assert.match(dry.o.join("\n"), /t1 \[fix-rename-miss\]/);
+
+      // an approved treatment still applies and reports its measured result
+      const c = io();
+      const copy = join(tmp, "copy");
+      const code = main([dir, "--copy-to", copy, "--approve", "t1"], c.io, {
+        plan: failing,
+        adoption: boom,
+        run: () => ({ exitCode: 0, output: "" }),
+      });
+      assert.equal(code, 0, c.e.join("\n"));
+      assert.ok(existsSync(copy));
+      assert.equal(
+        c.o.filter((l) => l.startsWith(`${RESULT_MARKER} `)).length,
+        1,
+      );
+      assert.match(c.e.join("\n"), /line skipped/);
+    });
+  });
+
+  test("the adoption evaluation behind the diagnosis line leaves the target unmodified", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const before = hashDir(dir);
+      runAdoptionEvaluation(dir);
+      assert.equal(hashDir(dir), before);
+      const c = io();
+      main([dir, "--copy-to", join(tmp, "copy")], c.io, { plan: failing });
+      assert.ok(c.o.some((l) => l.startsWith(`${DIAGNOSIS_MARKER} `)));
+      assert.equal(hashDir(dir), before);
+    });
+  });
+
   test("--approve prints one machine-readable result line with measured exit codes", () => {
     withFixture(FILES, (dir, tmp) => {
       const c = io();

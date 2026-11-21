@@ -266,3 +266,37 @@ test("the Gateway refuses to send a decision for an approval it cannot name", as
     ],
   ]);
 });
+
+test("a history row without mid takes the slot list's request_mid for the same request", () => {
+  const r = emittedRow();
+  const h = decide([{ ...r, meta: {} }]); // no mid on the row
+  assert.equal(h[0]!.decidable, false);
+  const slot = (info: Record<string, unknown>) =>
+    slotPendingApproval({ key: "s1", pending_approval_info: info }, "s1");
+  const merged = mergePending(
+    h,
+    slot({ origin: "native", request_id: "7", request_mid: "m7", tool: "t" }),
+  );
+  assert.equal(merged.length, 1);
+  assert.deepEqual(
+    [merged[0]!.mid, merged[0]!.decidable, merged[0]!.source],
+    ["m7", true, "history"],
+  );
+  // the history row keeps its tool identity, so the dry run stays approvable
+  assert.equal(merged[0]!.tool, "shell");
+  assert.equal(
+    classifyCommand(merged[0]!.tool, merged[0]!.input, CFG).approvable,
+    true,
+  );
+  // a row with its own mid is not overwritten; a coordinator entry gives no mid
+  const own = decide([emittedRow()]);
+  assert.equal(
+    mergePending(own, slot({ request_id: "7", request_mid: "other" }))[0]!.mid,
+    "m7",
+  );
+  assert.equal(
+    mergePending(h, slot({ origin: "coordinator", request_id: "7" }))[0]!
+      .decidable,
+    false,
+  );
+});

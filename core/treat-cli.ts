@@ -407,6 +407,8 @@ function parseArgs(argv: string[]): Args | string {
 export interface TreatDeps {
   run?: StepRunner;
   plan?: PlanOptions;
+  /** Adoption evaluation behind the diagnosis line (tests inject a failing one). */
+  adoption?: (target: string, now: Date) => AdoptionResult;
 }
 
 /** Exit code: 0 = ok (dry-run or applied), 2 = usage error, 1 = IO/other error. */
@@ -449,11 +451,9 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
 
   let diagnosis: DiagnosisResult;
   let plan: TreatmentPlan;
-  let adoption: AdoptionResult;
   try {
     diagnosis = runDiagnosis(target, now);
     plan = planTreatments(diagnosis, deps.plan);
-    adoption = runAdoptionEvaluation(target, now).adoption;
   } catch (e) {
     io.err(
       `error: planning failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -461,15 +461,26 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
     return 1;
   }
 
-  // The adoption diagnosis comes first, before any proposal (read by the dashboard).
-  io.out(
-    diagnosisResultLine({
-      target,
-      targetName: diagnosis.repoName,
-      adoption,
-      generatedAt: now.toISOString(),
-    }),
-  );
+  // The adoption diagnosis comes first, before any proposal (read by the
+  // dashboard). It is a reporting line only: if it cannot be produced, the run
+  // goes on without it and says so on stderr.
+  try {
+    const adoption = (
+      deps.adoption ?? ((t, n) => runAdoptionEvaluation(t, n).adoption)
+    )(target, now);
+    io.out(
+      diagnosisResultLine({
+        target,
+        targetName: diagnosis.repoName,
+        adoption,
+        generatedAt: now.toISOString(),
+      }),
+    );
+  } catch (e) {
+    io.err(
+      `warning: ${DIAGNOSIS_MARKER} line skipped (adoption evaluation failed: ${e instanceof Error ? e.message : String(e)})`,
+    );
+  }
   const lines = [`Wall Doctor - treatment proposals: ${diagnosis.repoName}`];
   if (plan.proposals.length === 0) lines.push("  (no deterministic proposals)");
   for (const t of plan.proposals)

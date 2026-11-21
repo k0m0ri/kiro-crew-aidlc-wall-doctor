@@ -11144,7 +11144,14 @@ function le(e, t) {
 	};
 }
 function ue(e, t) {
-	return !t || e.some((e) => e.id === t.id) ? e : [...e, t];
+	if (!t) return e;
+	if (!e.some((e) => e.id === t.id)) return [...e, t];
+	let n = t.origin === "native" && t.mid ? t.mid : "";
+	return n ? e.map((e) => e.id === t.id && !e.mid ? {
+		...e,
+		mid: n,
+		decidable: !0
+	} : e) : e;
 }
 function de(e) {
 	let t = e.filter((e) => e.role === "permission");
@@ -11619,12 +11626,12 @@ function Ue(e, t = () => /* @__PURE__ */ new Date(), n = ze()) {
 		try {
 			let i = await e.readHistory(t), c = await e.readSlotRow(t).catch(() => null);
 			if (r.slot !== t) return;
-			let l = se(i, t), u = r.decisions.filter((e) => o.has(e.key) && l.some((t) => T(t) === e.key));
+			let l = ue(se(i, t), le(c, t)), u = r.decisions.filter((e) => o.has(e.key) && l.some((t) => T(t) === e.key));
 			if (u.length > 0) {
 				for (let e of u) o.delete(e.key);
 				a({ decisions: r.decisions.filter((e) => !u.includes(e)) }), s();
 			}
-			let d = ue(l, le(c, t)).filter((e) => !r.decisions.some((t) => t.key === T(e))).map((e) => ({
+			let d = l.filter((e) => !r.decisions.some((t) => t.key === T(e))).map((e) => ({
 				key: T(e),
 				approval: e,
 				command: we(e.tool, e.input, n)

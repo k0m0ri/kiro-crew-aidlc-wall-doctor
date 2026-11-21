@@ -269,15 +269,26 @@ export function slotPendingApproval(
 
 /**
  * Pending approvals from the history, plus the one the slot list names when no
- * history row carries its request id.
+ * history row carries its request id. When the history row for that id has no
+ * delivery id but the slot list gives a native `request_mid` (the Gateway's own
+ * live instance of that request), the row takes it, so the card is decidable.
+ * The history row keeps its tool identity: the slot list never supplies one.
  */
 export function mergePending(
   fromHistory: PendingApproval[],
   fromSlot: PendingApproval | null,
 ): PendingApproval[] {
-  if (!fromSlot || fromHistory.some((a) => a.id === fromSlot.id))
-    return fromHistory;
-  return [...fromHistory, fromSlot];
+  if (!fromSlot) return fromHistory;
+  if (!fromHistory.some((a) => a.id === fromSlot.id))
+    return [...fromHistory, fromSlot];
+  const slotMid =
+    fromSlot.origin === "native" && fromSlot.mid ? fromSlot.mid : "";
+  if (!slotMid) return fromHistory;
+  return fromHistory.map((a) =>
+    a.id === fromSlot.id && !a.mid
+      ? { ...a, mid: slotMid, decidable: true }
+      : a,
+  );
 }
 
 /** What a history read held, shown in the panel so a device re-test can tell "no rows" from "no match". */
