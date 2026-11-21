@@ -18,6 +18,13 @@ import {
 import type { PlanOptions, Treatment, TreatmentPlan } from "./treat.ts";
 import type { DiagnosisResult } from "./types.ts";
 import type { EvaluationResult } from "./evaluation.ts";
+import { runAdoptionEvaluation } from "./adoption.ts";
+import type {
+  AdoptionCounts,
+  AdoptionResult,
+  AdoptionVerdictKey,
+  Barrier,
+} from "./adoption.ts";
 
 export const USAGE =
   "Usage: npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <reportPath>]";
@@ -292,6 +299,73 @@ export function treatmentResultLine(r: {
   return `${RESULT_MARKER} ${JSON.stringify(json)}`;
 }
 
+// --------------------------------------------------- machine-readable diagnosis
+
+/** Prefix of the one-line JSON adoption diagnosis printed before the proposals (read by the dashboard). */
+export const DIAGNOSIS_MARKER = "WALL_DOCTOR_DIAGNOSIS";
+export const DIAGNOSIS_SCHEMA = "wall-doctor/diagnosis-result@1";
+
+export interface DiagnosisResultJson {
+  schema: typeof DIAGNOSIS_SCHEMA;
+  /** Absolute path of the patient repository (read-only). */
+  target: string;
+  /** Repository name the engine reports for the target. */
+  targetName: string;
+  verdictKey: AdoptionVerdictKey;
+  /** Always true: a static evaluation, not a measurement. */
+  provisional: true;
+  /** What produced the verdict: static probes only (nothing was built, tested or run). */
+  evaluation: "static";
+  baseline: { version: string; harness: string };
+  counts: AdoptionCounts;
+  /** Barrier count per source check id (C2, C3, R3, H4, A2, ...). */
+  barriersByKind: Record<string, number>;
+  barriers: Barrier[];
+  /** Messages of the unknowns specific to this target (they count in the verdict). */
+  unconfirmedTarget: { message: string; assets: string[] }[];
+  verdictReasons: string[];
+  aidlc: { present: boolean; versions: string[] };
+  generatedAt: string;
+}
+
+/** `WALL_DOCTOR_DIAGNOSIS {json}`: the static adoption verdict and its barriers, on a single line. */
+export function diagnosisResultLine(r: {
+  target: string;
+  targetName: string;
+  adoption: AdoptionResult;
+  generatedAt: string;
+}): string {
+  const a = r.adoption;
+  const byKind: Record<string, number> = {};
+  for (const b of a.barriers) byKind[b.id] = (byKind[b.id] ?? 0) + 1;
+  const json: DiagnosisResultJson = {
+    schema: DIAGNOSIS_SCHEMA,
+    target: r.target,
+    targetName: r.targetName,
+    verdictKey: a.verdict.key,
+    provisional: true,
+    evaluation: "static",
+    baseline: { ...a.baseline },
+    counts: { ...a.counts },
+    barriersByKind: byKind,
+    barriers: a.barriers.map((b) => ({
+      key: b.key,
+      id: b.id,
+      title: b.title,
+      ...(b.asset !== undefined ? { asset: b.asset } : {}),
+      remediation: b.remediation,
+    })),
+    unconfirmedTarget: a.unconfirmed
+      .filter((u) => u.scope === "target")
+      .map((u) => ({ message: u.message, assets: [...u.assets] })),
+    verdictReasons: [...a.verdict.reasons],
+    aidlc: { present: a.aidlc.present, versions: [...a.aidlc.versions] },
+    generatedAt: r.generatedAt,
+  };
+  // JSON.stringify escapes newlines inside strings, so this stays one line.
+  return `${DIAGNOSIS_MARKER} ${JSON.stringify(json)}`;
+}
+
 // -------------------------------------------------------------------- CLI
 
 interface Args {
@@ -375,9 +449,11 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
 
   let diagnosis: DiagnosisResult;
   let plan: TreatmentPlan;
+  let adoption: AdoptionResult;
   try {
     diagnosis = runDiagnosis(target, now);
     plan = planTreatments(diagnosis, deps.plan);
+    adoption = runAdoptionEvaluation(target, now).adoption;
   } catch (e) {
     io.err(
       `error: planning failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -385,6 +461,15 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
     return 1;
   }
 
+  // The adoption diagnosis comes first, before any proposal (read by the dashboard).
+  io.out(
+    diagnosisResultLine({
+      target,
+      targetName: diagnosis.repoName,
+      adoption,
+      generatedAt: now.toISOString(),
+    }),
+  );
   const lines = [`Wall Doctor - treatment proposals: ${diagnosis.repoName}`];
   if (plan.proposals.length === 0) lines.push("  (no deterministic proposals)");
   for (const t of plan.proposals)

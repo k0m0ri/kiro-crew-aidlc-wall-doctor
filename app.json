@@ -20,6 +20,7 @@
   },
   "permissions": {
     "api": ["/api/chat", "/api/chat/*", "/api/approvals", "/api/approvals/*"],
-    "events": ["approval", "slots"]
+    "events": ["approval", "slots"],
+    "sessionApproval": true
   }
 }

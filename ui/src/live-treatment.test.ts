@@ -9,8 +9,18 @@ import {
   type ApiClient,
 } from "./gateway.ts";
 import {
+  DIAGNOSIS_MARKER,
+  DIAGNOSIS_SCHEMA,
+  OPERATOR_LABEL,
   RESULT_MARKER,
   RESULT_SCHEMA,
+  SESSION_STORE_KEY,
+  findDiagnosis,
+  memorySessionStore,
+  panelStatus,
+  parseDiagnosisLine,
+  parseSavedSession,
+  storageSessionStore,
   bindResults,
   buildPrompt,
   classifyCommand,
@@ -21,9 +31,14 @@ import {
   type LiveConfig,
 } from "./live-treatment.ts";
 import {
+  DIAGNOSIS_MARKER as CORE_DIAGNOSIS_MARKER,
+  DIAGNOSIS_SCHEMA as CORE_DIAGNOSIS_SCHEMA,
   RESULT_MARKER as CORE_MARKER,
   RESULT_SCHEMA as CORE_SCHEMA,
+  diagnosisResultLine,
 } from "../../core/treat-cli.ts";
+import { runAdoptionEvaluation } from "../../core/adoption.ts";
+import { barrierKindRows, liveEntryView } from "./view.ts";
 
 const CFG: LiveConfig = {
   appDir: "/work/wall-doctor",
@@ -48,6 +63,47 @@ const resultLine = (
     generatedAt: "2026-11-21T00:00:00.000Z",
   })}`;
 
+const diagnosisLine = (over: Record<string, unknown> = {}) =>
+  `${DIAGNOSIS_MARKER} ${JSON.stringify({
+    schema: "wall-doctor/diagnosis-result@1",
+    target: CFG.target,
+    targetName: "dead-memo-cli",
+    verdictKey: "conditional",
+    provisional: true,
+    evaluation: "static",
+    baseline: { version: "2.11.4", harness: "kiro" },
+    counts: {
+      total: 3,
+      auto: 2,
+      human: 1,
+      unconfirmedTarget: 1,
+      unconfirmedTool: 2,
+    },
+    barriersByKind: { C2: 2, R3: 1 },
+    barriers: [
+      {
+        key: "C2:a",
+        id: "C2",
+        title: "Node 16",
+        asset: "tech.md",
+        remediation: "auto",
+      },
+      {
+        key: "C2:b",
+        id: "C2",
+        title: "CommonJS",
+        asset: "tech.md",
+        remediation: "auto",
+      },
+      { key: "R3:x", id: "R3", title: "TBD left", remediation: "human" },
+    ],
+    unconfirmedTarget: [{ message: "spec unread", assets: ["spec.md"] }],
+    verdictReasons: ["provisional"],
+    aidlc: { present: false, versions: [] },
+    generatedAt: "2026-11-21T01:00:00.000Z",
+    ...over,
+  })}`;
+
 type Row = {
   role: string;
   content: string;
@@ -59,7 +115,15 @@ type Row = {
  * agent that asks for the dry run, then for the apply command, and runs a
  * command only after the slot approve route says "approved".
  */
-function fakeGateway(opts: { firstCommand?: string } = {}) {
+function fakeGateway(
+  opts: {
+    firstCommand?: string;
+    /** The agent asks for nothing after the prompt (a session still working). */
+    silent?: boolean;
+    /** Text the dry run prints before its proposals. */
+    dryRunHead?: string;
+  } = {},
+) {
   const rows: Row[] = [];
   const calls: { method: string; path: string; body?: unknown }[] = [];
   const executed: string[] = [];
@@ -90,7 +154,7 @@ function fakeGateway(opts: { firstCommand?: string } = {}) {
       if (path === GATEWAY_PATHS.slots) return { key: "s1" } as T;
       if (path === GATEWAY_PATHS.send) {
         rows.push({ role: "user", content: String(b.message), meta: {} });
-        ask(opts.firstCommand ?? treatCommand(CFG));
+        if (!opts.silent) ask(opts.firstCommand ?? treatCommand(CFG));
         return { status: "dispatched" } as T;
       }
       if (path === GATEWAY_PATHS.approve("s1")) {
@@ -117,8 +181,7 @@ function fakeGateway(opts: { firstCommand?: string } = {}) {
         if (!apply) {
           rows.push({
             role: "tool",
-            content:
-              "  t1 [fix-rename-miss] findings: R1\n  t2 [rewrite-steering-tech] findings: C2\nDry-run: nothing was applied",
+            content: `${opts.dryRunHead ?? diagnosisLine()}\n  t1 [fix-rename-miss] findings: R1\n  t2 [rewrite-steering-tech] findings: C2\nDry-run: nothing was applied`,
             meta: {},
           });
           ask(treatCommand(CFG, ["t1", "t2"]));
@@ -137,7 +200,7 @@ function fakeGateway(opts: { firstCommand?: string } = {}) {
   return { api, calls, executed, rows };
 }
 
-async function started(opts?: { firstCommand?: string }) {
+async function started(opts?: Parameters<typeof fakeGateway>[0]) {
   const f = fakeGateway(opts);
   const live = createLiveTreatment(createGateway(f.api));
   await live.connect();
@@ -369,6 +432,7 @@ test("history parsing: pending rows, JSON tool input, malformed results", () => 
         meta: { approval_id: "2", mid: "b", resolved: "approved" },
       },
       { role: "permission", content: "shell", meta: { approval_id: "3" } },
+      { role: "permission", content: "shell", meta: { mid: "x" } },
       {
         role: "permission",
         content: "shell",
@@ -376,11 +440,14 @@ test("history parsing: pending rows, JSON tool input, malformed results", () => 
       },
     ],
   });
+  // a row without a delivery id is shown but cannot be decided here; a row
+  // without a request id names nothing and is left out
   assert.deepEqual(
-    pendingApprovals(rows, "s").map((p) => [p.id, p.input]),
+    pendingApprovals(rows, "s").map((p) => [p.id, p.input, p.decidable]),
     [
-      ["1", "ls"],
-      ["4", ""],
+      ["1", "ls", true],
+      ["3", "", false],
+      ["4", "", true],
     ],
   );
   assert.equal(commandText('{"command":"npm test"}'), "npm test");
@@ -520,4 +587,303 @@ test("the fake Gateway flow shows the relayed result as unverified when no tool 
   const s = live.getState();
   assert.equal(s.live, undefined);
   assert.ok(s.relayed);
+});
+
+// --- Live diagnosis line (wall-doctor/diagnosis-result@1) ---------------------
+
+test("the dashboard reads the same diagnosis marker and schema the treat CLI prints", () => {
+  assert.equal(DIAGNOSIS_MARKER, CORE_DIAGNOSIS_MARKER);
+  assert.equal(DIAGNOSIS_SCHEMA, CORE_DIAGNOSIS_SCHEMA);
+});
+
+test("a line the core prints for a real repo parses back field for field", () => {
+  const target = new URL("../../fixtures/healthy-mini", import.meta.url)
+    .pathname;
+  const adoption = runAdoptionEvaluation(target).adoption;
+  const line = diagnosisResultLine({
+    target,
+    targetName: "healthy-mini",
+    adoption,
+    generatedAt: "2026-11-21T00:00:00.000Z",
+  });
+  const d = parseDiagnosisLine(`  output prefix ${line}`);
+  assert.ok(d, "valid line parses");
+  assert.equal(d.target, target);
+  assert.equal(d.verdictKey, adoption.verdict.key);
+  assert.deepEqual(d.counts, adoption.counts);
+  assert.equal(d.barriers.length, adoption.barriers.length);
+  assert.equal(d.provisional, true);
+  assert.equal(d.evaluation, "static");
+});
+
+test("drifted diagnosis lines are refused, a missing one is just absent", () => {
+  assert.ok(parseDiagnosisLine(diagnosisLine()));
+  for (const over of [
+    { schema: "wall-doctor/diagnosis-result@2" },
+    { verdictKey: "adopt" },
+    { provisional: false },
+    { evaluation: "measured" },
+    { counts: { total: 1 } },
+    { barriersByKind: { C2: "2" } },
+    { barriers: [{ key: "k", id: "C2", title: "t", remediation: "maybe" }] },
+    { unconfirmedTarget: [{ message: 1, assets: [] }] },
+    { aidlc: { present: "no", versions: [] } },
+    { generatedAt: 7 },
+  ])
+    assert.equal(
+      parseDiagnosisLine(diagnosisLine(over)),
+      null,
+      JSON.stringify(over),
+    );
+  assert.equal(parseDiagnosisLine(`${DIAGNOSIS_MARKER} {broken`), null);
+  assert.equal(parseDiagnosisLine("no marker here"), null);
+
+  const rows = historyRows([
+    { role: "tool", content: diagnosisLine({ schema: "x@9" }), meta: {} },
+    {
+      role: "tool",
+      content: diagnosisLine({ target: "/elsewhere" }),
+      meta: {},
+    },
+    { role: "assistant", content: "nothing to see", meta: {} },
+  ]);
+  const none = findDiagnosis(rows, CFG);
+  assert.equal(none.live, undefined);
+  assert.equal(none.relayed, undefined);
+  assert.equal(none.ignored, 2);
+  assert.deepEqual(findDiagnosis(historyRows([]), CFG), {
+    live: undefined,
+    relayed: undefined,
+    ignored: 0,
+  });
+});
+
+test("only the command's own output is a live diagnosis; the agent's copy is relayed", () => {
+  const relayed = findDiagnosis(
+    historyRows([{ role: "assistant", content: diagnosisLine(), meta: {} }]),
+    CFG,
+  );
+  assert.equal(relayed.live, undefined);
+  assert.ok(relayed.relayed);
+  const tool = findDiagnosis(
+    historyRows([
+      { role: "tool", content: "x", meta: { output: diagnosisLine() } },
+      { role: "assistant", content: diagnosisLine(), meta: {} },
+    ]),
+    CFG,
+  );
+  assert.equal(tool.live?.fromTool, true);
+});
+
+test("the prompt asks for the diagnosis line first and names the operator", () => {
+  const p = buildPrompt(CFG);
+  assert.match(
+    p,
+    new RegExp(
+      `Before proposing anything, copy the line that starts with ${DIAGNOSIS_MARKER}`,
+    ),
+  );
+  assert.ok(p.includes(OPERATOR_LABEL));
+  assert.ok(
+    p.indexOf(DIAGNOSIS_MARKER) < p.indexOf(treatCommand(CFG, ["<ids>"])),
+  );
+});
+
+// --- Panel states ---------------------------------------------------------------
+
+test("panel states: no session, running, awaiting approval, diagnosed, treated", async () => {
+  const idle = createLiveTreatment(createGateway(fakeGateway().api));
+  assert.equal(panelStatus(idle.getState()), "no-session");
+
+  const quiet = await started({ silent: true });
+  assert.equal(panelStatus(quiet.live.getState()), "running");
+
+  const { live } = await started();
+  assert.equal(panelStatus(live.getState()), "awaiting-approval");
+  await live.approve(live.getState().pending[0]!.key);
+  // the dry run printed the diagnosis; the apply command waits
+  assert.ok(live.getState().diagnosis);
+  assert.equal(panelStatus(live.getState()), "awaiting-approval");
+  const rejectFlow = await started();
+  await rejectFlow.live.approve(rejectFlow.live.getState().pending[0]!.key);
+  await rejectFlow.live.reject(rejectFlow.live.getState().pending[0]!.key);
+  assert.equal(panelStatus(rejectFlow.live.getState()), "diagnosed");
+
+  await live.approve(live.getState().pending[0]!.key);
+  assert.equal(panelStatus(live.getState()), "treated");
+});
+
+test("the live entry follows the patient typed into the panel, not a built-in dataset", async () => {
+  const other: LiveConfig = { ...CFG, target: "/work/patients/other-app" };
+  const f = fakeGateway({
+    dryRunHead: diagnosisLine({
+      target: other.target,
+      targetName: "other-app",
+    }),
+  });
+  // the fake asks for the configured dry run of CFG; point it at `other`
+  const live = createLiveTreatment(createGateway(f.api));
+  await live.connect();
+  await live.start(other);
+  assert.equal(
+    liveEntryView(live.getState()).tabLabel,
+    "Live session: other-app",
+  );
+  const row = f.rows.find((r) => r.role === "permission")!;
+  row.meta.tool_input = JSON.stringify({ command: treatCommand(other) });
+  await live.refresh();
+  await live.approve(live.getState().pending[0]!.key);
+  const v = liveEntryView(live.getState());
+  assert.equal(v.tabLabel, "Live diagnosis: other-app");
+  assert.equal(v.targetPath, other.target);
+  assert.equal(v.diagnosis?.verdictKey, "conditional");
+  assert.equal(v.timestamp, "2026-11-21T01:00:00.000Z");
+  assert.equal(v.operator, "wall-doctor diagnostician");
+  // a diagnosis printed for another patient than the configured one is not shown
+  const g = await started({
+    dryRunHead: diagnosisLine({ target: other.target }),
+  });
+  await g.live.approve(g.live.getState().pending[0]!.key);
+  assert.equal(g.live.getState().diagnosis, undefined);
+  assert.equal(g.live.getState().ignoredDiagnoses, 1);
+  assert.equal(
+    liveEntryView(g.live.getState()).tabLabel,
+    "Live session: dead-memo-cli",
+  );
+});
+
+test("barrier breakdown by kind, split by who can fix them", () => {
+  const d = parseDiagnosisLine(diagnosisLine())!;
+  assert.deepEqual(barrierKindRows(d), [
+    { id: "C2", count: 2, auto: 2, human: 0 },
+    { id: "R3", count: 1, auto: 0, human: 1 },
+  ]);
+  const view = liveEntryView({
+    ...createLiveTreatment(null).getState(),
+  });
+  assert.equal(view.tabLabel, "Live session");
+  assert.equal(view.discardable, false);
+});
+
+// --- Reattach after a remount (Issue #71) and Discard ------------------------------
+
+test("a remounted page picks the session up again from the saved record, without a new session", async () => {
+  const store = memorySessionStore();
+  const f = fakeGateway();
+  const first = createLiveTreatment(createGateway(f.api), undefined, store);
+  await first.connect();
+  await first.start(CFG);
+  await first.approve(first.getState().pending[0]!.key);
+  await first.approve(first.getState().pending[0]!.key);
+  assert.equal(panelStatus(first.getState()), "treated");
+  const creates = () =>
+    f.calls.filter((c) => c.method === "POST" && c.path === GATEWAY_PATHS.slots)
+      .length;
+  assert.equal(creates(), 1);
+
+  const second = createLiveTreatment(createGateway(f.api), undefined, store);
+  await second.connect();
+  const s = second.getState();
+  assert.equal(s.reattached, true);
+  assert.equal(s.slot, "s1");
+  assert.deepEqual(s.config, CFG);
+  assert.equal(s.decisions.length, 2);
+  assert.ok(s.diagnosis, "diagnosis rebuilt from the slot history");
+  assert.ok(s.live, "the measured result still binds to the saved decision");
+  assert.equal(creates(), 1, "no second session");
+});
+
+test("discard removes the live entry and its saved record, and sends nothing", async () => {
+  const store = memorySessionStore();
+  const f = fakeGateway();
+  const live = createLiveTreatment(createGateway(f.api), undefined, store);
+  await live.connect();
+  await live.start(CFG);
+  await live.approve(live.getState().pending[0]!.key);
+  assert.ok(store.load());
+  assert.equal(liveEntryView(live.getState()).discardable, true);
+  const calls = f.calls.length;
+  const rows = structuredClone(f.rows);
+  live.discard();
+  assert.equal(f.calls.length, calls, "no Gateway call");
+  assert.deepEqual(f.rows, rows, "the session itself is untouched");
+  assert.equal(store.load(), null);
+  const s = live.getState();
+  assert.equal(panelStatus(s), "no-session");
+  assert.equal(s.diagnosis, undefined);
+  assert.equal(s.config, undefined);
+  assert.equal(s.connection, "connected");
+  assert.equal(liveEntryView(s).tabLabel, "Live session");
+  // a page loaded after the discard has nothing to pick up
+  const next = createLiveTreatment(createGateway(f.api), undefined, store);
+  await next.connect();
+  assert.equal(panelStatus(next.getState()), "no-session");
+  // a refresh after the discard does not bring the entry back
+  await live.refresh();
+  assert.equal(live.getState().slot, undefined);
+});
+
+test("saved records are validated; a tampered one is ignored", () => {
+  const ok = {
+    v: 1,
+    slot: "s1",
+    config: CFG,
+    startedAt: "2026-11-21T00:00:00.000Z",
+    decisions: [],
+  };
+  assert.deepEqual(parseSavedSession(JSON.stringify(ok)), ok);
+  assert.equal(parseSavedSession("{"), null);
+  assert.equal(parseSavedSession({ ...ok, v: 2 }), null);
+  assert.equal(
+    parseSavedSession({
+      ...ok,
+      config: { ...CFG, copyDir: `${CFG.target}/c` },
+    }),
+    null,
+  );
+  assert.equal(
+    parseSavedSession({ ...ok, config: { ...CFG, target: "/a;rm -rf /" } }),
+    null,
+  );
+  assert.equal(
+    parseSavedSession({ ...ok, decisions: [{ key: "x", decision: "maybe" }] }),
+    null,
+  );
+});
+
+test("the Web Storage store keeps one key and degrades to nothing when storage fails", () => {
+  const m = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  };
+  const st = storageSessionStore(storage);
+  const rec = {
+    v: 1 as const,
+    slot: "s1",
+    config: CFG,
+    startedAt: "t",
+    decisions: [],
+  };
+  st.save(rec);
+  assert.deepEqual([...m.keys()], [SESSION_STORE_KEY]);
+  assert.deepEqual(st.load(), rec);
+  st.clear();
+  assert.equal(m.size, 0);
+  const broken = storageSessionStore({
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+    removeItem: () => {
+      throw new Error("blocked");
+    },
+  });
+  assert.equal(broken.load(), null);
+  broken.save(rec);
+  broken.clear();
+  assert.equal(storageSessionStore(null).load(), null);
 });
