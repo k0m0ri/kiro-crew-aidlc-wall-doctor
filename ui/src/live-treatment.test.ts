@@ -10,6 +10,7 @@ import {
 } from "./gateway.ts";
 import {
   RESULT_MARKER,
+  RESULT_SCHEMA,
   bindResults,
   buildPrompt,
   classifyCommand,
@@ -19,7 +20,10 @@ import {
   validateConfig,
   type LiveConfig,
 } from "./live-treatment.ts";
-import { RESULT_MARKER as CORE_MARKER } from "../../core/treat-cli.ts";
+import {
+  RESULT_MARKER as CORE_MARKER,
+  RESULT_SCHEMA as CORE_SCHEMA,
+} from "../../core/treat-cli.ts";
 
 const CFG: LiveConfig = {
   appDir: "/work/wall-doctor",
@@ -27,13 +31,17 @@ const CFG: LiveConfig = {
   copyDir: "/tmp/wd-copy",
 };
 
-const resultLine = (applied: string[], copyDir = CFG.copyDir) =>
+const resultLine = (
+  applied: string[],
+  copyDir = CFG.copyDir,
+  notApplied: string[] = [],
+) =>
   `${RESULT_MARKER} ${JSON.stringify({
     schema: "wall-doctor/treatment-result@1",
     target: CFG.target,
     copyDir,
     applied,
-    notApplied: [],
+    notApplied,
     before: { build: 2, test: 1 },
     after: { build: 0, test: 0 },
     revivalVerified: true,
@@ -138,8 +146,9 @@ async function started(opts?: { firstCommand?: string }) {
   return { ...f, live };
 }
 
-test("the dashboard reads the same result marker the treat CLI prints", () => {
+test("the dashboard reads the same result marker and schema the treat CLI prints", () => {
   assert.equal(RESULT_MARKER, CORE_MARKER);
+  assert.equal(RESULT_SCHEMA, CORE_SCHEMA);
 });
 
 test("start creates a diagnostician slot and sends the prompt; the dry run shows as pending", async () => {
@@ -246,7 +255,11 @@ test("a result no dashboard approval explains is not shown as live", () => {
     ],
   });
   // nothing decided here
-  assert.deepEqual(bindResults(rows, [], CFG), { live: undefined, unbound: 1 });
+  assert.deepEqual(bindResults(rows, [], CFG), {
+    live: undefined,
+    relayed: undefined,
+    unbound: 1,
+  });
   // rejected, or approved for other ids / another copy: still not live
   const d = {
     key: "1#m1",
@@ -374,4 +387,137 @@ test("history parsing: pending rows, JSON tool input, malformed results", () => 
   assert.equal(parseResultLine(`${RESULT_MARKER} {not json`), null);
   assert.equal(parseResultLine(`${RESULT_MARKER} {"schema":"x"}`), null);
   assert.ok(parseResultLine(resultLine(["t1"])));
+});
+
+// --- Review fixes (PR #66) ---------------------------------------------------
+
+const approvedApply = (mid: string, ids: string[]) => ({
+  key: `${mid}-id#${mid}`,
+  approvalId: `${mid}-id`,
+  mid,
+  command: "",
+  kind: "apply" as const,
+  ids,
+  decision: "approved" as const,
+  at: "",
+});
+
+const permissionRow = (mid: string) => ({
+  role: "permission",
+  content: "shell",
+  meta: { approval_id: `${mid}-id`, mid, resolved: "approved" },
+});
+
+test("a treat command whose working directory is not pinned to the checkout is not approvable", () => {
+  const PIN = "Working directory not pinned to the Wall Doctor checkout";
+  const args = `run treat -- ${CFG.target} --copy-to ${CFG.copyDir} --approve t1`;
+  const check = (cmd: string) => classifyCommand("shell", cmd, CFG);
+  // bare: could run another package.json's "treat" in the slot's cwd
+  assert.equal(check(`npm ${args}`).approvable, false);
+  assert.equal(check(`npm ${args}`).reason, PIN);
+  // cd somewhere else
+  assert.equal(check(`cd /work/other && npm ${args}`).approvable, false);
+  assert.equal(check(`cd /work/other && npm ${args}`).reason, PIN);
+  // --prefix somewhere else
+  assert.equal(check(`npm --prefix /work/other ${args}`).reason, PIN);
+  // both given: both must match
+  assert.equal(
+    check(`cd /work/other && npm --prefix ${CFG.appDir} ${args}`).approvable,
+    false,
+  );
+  assert.equal(
+    check(`cd ${CFG.appDir} && npm --prefix /work/other ${args}`).approvable,
+    false,
+  );
+  // still approvable: --prefix form, cd form, both matching, trailing slash
+  for (const ok of [
+    `npm --prefix ${CFG.appDir} ${args}`,
+    `cd ${CFG.appDir} && npm ${args}`,
+    `cd ${CFG.appDir} && npm --prefix ${CFG.appDir} ${args}`,
+    `npm --prefix ${CFG.appDir}/ ${args}`,
+    treatCommand(CFG),
+  ])
+    assert.equal(check(ok).approvable, true, ok);
+});
+
+test("only a result from the command's own tool output is live; one relayed by the agent is not", () => {
+  const d = approvedApply("m1", ["t1"]);
+  const relayedOnly = historyRows([
+    permissionRow("m1"),
+    { role: "assistant", content: `Done.\n${resultLine(["t1"])}`, meta: {} },
+  ]);
+  const r1 = bindResults(relayedOnly, [d], CFG);
+  assert.equal(r1.live, undefined);
+  assert.ok(r1.relayed);
+  assert.equal(r1.relayed.fromTool, false);
+  assert.equal(r1.unbound, 0);
+
+  const fromTool = historyRows([
+    permissionRow("m1"),
+    { role: "tool", content: resultLine(["t1"]), meta: {} },
+    { role: "assistant", content: resultLine(["t1"]), meta: {} },
+  ]);
+  const r2 = bindResults(fromTool, [d], CFG);
+  assert.ok(r2.live);
+  assert.equal(r2.live.fromTool, true);
+});
+
+test("an approved id the run left in notApplied still binds; an unapproved applied id does not", () => {
+  const rows = historyRows([
+    permissionRow("m1"),
+    {
+      role: "tool",
+      content: resultLine(["t1"], CFG.copyDir, ["t2"]),
+      meta: {},
+    },
+  ]);
+  assert.ok(bindResults(rows, [approvedApply("m1", ["t1", "t2"])], CFG).live);
+  // applied t1 although only t2 was approved: never live
+  const r = bindResults(rows, [approvedApply("m1", ["t2"])], CFG);
+  assert.equal(r.live, undefined);
+  assert.equal(r.unbound, 1);
+  // an approved id missing from the run entirely does not bind either
+  assert.equal(
+    bindResults(rows, [approvedApply("m1", ["t1", "t3"])], CFG).live,
+    undefined,
+  );
+});
+
+test("with several matching approvals the result binds to the newest one before it", () => {
+  const rows = historyRows([
+    permissionRow("m1"),
+    {
+      role: "tool",
+      content: "first run failed before printing a result",
+      meta: {},
+    },
+    permissionRow("m2"),
+    { role: "tool", content: resultLine(["t1"]), meta: {} },
+    permissionRow("m3"), // approved after the result: never its owner
+  ]);
+  const ds = [
+    approvedApply("m1", ["t1"]),
+    approvedApply("m3", ["t1"]),
+    approvedApply("m2", ["t1"]),
+  ];
+  assert.equal(bindResults(rows, ds, CFG).live?.decisionKey, "m2-id#m2");
+  // only the one after the result matches: unbound
+  assert.equal(
+    bindResults(rows, [approvedApply("m3", ["t1"])], CFG).unbound,
+    1,
+  );
+});
+
+test("the fake Gateway flow shows the relayed result as unverified when no tool output carries it", async () => {
+  const { live, rows } = await started();
+  await live.approve(live.getState().pending[0]!.key);
+  // the runtime keeps no tool output for the apply run: only the agent's reply has the line
+  await live.approve(live.getState().pending[0]!.key);
+  const last = rows.at(-1)!;
+  assert.equal(last.role, "tool");
+  last.role = "assistant";
+  await live.refresh();
+  const s = live.getState();
+  assert.equal(s.live, undefined);
+  assert.ok(s.relayed);
 });

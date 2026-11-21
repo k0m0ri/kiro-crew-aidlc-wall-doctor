@@ -843,6 +843,12 @@ function PendingCard({
       <p style={{ fontSize: 14, margin: "8px 0 0" }}>
         {KIND_LABEL[p.command.kind]}
       </p>
+      {p.command.kind === "apply" && (
+        <Note tone="yellow">
+          Approving runs the patient repo's own build and test scripts (and an
+          install with scripts disabled) inside the copy.
+        </Note>
+      )}
       {p.command.ids.length > 0 && (
         <Muted>
           Treatments:{" "}
@@ -1176,15 +1182,9 @@ function LiveResultPanel({ r }: { r: LiveResult }) {
         Measured by the run you approved on this page: treatments{" "}
         {x.applied.join(", ")} applied in{" "}
         <code style={{ fontFamily: MONO }}>{x.copyDir}</code>
-        {x.generatedAt ? ` at ${x.generatedAt}` : ""}. The patient repo was not
-        modified.
+        {x.generatedAt ? ` at ${x.generatedAt}` : ""}. Read from the command's
+        own output. The patient repo was not modified.
       </Muted>
-      {!r.fromTool && (
-        <Note tone="yellow">
-          Read from the agent's reply, not from the command output itself. Check
-          the session transcript before relying on it.
-        </Note>
-      )}
       <div className="wd-grid" style={{ marginTop: 12 }}>
         <Change
           label="Build exit code (live)"
@@ -1205,9 +1205,36 @@ function LiveResultPanel({ r }: { r: LiveResult }) {
   );
 }
 
-function ResultSection({ d, live }: { d: Dataset; live?: LiveResult }) {
+/** A result line only found in the agent's reply: shown as a claim, never as measured values. */
+function RelayedResultPanel({ r }: { r: LiveResult }) {
+  const x = r.result;
+  return (
+    <Panel style={{ marginBottom: 14, borderStyle: "dashed" }}>
+      <Pill tone="gray">Unverified (relayed by agent)</Pill>
+      <Muted>
+        The agent's reply contains a result line for the run you approved (
+        {x.applied.join(", ") || "no treatments applied"}), but the command's
+        own output was not found in the session history. These are the agent's
+        words, not measured values: build {x.before.build} → {x.after.build},
+        test {x.before.test} → {x.after.test} (exit codes as written in the
+        reply). Check the session transcript.
+      </Muted>
+    </Panel>
+  );
+}
+
+function ResultSection({
+  d,
+  live,
+  relayed,
+}: {
+  d: Dataset;
+  live?: LiveResult;
+  relayed?: LiveResult;
+}) {
   const t = d.treatment;
   const a = t?.after;
+  const shown = live ?? relayed;
   return (
     <Section
       n={5}
@@ -1216,7 +1243,8 @@ function ResultSection({ d, live }: { d: Dataset; live?: LiveResult }) {
       hint="Current diagnosis (untreated target) vs. the recorded treatment outcome. Green = improved, red = worse, slate = no clear direction."
     >
       {live && <LiveResultPanel r={live} />}
-      {live && t && a && (
+      {!live && relayed && <RelayedResultPanel r={relayed} />}
+      {shown && t && a && (
         <Label>Recorded (treatment record, not this live run)</Label>
       )}
       {!t || !a ? (
@@ -1486,7 +1514,11 @@ export default function WallDoctor() {
           <BlockersSection d={d} />
           <AssetsSection d={d} />
           <TrySection d={d} lt={isLive ? lt : undefined} />
-          <ResultSection d={d} live={isLive ? lt.state.live : undefined} />
+          <ResultSection
+            d={d}
+            live={isLive ? lt.state.live : undefined}
+            relayed={isLive ? lt.state.relayed : undefined}
+          />
           <ReferenceSection d={d} />
         </div>
       </div>

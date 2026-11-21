@@ -157,13 +157,17 @@ export function classifyCommand(
     got === undefined || norm(got) !== norm(want)
       ? `${label} is not the configured one`
       : "";
+  // The script must come from the configured checkout: `npm run treat` in an
+  // unknown cwd could run another package.json's "treat". Every given
+  // directory must match, and at least one must be given.
+  const pinned =
+    (prefix !== undefined || cdDir !== undefined) &&
+    (prefix === undefined || norm(prefix) === norm(c.appDir)) &&
+    (cdDir === undefined || norm(cdDir) === norm(c.appDir));
   const reason =
     mismatch("Patient repo", target, c.target) ||
     mismatch("Copy directory", copy, c.copyDir) ||
-    (prefix !== undefined
-      ? mismatch("Wall Doctor checkout", prefix, c.appDir)
-      : "") ||
-    (cdDir !== undefined ? mismatch("Working directory", cdDir, c.appDir) : "");
+    (pinned ? "" : "Working directory not pinned to the Wall Doctor checkout");
   return { kind, ids, approvable: reason === "", reason };
 }
 
@@ -290,8 +294,10 @@ export interface LiveState {
   pending: PendingView[];
   proposals: { id: string; kind: string }[];
   decisions: LiveDecision[];
-  /** The measured result of an approved apply command, if one has arrived. */
+  /** The measured result of an approved apply command, read from the command's own output. */
   live?: LiveResult;
+  /** A result bound to an approval but only relayed in the agent's reply (not a measured value). */
+  relayed?: LiveResult;
   /** Results in the history that no approved apply decision explains (not shown as live). */
   unboundResults: number;
   deciding?: string;
@@ -301,41 +307,76 @@ export interface LiveState {
 export const approvalKey = (a: { id: string; mid: string }) =>
   `${a.id}#${a.mid}`;
 
-const sameIds = (a: string[], b: string[]) =>
-  a.length === b.length && [...a].sort().join() === [...b].sort().join();
+/**
+ * Does a result fit what was approved? Nothing may be applied that was not
+ * approved, and every approved id must appear in the run (applied, or listed as
+ * not applied), so an approved id the run left unapplied still binds.
+ */
+function idsFit(approved: string[], r: TreatmentResult): boolean {
+  const ok = new Set(approved);
+  const seen = new Set([...r.applied, ...r.notApplied]);
+  return (
+    r.applied.every((id) => ok.has(id)) && approved.every((id) => seen.has(id))
+  );
+}
 
 /**
- * A result counts as live only when an approved apply decision made here names
- * the same ids and paths, and the result comes after that request's row.
+ * The approved apply decision a result belongs to: among matching decisions
+ * whose permission row comes before the result row, the newest one. A matching
+ * decision whose row is no longer in the (size-limited) history read is the
+ * fallback; one whose row comes after the result never binds.
+ */
+function decisionFor(
+  f: FoundResult,
+  rows: HistoryRow[],
+  decisions: LiveDecision[],
+  c: LiveConfig,
+): LiveDecision | undefined {
+  if (
+    norm(f.result.copyDir) !== norm(c.copyDir) ||
+    norm(f.result.target) !== norm(c.target)
+  )
+    return undefined;
+  let best: { d: LiveDecision; at: number } | undefined;
+  let outOfView: LiveDecision | undefined;
+  for (const d of decisions) {
+    if (d.decision !== "approved" || d.kind !== "apply") continue;
+    if (!idsFit(d.ids, f.result)) continue;
+    const row = rows.find(
+      (r) => r.role === "permission" && r.meta.mid === d.mid,
+    );
+    if (!row) outOfView = d;
+    else if (row.index < f.index && (!best || row.index > best.at))
+      best = { d, at: row.index };
+  }
+  return best?.d ?? outOfView;
+}
+
+/**
+ * Bind result lines to approvals made here. Only a bound result read from the
+ * command's own tool output is `live` (measured). A bound result that only
+ * appears in the agent's reply is `relayed` (unverified). Unbound results are
+ * counted and never shown as values.
  */
 export function bindResults(
   rows: HistoryRow[],
   decisions: LiveDecision[],
   c: LiveConfig,
-): { live?: LiveResult; unbound: number } {
+): { live?: LiveResult; relayed?: LiveResult; unbound: number } {
   let live: LiveResult | undefined;
+  let relayed: LiveResult | undefined;
   let unbound = 0;
   for (const f of findResults(rows)) {
-    const d = decisions.find(
-      (x) =>
-        x.decision === "approved" &&
-        x.kind === "apply" &&
-        sameIds(x.ids, f.result.applied) &&
-        norm(f.result.copyDir) === norm(c.copyDir) &&
-        norm(f.result.target) === norm(c.target),
-    );
-    const row = d
-      ? rows.find((r) => r.role === "permission" && r.meta.mid === d.mid)
-      : undefined;
-    if (!d || (row && f.index <= row.index)) {
+    const d = decisionFor(f, rows, decisions, c);
+    if (!d) {
       unbound++;
       continue;
     }
-    // Prefer the command's own output over a copy in the agent's reply.
-    if (!live || f.fromTool || !live.fromTool)
-      live = { result: f.result, fromTool: f.fromTool, decisionKey: d.key };
+    const r = { result: f.result, fromTool: f.fromTool, decisionKey: d.key };
+    if (f.fromTool) live = r;
+    else relayed = r;
   }
-  return { live, unbound };
+  return { live, relayed, unbound };
 }
 
 export interface LiveTreatment {
@@ -384,11 +425,16 @@ export function createLiveTreatment(
           approval,
           command: classifyCommand(approval.tool, approval.input, config),
         }));
-      const { live, unbound } = bindResults(rows, state.decisions, config);
+      const { live, relayed, unbound } = bindResults(
+        rows,
+        state.decisions,
+        config,
+      );
       set({
         pending,
         proposals: proposalsFromRows(rows),
         live,
+        relayed,
         unboundResults: unbound,
         error: undefined,
       });
@@ -467,6 +513,7 @@ export function createLiveTreatment(
         proposals: [],
         decisions: [],
         live: undefined,
+        relayed: undefined,
         unboundResults: 0,
         error: undefined,
       });
