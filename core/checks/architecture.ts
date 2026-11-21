@@ -1,3 +1,4 @@
+import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { isRecord, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
 import type { Evidence, Finding, Severity } from "../types.ts";
@@ -96,14 +97,10 @@ function notApplicable(
   };
 }
 
-const M1 =
-  "設計判断の記録が無いと、複数ユニットの構成理由が失われ、後から入る人やAIが前提を取り違える。";
-const M2 =
-  "ユニットごとにスタックが食い違うと、規約・テスト・ビルドの前提が割れて横断的な変更が止まりやすい。";
-const M3 =
-  "共通機能を共有せず各ユニットで重複実装すると、修正漏れと挙動の乖離が積み重なる。";
-const M4 =
-  "契約が明文化されていないユニット間依存は、一方の変更が他方を黙って壊す。";
+const M1 = CHECK_DEFINITIONS.A1.meaning;
+const M2 = CHECK_DEFINITIONS.A2.meaning;
+const M3 = CHECK_DEFINITIONS.A3.meaning;
+const M4 = CHECK_DEFINITIONS.A4.meaning;
 
 const DESIGN_TITLE = "設計判断の記録";
 

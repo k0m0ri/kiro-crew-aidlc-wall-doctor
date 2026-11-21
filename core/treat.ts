@@ -22,11 +22,13 @@ import { lineContradictsReality } from "./checks/conventions.ts";
 import { RULE_RE } from "./inventory.ts";
 import { isRecord, openRepo, parseJson } from "./repo.ts";
 import type { Repo } from "./repo.ts";
+import type { TreatmentKind } from "./definitions.ts";
 import type { DiagnosisResult } from "./types.ts";
 
 export const TECH_MD = ".kiro/steering/tech.md";
 
-export type TreatmentKind = "fix-rename-miss" | "rewrite-steering-tech";
+// Defined with its plain-language description in definitions.ts (Issue #74).
+export type { TreatmentKind } from "./definitions.ts";
 
 export type FileEdit =
   | { file: string; op: "replace-identifier"; from: string; to: string }

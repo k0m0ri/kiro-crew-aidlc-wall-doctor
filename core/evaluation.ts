@@ -4,6 +4,7 @@
  * Reuses runDiagnosis() for R/C/H findings (no check logic is duplicated here) and
  * adds two small static probes (test foundation, review system). Read-only on the target.
  */
+import { CHECK_DEFINITIONS } from "./definitions.ts";
 import { openRepo, parseJson, isRecord } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import { runDiagnosis } from "./run.ts";
@@ -157,8 +158,7 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
   const hasBuild =
     typeof scripts?.build === "string" && scripts.build.trim() !== "";
   const out: EvalFinding[] = [];
-  const m1 =
-    "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。";
+  const m1 = CHECK_DEFINITIONS.T1.meaning;
   if (!hasTest && !hasFiles) {
     out.push(
       mk(
@@ -203,7 +203,7 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
     ...files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)),
     ...CI_FILES.filter((f) => repo.isFile(f)),
   ];
-  const m3 = "CIが無いと、テストがあっても自動では回らない。";
+  const m3 = CHECK_DEFINITIONS.T3.meaning;
   out.push(
     ci.length > 0
       ? mk(
@@ -221,7 +221,7 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
           [{ note: ".github/workflows, .gitlab-ci.yml 等なし" }],
         ),
   );
-  const m4 = "build スクリプトが無いと、ビルド成功を機械的に確認できない。";
+  const m4 = CHECK_DEFINITIONS.T4.meaning;
   out.push(
     hasBuild
       ? mk("T4", "info", "build スクリプトがある", m4, [
@@ -238,8 +238,7 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
 }
 
 export function checkReviewSystem(repo: Repo): EvalFinding[] {
-  const m =
-    "レビュー/承認の記録が薄いと、AI生成物の人間チェックが形骸化している可能性がある。";
+  const m = CHECK_DEFINITIONS.V1.meaning;
   if (!repo.isDir(".kiro/steering")) {
     return [
       mk(
