@@ -7,8 +7,8 @@ var d = [
 	{
 		id: "dead-memo-cli",
 		measurement: {
-			generatedAt: "2026-11-17",
-			engineCommit: "a9a1194",
+			generatedAt: "2026-11-21",
+			engineCommit: "8518b77",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -18,7 +18,7 @@ var d = [
 			"Diagnosis: untreated",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-11-17"
+			"Diagnosed read-only on 2026-11-21"
 		],
 		status: "Untreated",
 		counts: {
@@ -878,8 +878,8 @@ var d = [
 	{
 		id: "kiro-mobile-bridge",
 		measurement: {
-			generatedAt: "2026-11-17",
-			engineCommit: "a9a1194",
+			generatedAt: "2026-11-21",
+			engineCommit: "8518b77",
 			targetCommit: "b4c49bd"
 		},
 		tabLabel: "A: kiro-mobile-bridge",
@@ -887,7 +887,7 @@ var d = [
 		meta: [
 			"1 spec",
 			"Last commit: 2026-04-05",
-			"Diagnosed read-only on 2026-11-17"
+			"Diagnosed read-only on 2026-11-21"
 		],
 		status: "Real repository",
 		counts: {
@@ -3536,8 +3536,8 @@ var d = [
 	{
 		id: "saga-bus-navigator",
 		measurement: {
-			generatedAt: "2026-11-17",
-			engineCommit: "a9a1194",
+			generatedAt: "2026-11-21",
+			engineCommit: "8518b77",
 			targetCommit: "e04b183"
 		},
 		tabLabel: "B: saga-bus-navigator",
@@ -3546,7 +3546,7 @@ var d = [
 			"Active control repository",
 			"28 specs",
 			"Last commit: 2026-11-01",
-			"Diagnosed read-only on 2026-11-17"
+			"Diagnosed read-only on 2026-11-21"
 		],
 		status: "Real repository",
 		counts: {
@@ -9723,8 +9723,8 @@ var d = [
 	{
 		id: "dead-link-cli",
 		measurement: {
-			generatedAt: "2026-11-17",
-			engineCommit: "a9a1194",
+			generatedAt: "2026-11-21",
+			engineCommit: "8518b77",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -9735,7 +9735,7 @@ var d = [
 			"Treatment: revival verified",
 			"1 spec",
 			"Last commit: 2026-11-11",
-			"Diagnosed read-only on 2026-11-17"
+			"Diagnosed read-only on 2026-11-21"
 		],
 		status: "Revival verified",
 		counts: {
@@ -10304,7 +10304,7 @@ var d = [
 		id: "healthy-mini",
 		measurement: {
 			generatedAt: "2026-11-21",
-			engineCommit: "d700a3e",
+			engineCommit: "8518b77",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",
