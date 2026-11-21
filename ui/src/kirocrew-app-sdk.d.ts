@@ -2,6 +2,24 @@
 // @kirocrew/app-sdk is not on npm: the dashboard host provides it at runtime.
 // TODO: replace with the host-generated file:
 //   curl --fail -o ui/src/kirocrew-app-sdk.d.ts http://localhost:5476/vendor/kirocrew-app-sdk.d.ts
+declare module "@kirocrew/app-sdk" {
+  /** Permission-scoped client (`permissions.api`); only the methods used here. */
+  export interface AppApiClient {
+    get<T = unknown>(path: string, init?: RequestInit): Promise<T>;
+    post<T = unknown>(
+      path: string,
+      body?: unknown,
+      init?: RequestInit,
+    ): Promise<T>;
+  }
+  export function useAppApi(): AppApiClient;
+  /** Subscribe to a Gateway WebSocket event (`permissions.events`). */
+  export function useAppEvents(
+    event: string,
+    cb: (data: unknown) => void,
+  ): () => void;
+}
+
 declare module "@kirocrew/app-sdk/ui" {
   import type { ReactNode } from "react";
   export function PageHeader(props: {

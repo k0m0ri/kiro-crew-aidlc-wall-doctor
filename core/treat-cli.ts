@@ -237,6 +237,61 @@ export function renderTreatmentReport(r: ReportInput): string {
   return L.join("\n");
 }
 
+// ------------------------------------------------------- machine-readable result
+
+/** Prefix of the one-line JSON result printed after an applied run (read by the dashboard). */
+export const RESULT_MARKER = "WALL_DOCTOR_RESULT";
+export const RESULT_SCHEMA = "wall-doctor/treatment-result@1";
+
+export interface TreatmentResultJson {
+  schema: typeof RESULT_SCHEMA;
+  target: string;
+  copyDir: string;
+  applied: string[];
+  notApplied: string[];
+  /** Exit codes measured on a pristine scratch copy (before any treatment). */
+  before: { build: number; test: number };
+  /** Exit codes measured inside the treated copy. */
+  after: { build: number; test: number };
+  revivalVerified: boolean;
+  generatedAt: string;
+}
+
+function exitOf(steps: StepResult[], name: string): number {
+  return steps.find((s) => s.name === name)?.exitCode ?? 1;
+}
+
+/** `WALL_DOCTOR_RESULT {json}`: measured exit codes of one applied run, on a single line. */
+export function treatmentResultLine(r: {
+  target: string;
+  copyDir: string;
+  applied: Treatment[];
+  notApplied: Treatment[];
+  beforeSteps: StepResult[];
+  afterSteps: StepResult[];
+  generatedAt: string;
+}): string {
+  const after = {
+    build: exitOf(r.afterSteps, "build"),
+    test: exitOf(r.afterSteps, "test"),
+  };
+  const json: TreatmentResultJson = {
+    schema: RESULT_SCHEMA,
+    target: r.target,
+    copyDir: r.copyDir,
+    applied: r.applied.map((t) => t.id),
+    notApplied: r.notApplied.map((t) => t.id),
+    before: {
+      build: exitOf(r.beforeSteps, "build"),
+      test: exitOf(r.beforeSteps, "test"),
+    },
+    after,
+    revivalVerified: after.build === 0 && after.test === 0,
+    generatedAt: r.generatedAt,
+  };
+  return `${RESULT_MARKER} ${JSON.stringify(json)}`;
+}
+
 // -------------------------------------------------------------------- CLI
 
 interface Args {
@@ -362,6 +417,17 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
     const beforeSteps = runBuildSteps(scratch, run);
     const afterSteps = verifyCopy(result.copyDir, run);
     for (const s of afterSteps) io.out(`  after: ${s.name} exit ${s.exitCode}`);
+    io.out(
+      treatmentResultLine({
+        target,
+        copyDir: result.copyDir,
+        applied: result.applied,
+        notApplied: result.notApplied,
+        beforeSteps,
+        afterSteps,
+        generatedAt: now.toISOString(),
+      }),
+    );
     if (args.out !== undefined) {
       const report = renderTreatmentReport({
         target,

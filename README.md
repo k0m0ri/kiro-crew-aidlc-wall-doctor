@@ -101,7 +101,7 @@ For the current state of the automatic Claude Code review workflow (`.github/wor
 - The adoption verdict is provisional (baseline AI-DLC 2.11.4, target harness kiro). Evaluation is static analysis only. It does not run the target's build or tests, because it does not execute code from unknown repositories. (The treatment step does run install with scripts disabled, build, and test, but only inside a disposable copy.)
 - Treatment covers two deterministic kinds only. Semantic fixes — for example, implementing a search behavior that a spec describes but the code lacks — are out of scope.
 - There is no LLM-based semantic diagnosis, no automatic spec regeneration, and no patrol bot. These were cut from the MVP.
-- Approval is not yet wired to the Kiro Crew Gateway approval API. The CLI uses an explicit `--approve` flag, and approval in the dashboard is a local-state demo.
+- Dashboard approval is wired to the Kiro Crew Gateway (dead-memo-cli only): the page starts a diagnostician session, lists the tool actions it waits on, and sends Approve / Reject to the session's approval route. This wiring has not yet been verified in a real Crew runtime. Without a Gateway connection the dashboard falls back to a local-state demo, labelled "Local display (Gateway not connected)", and nothing runs. The CLI still uses an explicit `--approve` flag.
 - Severity thresholds are initial values and may produce false positives or negatives on repositories unlike those tested. To my knowledge, nothing has been validated beyond the fixtures and the sample projects above.
 
 ## License

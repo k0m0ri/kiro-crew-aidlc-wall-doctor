@@ -19,7 +19,7 @@
     ]
   },
   "permissions": {
-    "api": [],
-    "events": []
+    "api": ["/api/chat", "/api/chat/*", "/api/approvals", "/api/approvals/*"],
+    "events": ["approval", "slots"]
   }
 }
