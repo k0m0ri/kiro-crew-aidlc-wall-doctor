@@ -18,6 +18,7 @@
     "diagnose": "node core/diagnose.ts",
     "evaluate": "node core/evaluate.ts",
     "treat": "node core/treat-run.ts",
+    "import-repo": "node core/import-run.ts",
     "test": "node --test \"core/**/*.test.ts\" \"scripts/**/*.test.ts\" \"ui/src/**/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write \"core/**/*.ts\" \"scripts/**/*.ts\" \"ui/src/**/*.{ts,tsx}\" \"*.mjs\" \"*.json\"",

@@ -22,6 +22,12 @@ import {
   type PendingView,
 } from "./live-treatment";
 import {
+  checkImportUrl,
+  createLiveImport,
+  type ImportState,
+  type LiveImport,
+} from "./live-import";
+import {
   AXIS_KEYS,
   AXIS_LABELS,
   AXIS_LABELS_JA,
@@ -1161,6 +1167,35 @@ function useLiveTreatment(): { live: LiveTreatment; state: LiveState } {
   return { live, state };
 }
 
+interface ImportProps {
+  live: LiveImport;
+  state: ImportState;
+}
+
+function useLiveImport(): ImportProps {
+  const api = useApiOrNull();
+  const [live] = useState(() =>
+    createLiveImport(api ? createGateway(api) : null),
+  );
+  const state = useSyncExternalStore(
+    live.subscribe,
+    live.getState,
+    live.getState,
+  );
+  const refresh = useCallback(() => {
+    void live.refresh();
+  }, [live]);
+  useAppEvents("approval", refresh);
+  useAppEvents("slots", refresh);
+  const running = state.phase === "starting" || state.phase === "waiting";
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(refresh, 2000);
+    return () => clearInterval(t);
+  }, [running, refresh]);
+  return { live, state };
+}
+
 function Note({ tone, children }: { tone: Tone; children: ReactNode }) {
   const c = TONES[tone];
   return (
@@ -1307,12 +1342,105 @@ function PendingCard({
   );
 }
 
+/** Import a repository by URL; on success its clone becomes the patient repo. */
+function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
+  const [url, setUrl] = useState("");
+  const s = imp.state;
+  const check = checkImportUrl(url);
+  const busy =
+    s.phase === "starting" || s.phase === "waiting" || s.deciding !== undefined;
+  return (
+    <div
+      style={{
+        padding: 10,
+        borderRadius: 8,
+        border: `1px dashed ${BORDER}`,
+      }}
+    >
+      <PathField
+        label="Or import a repository by URL (shallow clone into Wall Doctor's imports area; the clone is only read)"
+        placeholder="https://github.com/owner/repo"
+        value={url}
+        onChange={setUrl}
+      />
+      {url && !check.ok && <Note tone="red">{check.error}</Note>}
+      <div style={{ marginTop: 8 }}>
+        <Btn
+          onClick={() => void imp.live.start(appDir, url)}
+          disabled={!check.ok || !appDir || busy}
+        >
+          Import from URL
+        </Btn>
+      </div>
+      {s.pending.map((p) => (
+        <Panel
+          key={p.key}
+          style={{
+            padding: 12,
+            marginTop: 10,
+            borderColor: TONES.yellow.border,
+          }}
+        >
+          <Pill tone="yellow">Import waiting for approval</Pill>
+          <code
+            style={{
+              display: "block",
+              marginTop: 8,
+              fontFamily: MONO,
+              fontSize: 12,
+              wordBreak: "break-all",
+            }}
+          >
+            {p.approval.input || "(no input shown)"}
+          </code>
+          {!p.approvable && (
+            <Note tone="red">Approve is not offered here: {p.reason}.</Note>
+          )}
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <Btn
+              onClick={() => void imp.live.approve(p.key)}
+              disabled={s.deciding !== undefined || !p.approvable}
+            >
+              Approve
+            </Btn>
+            <Btn
+              onClick={() => void imp.live.reject(p.key)}
+              disabled={s.deciding !== undefined}
+            >
+              Reject
+            </Btn>
+          </div>
+        </Panel>
+      ))}
+      {s.phase === "waiting" && s.pending.length === 0 && !s.relayed && (
+        <Muted>Waiting for the import command…</Muted>
+      )}
+      {s.phase === "imported" && s.imported && (
+        <Note tone="green">
+          Imported {s.imported.name} to {s.imported.path}. It is now the patient
+          repo below.
+        </Note>
+      )}
+      {s.relayed && !s.imported && (
+        <Note tone="yellow">
+          The agent reported {s.relayed.path}, but not from the command's own
+          output, so it was not used. Check it and enter it as the patient repo
+          yourself.
+        </Note>
+      )}
+      {s.error && <Note tone="red">{s.error}</Note>}
+    </div>
+  );
+}
+
 function GatewayPanel({
   state,
   live,
+  imp,
 }: {
   state: LiveState;
   live: LiveTreatment;
+  imp?: ImportProps;
 }) {
   const [cfg, setCfg] = useState<LiveConfig>(
     state.config ?? { appDir: "", target: "", copyDir: "" },
@@ -1323,6 +1451,19 @@ function GatewayPanel({
     setSeenConfig(state.config);
     if (state.config) setCfg(state.config);
   }
+  // A successful import feeds its clone path into the patient repo field.
+  const importer = imp?.live;
+  useEffect(() => {
+    if (!importer) return;
+    let last = importer.getState().imported?.path;
+    return importer.subscribe(() => {
+      const p = importer.getState().imported?.path;
+      if (p && p !== last) {
+        last = p;
+        setCfg((c) => ({ ...c, target: p }));
+      }
+    });
+  }, [importer]);
   const errors = validateConfig(cfg);
   const filled = cfg.appDir && cfg.target && cfg.copyDir;
   const status = PANEL_STATUS_VIEW[liveEntryView(state).status];
@@ -1360,6 +1501,7 @@ function GatewayPanel({
           value={cfg.target}
           onChange={(target) => setCfg({ ...cfg, target })}
         />
+        {imp && <ImportBox imp={imp} appDir={cfg.appDir} />}
         <PathField
           label="Copy directory (empty or new; treatments run only here)"
           placeholder="/tmp/wall-doctor-dead-memo-cli-copy"
@@ -1502,12 +1644,13 @@ function LiveSection({ lt }: { lt: LiveProps }) {
         </Muted>
       </Panel>
     );
-  return <GatewayPanel state={s} live={lt.live} />;
+  return <GatewayPanel state={s} live={lt.live} imp={lt.imp} />;
 }
 
 interface LiveProps {
   live: LiveTreatment;
   state: LiveState;
+  imp?: ImportProps;
 }
 
 function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
@@ -2313,6 +2456,7 @@ export default function WallDoctor() {
   const liveView = liveEntryView(lt.state);
   const onLive = id === LIVE_ENTRY_ID;
   const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
+  const imp = useLiveImport();
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
   return (
@@ -2351,7 +2495,7 @@ export default function WallDoctor() {
         style={{ maxWidth: 1100 }}
       >
         {onLive ? (
-          <LiveEntry lt={lt} />
+          <LiveEntry lt={{ ...lt, imp }} />
         ) : (
           <>
             <MiniVerdictBar d={d} visible={pastHero} />
