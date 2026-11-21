@@ -131,6 +131,48 @@ describe("conventions sources: CLAUDE.md only", () => {
     });
   });
 
+  test("C1 heading match is whole-word: look-alike headings do not count as a kind", () => {
+    withRepo(
+      {
+        ...BASE,
+        "CLAUDE.md":
+          "# About this file\n## Technical debt\n## Directory listing\n- Never commit secrets.\n",
+      },
+      (repo) => {
+        const [c1] = checkC1(repo);
+        assert.equal(c1?.severity, "sign");
+        assert.equal(c1?.title, "CLAUDE.md に product, tech, structure が無い");
+      },
+    );
+    withRepo(
+      {
+        ...BASE,
+        "CLAUDE.md":
+          "# About the project\n## Technology\n## Repository layout\n",
+      },
+      (repo) => assert.equal(checkC1(repo)[0]?.severity, "info"),
+    );
+  });
+
+  test("a line repeated inside one CLAUDE.md is counted once, with both places", () => {
+    withRepo({ ...BASE, "CLAUDE.md": "- Node 14\n- Node 14.\n" }, (repo) => {
+      const node = checkC2(repo).filter((f) => /^\(a\)/.test(f.title));
+      assert.equal(node.length, 1);
+      assert.deepEqual(
+        node[0]?.evidence.map((e) => [e.file, e.line, e.note]),
+        [
+          ["CLAUDE.md", 1, undefined],
+          [
+            "CLAUDE.md",
+            2,
+            "CLAUDE.md:1 と同一の規則（重複のため1件として数える）",
+          ],
+          ["package.json", undefined, undefined],
+        ],
+      );
+    });
+  });
+
   test("an empty CLAUDE.md is not a convention source", () => {
     withRepo({ ...BASE, "CLAUDE.md": "\n  \n" }, (repo) => {
       assert.deepEqual(conventionSources(repo), []);

@@ -124,13 +124,31 @@ function placesEvidence(entry: ConventionLine, value: string): Evidence[] {
   }));
 }
 
-const STEERING_KINDS: { key: string; label: string; re: RegExp }[] = [
-  { key: "product", label: "product", re: /product|overview|vision|about/i },
-  { key: "tech", label: "tech", re: /tech|stack|technology/i },
+const STEERING_KINDS: {
+  key: string;
+  label: string;
+  re: RegExp;
+  /** Stricter whole-word pattern for headings of root rule files. */
+  heading: RegExp;
+}[] = [
+  {
+    key: "product",
+    label: "product",
+    re: /product|overview|vision|about/i,
+    heading:
+      /\b(?:product|overview|vision)\b|\babout\s+(?:the\s+)?(?:project|product|app)\b/i,
+  },
+  {
+    key: "tech",
+    label: "tech",
+    re: /tech|stack|technology/i,
+    heading: /\b(?:tech|stack|technolog(?:y|ies))\b/i,
+  },
   {
     key: "structure",
     label: "structure",
     re: /structure|layout|organi[sz]ation|architecture|directory/i,
+    heading: /\b(?:structure|layout|organi[sz]ation|architecture)\b/i,
   },
 ];
 
@@ -186,7 +204,7 @@ export function checkC1(repo: Repo): Finding[] {
       continue;
     }
     const rootHit = roots
-      .map((s) => ({ s, h: headingHit(repo, s.file, k.re) }))
+      .map((s) => ({ s, h: headingHit(repo, s.file, k.heading) }))
       .find((x) => x.h !== undefined);
     if (rootHit?.h) {
       evidence.push({

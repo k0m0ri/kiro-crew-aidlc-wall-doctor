@@ -44,8 +44,8 @@ R5 の補足: 指示書は「行の集合」の比較だが、要件と設計は
 規約の対象集合（`conventionSources`）は `.kiro/steering/**/*.md` と、ルート直下の `CLAUDE.md` / `AGENTS.md`（空でないもの）。C1〜C4 はすべてこの集合を入口にする（Issue #47 論点2）。ネストした CLAUDE.md、`.claude/`、`.cursorrules`、`@path` インポートは辿らない。重みづけはしない。
 
 - 出自: 各所見の evidence の `file` が出自（steering のパス / `CLAUDE.md` / `AGENTS.md`）。タイトルの「steering」は、対象に root ファイルが含まれる場合だけ「steering / CLAUDE.md」のように出自を並べる。steering だけのリポジトリの出力は変わらない。
-- 重複除去（`conventionLines`）: 行を正規化（リスト・引用・チェックボックス記号、連続空白、末尾の「.」「。」を除去。大文字小文字は区別する）し、CLAUDE.md / AGENTS.md の行が既出（steering か先の root ファイル）と同じなら新しい行として数えず、最初の出現に出自を足す。C2 は1所見に全出自を evidence として並べ（重複側には「…と同一の規則」の注記）、C3 は件数を1件とし、重複側の出自を evidence に残す。steering 同士の重複は従来どおり除去しない。
-- C1: steering はファイル名で、root ファイルは見出し（`#` 行、フェンス内は除く）で product / tech / structure を判定する。root ファイルがある場合、3種すべて無くても死因濃厚にはしない（規約はあるので兆候）。
+- 重複除去（`conventionLines`）: 行を正規化（リスト・引用・チェックボックス記号、連続空白、末尾の「.」「。」を除去。大文字小文字は区別する）し、CLAUDE.md / AGENTS.md の行が既出（steering か先の root ファイル）と同じなら新しい行として数えず、最初の出現に出自を足す。C2 は1所見に全出自を evidence として並べ（重複側には「…と同一の規則」の注記）、C3 は件数を1件とし、重複側の出自を evidence に残す。同じ CLAUDE.md / AGENTS.md の中で繰り返された行も1件に数える。steering 同士の重複は従来どおり除去しない（steering だけのリポジトリの件数を変えないため）。
+- C1: steering はファイル名で、root ファイルは見出し（`#` 行、フェンス内は除く）を単語単位のより厳しいパターン（例: `Technical debt` は tech に数えない）で照合して product / tech / structure を判定する。root ファイルがある場合、3種すべて無くても死因濃厚にはしない（規約はあるので兆候）。
 - 導入障壁: AGENTS.md は棚卸しで Codex の対象外資産なので、AGENTS.md を指す C2 / C3 は所見として報告するが障壁にはしない（`core/adoption.ts`）。CLAUDE.md を指すものは障壁になる（人判断）。治療は従来どおり steering の tech.md だけを書き換える。
 - ハーネス評価のレビュー体制（`evaluation.ts`）、R3、`architecture.ts` の steering 参照は対象外のまま（`.kiro/steering` 固定）。
 
