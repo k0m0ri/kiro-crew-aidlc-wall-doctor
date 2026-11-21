@@ -23,9 +23,21 @@ declare module "@kirocrew/app-sdk" {
 declare module "@kirocrew/app-sdk/ui" {
   import type { ReactNode } from "react";
   export function PageHeader(props: {
-    title: string;
+    title: ReactNode;
     subtitle?: string;
+    actions?: ReactNode;
   }): JSX.Element;
+  /** `colorClass` is a host utility class (e.g. `text-ok-text`) for the value. */
+  export function StatCard(
+    props: {
+      label: string;
+      value?: string | number | null;
+      accent?: boolean;
+      colorClass?: string;
+      title?: string;
+      className?: string;
+    } & Record<`data-${string}`, string>,
+  ): JSX.Element;
   export function Card(props: { children?: ReactNode }): JSX.Element;
   export function CardTitle(props: { children?: ReactNode }): JSX.Element;
   export function Badge(props: { children?: ReactNode }): JSX.Element;

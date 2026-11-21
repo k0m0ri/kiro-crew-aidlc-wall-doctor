@@ -2,42 +2,152 @@
 import type {
   AdoptionAsset,
   AdoptionBarrier,
+  AdoptionData,
   AdoptionVerdictKey,
+  Dataset,
   DisplayClassKey,
   FindingDetail,
   FindingEvidence,
   Score,
   Verdict,
 } from "./data/types.ts";
-import { DISPLAY_CLASS_KEYS } from "./data/types.ts";
+import { AXIS_KEYS, AXIS_LABELS, DISPLAY_CLASS_KEYS } from "./data/types.ts";
+import type { LiveResult } from "./live-treatment.ts";
 
 export type Tone = "green" | "gray" | "red" | "yellow" | "slate";
 
+/**
+ * Each verdict carries a symbol and a word as well as a tone, so it reads the
+ * same without color (Carbon status-indicator guidance).
+ */
 export const ADOPTION_VERDICT_VIEW: Record<
   AdoptionVerdictKey,
-  { label: string; tone: Tone; blurb: string }
+  { label: string; symbol: string; tone: Tone; blurb: string }
 > = {
   adoptable: {
     label: "Adoptable",
+    symbol: "✓",
     tone: "green",
     blurb: "No blocking barriers and nothing target-specific left unconfirmed.",
   },
   conditional: {
     label: "Conditional",
+    symbol: "!",
     tone: "yellow",
     blurb: "Adoptable once the listed barriers are removed and confirmed.",
   },
   "not-feasible": {
-    label: "Not feasible",
+    label: "Not yet",
+    symbol: "✕",
     tone: "red",
     blurb: "Adoption needs a rebuild of the project's rules, not a fix-up.",
   },
   undeterminable: {
     label: "Undeterminable",
+    symbol: "?",
     tone: "gray",
     blurb: "Not enough material to judge adoption.",
   },
 };
+
+// --- Trust of a shown value ------------------------------------------------
+
+/** Where a Before/After value comes from. */
+export type Trust = "live" | "recorded" | "relayed";
+
+export const TRUST_KEYS = ["live", "recorded", "relayed"] as const;
+
+/**
+ * Trust badges: a word, a symbol and a border style, not only a color.
+ * Unverified stays neutral and dashed so it never reads like a measurement.
+ */
+export const TRUST_VIEW: Record<
+  Trust,
+  {
+    label: string;
+    symbol: string;
+    line: "solid" | "dashed";
+    tone: Tone;
+    meaning: string;
+  }
+> = {
+  live: {
+    label: "Measured (live)",
+    symbol: "●",
+    line: "solid",
+    tone: "green",
+    meaning:
+      "Read from the command's own output in the run you approved on this page.",
+  },
+  recorded: {
+    label: "Recorded",
+    symbol: "■",
+    line: "solid",
+    tone: "slate",
+    meaning: "Taken from the treatment record committed with this dataset.",
+  },
+  relayed: {
+    label: "Unverified (relayed)",
+    symbol: "○",
+    line: "dashed",
+    tone: "gray",
+    meaning:
+      "Only the agent's reply mentions it; the command's output was not found. No values are shown.",
+  },
+};
+
+// --- Verdict hero -----------------------------------------------------------
+
+/** One item that decided the verdict: a barrier or a target-specific unknown. */
+export type VerdictDriver =
+  | {
+      kind: "barrier";
+      key: string;
+      id: string;
+      title: string;
+      asset?: string;
+      remediation: AdoptionBarrier["remediation"];
+    }
+  | { kind: "unconfirmed"; key: string; title: string; assets: string[] };
+
+/**
+ * The items the verdict rule looks at: every barrier, then the unknowns
+ * specific to this target. Tool-side unknowns are not used in the verdict.
+ */
+export function verdictDrivers(a: AdoptionData): VerdictDriver[] {
+  const barriers: VerdictDriver[] = a.barriers.map((b) => ({
+    kind: "barrier",
+    key: b.key,
+    id: b.id,
+    title: b.title,
+    asset: b.asset,
+    remediation: b.remediation,
+  }));
+  const unconfirmed: VerdictDriver[] = a.unconfirmed
+    .filter((u) => u.scope === "target")
+    .map((u, i) => ({
+      kind: "unconfirmed",
+      key: `unconfirmed-${i}`,
+      title: u.message,
+      assets: u.assets,
+    }));
+  return [...barriers, ...unconfirmed];
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** One-line summary for the sticky verdict bar. */
+export function verdictSummary(a: AdoptionData): string {
+  const c = a.counts;
+  const parts = [
+    `${plural(c.total, "barrier")} (${c.auto} auto, ${c.human} human)`,
+  ];
+  if (c.unconfirmedTarget > 0)
+    parts.push(`${c.unconfirmedTarget} target-specific unconfirmed`);
+  return parts.join(" · ");
+}
 
 export const REMEDIATION_VIEW: Record<
   AdoptionBarrier["remediation"],
@@ -131,6 +241,153 @@ export const DIRECTION_WORD: Record<Direction, string> = {
   changed: "changed (no clear direction)",
   unchanged: "unchanged",
 };
+
+export const DIRECTION_SYMBOL: Record<Direction, string> = {
+  improved: "▲",
+  worse: "▼",
+  changed: "◆",
+  unchanged: "=",
+};
+
+// --- Before | After | Δ table ----------------------------------------------
+
+/** Placeholder for a value that is not shown (unverified, or not reported). */
+export const NO_VALUE = "—";
+
+/** Signed numeric difference ("+70", "−2", "±0"); empty when either side is not a number. */
+export function numericDelta(before: unknown, after: unknown): string {
+  if (typeof before !== "number" || typeof after !== "number") return "";
+  const d = after - before;
+  if (d === 0) return "±0";
+  return d > 0 ? `+${d}` : `−${Math.abs(d)}`;
+}
+
+export type DeltaGroup = "live" | "relayed" | "record" | "legacy";
+
+export interface DeltaRow {
+  key: string;
+  group: DeltaGroup;
+  metric: string;
+  trust: Trust;
+  before: string;
+  after: string;
+  /** Absent for unverified rows: no direction is claimed. */
+  direction?: Direction;
+  /** Signed difference, "" when not numeric, NO_VALUE when unverified. */
+  delta: string;
+  /** Target commit and when the values were recorded, on the same row. */
+  provenance: string;
+}
+
+export const DELTA_GROUP_TITLE: Record<DeltaGroup, string> = {
+  live: "Live run on this page: pristine copy → treated copy",
+  relayed: "Agent reply only: not measured",
+  record: "Treatment record: recorded before → recorded after",
+  legacy: "Legacy comparison (reference): current diagnosis → recorded outcome",
+};
+
+function scoreText(score: Score | undefined): string {
+  if (score === undefined) return NO_VALUE;
+  return score === null ? "no material" : String(score);
+}
+
+/**
+ * Rows of the Results table. A live measurement wins over a relayed claim for
+ * the same run; relayed rows never carry numbers or a direction.
+ */
+export function deltaRows(
+  d: Dataset,
+  live?: LiveResult,
+  relayed?: LiveResult,
+): DeltaRow[] {
+  const rows: DeltaRow[] = [];
+  const exitRow = (
+    group: DeltaGroup,
+    trust: Trust,
+    name: "build" | "test",
+    before: number,
+    after: number,
+    provenance: string,
+  ): DeltaRow => ({
+    key: `${group}-${name}`,
+    group,
+    metric: name === "build" ? "Build exit code" : "Test exit code",
+    trust,
+    before: String(before),
+    after: String(after),
+    direction: exitDirection(before, after),
+    delta: numericDelta(before, after),
+    provenance,
+  });
+
+  if (live) {
+    const x = live.result;
+    // The run reports no target commit, so none is claimed here.
+    const p = `copy ${x.copyDir} · target commit not reported · measured ${x.generatedAt || "time not reported"}`;
+    rows.push(
+      exitRow("live", "live", "build", x.before.build, x.after.build, p),
+    );
+    rows.push(exitRow("live", "live", "test", x.before.test, x.after.test, p));
+  } else if (relayed) {
+    for (const name of ["build", "test"] as const)
+      rows.push({
+        key: `relayed-${name}`,
+        group: "relayed",
+        metric: name === "build" ? "Build exit code" : "Test exit code",
+        trust: "relayed",
+        before: NO_VALUE,
+        after: NO_VALUE,
+        delta: NO_VALUE,
+        provenance: "agent reply · command output not found",
+      });
+  }
+
+  const t = d.treatment;
+  if (!t) return rows;
+  const a = t.after;
+  const p = `target ${d.measurement.targetCommit} · recorded ${d.measurement.generatedAt}`;
+  rows.push(
+    exitRow("record", "recorded", "build", a.build.before, a.build.after, p),
+  );
+  rows.push(
+    exitRow("record", "recorded", "test", a.test.before, a.test.after, p),
+  );
+  rows.push({
+    key: "legacy-death",
+    group: "legacy",
+    metric: "Death causes (legacy)",
+    trust: "recorded",
+    before: String(d.counts.death),
+    after: String(a.deathCount),
+    direction: countDirection(d.counts.death, a.deathCount),
+    delta: numericDelta(d.counts.death, a.deathCount),
+    provenance: p,
+  });
+  rows.push({
+    key: "legacy-verdict",
+    group: "legacy",
+    metric: "Legacy verdict",
+    trust: "recorded",
+    before: d.verdict,
+    after: a.verdict,
+    direction: verdictDirection(d.verdict, a.verdict),
+    delta: "",
+    provenance: p,
+  });
+  for (const k of AXIS_KEYS.filter((k) => k in a.scores))
+    rows.push({
+      key: `legacy-${k}`,
+      group: "legacy",
+      metric: `${AXIS_LABELS[k]} score (legacy)`,
+      trust: "recorded",
+      before: scoreText(d.scores[k]),
+      after: scoreText(a.scores[k]),
+      direction: scoreDirection(d.scores[k], a.scores[k]),
+      delta: numericDelta(d.scores[k], a.scores[k]),
+      provenance: p,
+    });
+  return rows;
+}
 
 // --- Score bars -----------------------------------------------------------
 

@@ -1,18 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DATASETS } from "./data/dashboard-data.ts";
+import type { LiveResult, TreatmentResult } from "./live-treatment.ts";
 import {
   ADOPTION_VERDICT_VIEW,
   DIRECTION_TONE,
+  NO_VALUE,
+  TRUST_KEYS,
+  TRUST_VIEW,
   classCounts,
   countDirection,
+  deltaRows,
   evidenceFor,
   evidenceLocation,
   exitDirection,
+  numericDelta,
   outOfScopeCount,
   scoreBarLabel,
   scoreDirection,
   verdictDirection,
+  verdictDrivers,
+  verdictSummary,
 } from "./view.ts";
 import { ADOPTION_VERDICT_KEYS, DISPLAY_CLASS_KEYS } from "./data/types.ts";
 
@@ -135,4 +144,175 @@ test("out-of-scope assets are excluded from class counts but counted separately"
     1,
   );
   assert.equal(outOfScopeCount(DATASETS[0].adoption.inventory), 0);
+});
+
+// --- Issue #69: verdict hero, delta table, trust badges ---------------------
+
+const byId = (id: string) => DATASETS.find((x) => x.id === id)!;
+
+function liveResult(over: Partial<TreatmentResult> = {}): LiveResult {
+  return {
+    result: {
+      target: "/t/dead-memo-cli",
+      copyDir: "/tmp/copy",
+      applied: ["fix-rename-miss"],
+      notApplied: [],
+      before: { build: 2, test: 1 },
+      after: { build: 0, test: 0 },
+      revivalVerified: true,
+      generatedAt: "2026-11-21T10:00:00Z",
+      ...over,
+    },
+    fromTool: true,
+    decisionKey: "k1",
+  };
+}
+
+test("each verdict has its own symbol and word, not only a tone", () => {
+  const symbols = ADOPTION_VERDICT_KEYS.map(
+    (k) => ADOPTION_VERDICT_VIEW[k].symbol,
+  );
+  assert.equal(new Set(symbols).size, ADOPTION_VERDICT_KEYS.length);
+  assert.equal(ADOPTION_VERDICT_VIEW.adoptable.label, "Adoptable");
+  assert.equal(ADOPTION_VERDICT_VIEW.conditional.label, "Conditional");
+  assert.equal(ADOPTION_VERDICT_VIEW["not-feasible"].label, "Not yet");
+});
+
+test("trust badges: three kinds, each with its own word, symbol and border", () => {
+  assert.deepEqual([...TRUST_KEYS], ["live", "recorded", "relayed"]);
+  assert.equal(TRUST_VIEW.live.label, "Measured (live)");
+  assert.equal(TRUST_VIEW.recorded.label, "Recorded");
+  assert.equal(TRUST_VIEW.relayed.label, "Unverified (relayed)");
+  const symbols = TRUST_KEYS.map((k) => TRUST_VIEW[k].symbol);
+  assert.equal(new Set(symbols).size, 3);
+  // Unverified stays dashed and neutral; the other two are solid.
+  assert.equal(TRUST_VIEW.relayed.line, "dashed");
+  assert.equal(TRUST_VIEW.relayed.tone, "gray");
+  assert.equal(TRUST_VIEW.live.line, "solid");
+  assert.equal(TRUST_VIEW.recorded.line, "solid");
+  assert.notEqual(TRUST_VIEW.live.tone, TRUST_VIEW.relayed.tone);
+});
+
+test("verdict drivers are the barriers, then the target-specific unknowns", () => {
+  for (const d of DATASETS) {
+    const a = d.adoption;
+    const drivers = verdictDrivers(a);
+    const targetUnknowns = a.unconfirmed.filter((u) => u.scope === "target");
+    assert.equal(drivers.length, a.barriers.length + targetUnknowns.length);
+    assert.deepEqual(
+      drivers.filter((x) => x.kind === "barrier").map((x) => x.title),
+      a.barriers.map((b) => b.title),
+    );
+    assert.equal(
+      drivers.filter((x) => x.kind === "unconfirmed").length,
+      a.counts.unconfirmedTarget,
+    );
+    assert.equal(new Set(drivers.map((x) => x.key)).size, drivers.length);
+  }
+  // dead-memo-cli: 4 barriers + 1 target unknown; the 2 tool-side notes are not used.
+  const memo = verdictDrivers(byId("dead-memo-cli").adoption);
+  assert.deepEqual(
+    memo.map((x) => x.kind),
+    ["barrier", "barrier", "barrier", "barrier", "unconfirmed"],
+  );
+});
+
+test("sticky bar summary uses the engine counts", () => {
+  assert.equal(
+    verdictSummary(byId("dead-memo-cli").adoption),
+    "4 barriers (3 auto, 1 human) · 1 target-specific unconfirmed",
+  );
+  assert.equal(
+    verdictSummary(byId("saga-bus-navigator").adoption),
+    "1 barrier (0 auto, 1 human)",
+  );
+});
+
+test("numeric delta is signed and empty for non-numbers", () => {
+  assert.equal(numericDelta(2, 0), "−2");
+  assert.equal(numericDelta(0, 70), "+70");
+  assert.equal(numericDelta(1, 1), "±0");
+  assert.equal(numericDelta(null, 85), "");
+  assert.equal(numericDelta("too early", "ready"), "");
+});
+
+test("delta rows: recorded pairs carry target commit and recorded date on the row", () => {
+  const d = byId("dead-memo-cli");
+  const rows = deltaRows(d);
+  const build = rows.find((r) => r.key === "record-build")!;
+  assert.deepEqual(
+    [build.before, build.after, build.delta, build.direction, build.trust],
+    ["2", "0", "−2", "improved", "recorded"],
+  );
+  const testRow = rows.find((r) => r.key === "record-test")!;
+  assert.deepEqual([testRow.delta, testRow.direction], ["±0", "unchanged"]);
+  for (const r of rows) {
+    assert.ok(r.provenance.includes(d.measurement.targetCommit), r.key);
+    assert.ok(r.provenance.includes(d.measurement.generatedAt), r.key);
+  }
+  // Only re-measured axes are listed (dead-memo-cli: conventions).
+  assert.deepEqual(
+    rows.filter((r) => r.key.startsWith("legacy-")).map((r) => r.key),
+    ["legacy-death", "legacy-verdict", "legacy-conventions"],
+  );
+  // No treatment record: no rows.
+  assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
+});
+
+test("delta rows: unverified (relayed) rows show no numbers and no direction", () => {
+  const d = byId("dead-memo-cli");
+  const relayed = deltaRows(d, undefined, liveResult()).filter(
+    (r) => r.group === "relayed",
+  );
+  assert.equal(relayed.length, 2);
+  for (const r of relayed) {
+    assert.equal(r.trust, "relayed");
+    assert.deepEqual(
+      [r.before, r.after, r.delta],
+      [NO_VALUE, NO_VALUE, NO_VALUE],
+    );
+    assert.equal(r.direction, undefined);
+    assert.doesNotMatch(`${r.before}${r.after}${r.delta}`, /\d/);
+  }
+});
+
+test("delta rows: a live measurement replaces the relayed claim and claims no target commit", () => {
+  const d = byId("dead-memo-cli");
+  const rows = deltaRows(
+    d,
+    liveResult(),
+    liveResult({ after: { build: 9, test: 9 } }),
+  );
+  assert.equal(rows.filter((r) => r.group === "relayed").length, 0);
+  const live = rows.filter((r) => r.group === "live");
+  assert.deepEqual(
+    live.map((r) => [
+      r.metric,
+      r.before,
+      r.after,
+      r.delta,
+      r.direction,
+      r.trust,
+    ]),
+    [
+      ["Build exit code", "2", "0", "−2", "improved", "live"],
+      ["Test exit code", "1", "0", "−1", "improved", "live"],
+    ],
+  );
+  for (const r of live) {
+    assert.ok(!r.provenance.includes(d.measurement.targetCommit));
+    assert.ok(r.provenance.includes("2026-11-21T10:00:00Z"));
+  }
+});
+
+test("App.tsx uses theme tokens only: no color literals, no round charts", () => {
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /#[0-9a-fA-F]{3,8}\b/);
+  assert.doesNotMatch(src, /\b(rgba?|hsla?|oklch|lab|lch)\(/);
+  assert.doesNotMatch(src, /conic-gradient|<circle|<ellipse/);
+  // The hero is built from the SDK parts.
+  assert.match(
+    src,
+    /import \{[^}]*\bPageHeader\b[^}]*\bStatCard\b[^}]*\} from "@kirocrew\/app-sdk\/ui"/,
+  );
 });
