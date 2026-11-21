@@ -821,7 +821,13 @@ export function checkC3(repo: Repo): Finding[] {
 
 const THIN_LIMIT = 10;
 
-/** C4: very thin convention files (steering, root CLAUDE.md / AGENTS.md). */
+/**
+ * C4: very thin convention files (steering, root CLAUDE.md / AGENTS.md).
+ * Steering files are judged one by one, as before. A thin root CLAUDE.md /
+ * AGENTS.md is often only a pointer ("see .kiro/steering", "@AGENTS.md"), so
+ * it is flagged only when no convention file in the set is thick enough;
+ * otherwise it is listed in the evidence as an exempt pointer.
+ */
 export function checkC4(repo: Repo): Finding[] {
   const meaning =
     "内容が極端に薄いSteeringは実質的に規約を伝えられず、AIの判断基準が不足する。";
@@ -839,12 +845,19 @@ export function checkC4(repo: Repo): Finding[] {
     ];
   }
   const label = scopeLabel(sources.map((s) => s.origin));
-  const counts = sources.map(({ file: f }) => ({
+  const counts = sources.map(({ file: f, origin }) => ({
     f,
+    origin,
     n: (repo.read(f) ?? "").split(/\r?\n/).filter((l) => l.trim() !== "")
       .length,
   }));
-  const thin = counts.filter((c) => c.n < THIN_LIMIT);
+  const hasThick = counts.some((c) => c.n >= THIN_LIMIT);
+  const isThin = (c: (typeof counts)[number]): boolean => c.n < THIN_LIMIT;
+  const exempt = counts.filter(
+    (c) => isThin(c) && c.origin !== "steering" && hasThick,
+  );
+  const thin = counts.filter((c) => isThin(c) && !exempt.includes(c));
+  const exemptNote = `非空行 < ${THIN_LIMIT} だが、十分な厚みの規約ファイルが他にあるため指摘しない（参照用の短いファイルとして扱う）`;
   return [
     {
       axis: AXIS,
@@ -853,11 +866,14 @@ export function checkC4(repo: Repo): Finding[] {
       title:
         thin.length > 0
           ? `極端に薄い ${label} が ${thin.length} 件（非空行 < ${THIN_LIMIT}）`
-          : `すべての ${label} が非空行 ${THIN_LIMIT} 以上`,
+          : exempt.length > 0
+            ? `${label} に極端に薄い規約ファイルは無い（短い ${exempt.map((c) => c.f).join(" / ")} は参照用として除外）`
+            : `すべての ${label} が非空行 ${THIN_LIMIT} 以上`,
       meaning,
       evidence: (thin.length > 0 ? thin : counts).map((c) => ({
         file: c.f,
         value: `非空行 ${c.n}`,
+        ...(exempt.includes(c) ? { note: exemptNote } : {}),
       })),
     },
   ];

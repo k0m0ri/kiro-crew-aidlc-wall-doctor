@@ -359,6 +359,107 @@ describe("conventions sources: neither (unchanged behaviour)", () => {
   });
 });
 
+describe("C4 and short root pointer files", () => {
+  const LINES = (n: number, w: string): string =>
+    Array.from({ length: n }, (_, i) => `- ${w} rule ${i + 1}`).join("\n") +
+    "\n";
+  const STEERING = {
+    ".kiro/steering/product.md": `# Product\n${LINES(10, "product")}`,
+    ".kiro/steering/tech.md": `# Tech\n${LINES(10, "tech")}`,
+    ".kiro/steering/structure.md": `# Structure\n${LINES(10, "structure")}`,
+  };
+  const CLAUDE_POINTER =
+    "# CLAUDE.md\nSee .kiro/steering for the rules.\n@AGENTS.md\n";
+  const AGENTS_POINTER = "# AGENTS.md\nSee .kiro/steering for the rules.\n";
+  const c4 = (files: Record<string, string>): Finding | undefined =>
+    withRepo({ ...BASE, ...files }, (repo) => checkC4(repo)[0]);
+  const convScore = (
+    files: Record<string, string>,
+  ): number | null | undefined =>
+    withRepo(
+      { ...BASE, ...files },
+      (_repo, dir) =>
+        runAdoptionEvaluation(dir).axes.find((a) => a.key === "conventions")
+          ?.score,
+    );
+
+  test("(i) healthy steering + short root pointers: C4 info, same score as steering only", () => {
+    const files = {
+      ...STEERING,
+      "CLAUDE.md": CLAUDE_POINTER,
+      "AGENTS.md": AGENTS_POINTER,
+    };
+    const f = c4(files);
+    assert.equal(f?.severity, "info");
+    assert.match(f?.title ?? "", /参照用として除外/);
+    const pointers = f?.evidence.filter((e) => e.note !== undefined) ?? [];
+    assert.deepEqual(
+      pointers.map((e) => [e.file, e.value]),
+      [
+        ["CLAUDE.md", "非空行 3"],
+        ["AGENTS.md", "非空行 2"],
+      ],
+    );
+    assert.equal(convScore(files), convScore(STEERING));
+  });
+
+  test("(ii) root files only, all thin: sign listing both", () => {
+    const f = c4({ "CLAUDE.md": CLAUDE_POINTER, "AGENTS.md": AGENTS_POINTER });
+    assert.equal(f?.severity, "sign");
+    assert.deepEqual(
+      f?.evidence.map((e) => e.file),
+      ["CLAUDE.md", "AGENTS.md"],
+    );
+  });
+
+  test("(iii) root files only, one full + one pointer: info", () => {
+    const f = c4({ "CLAUDE.md": CLAUDE_POINTER, "AGENTS.md": RULES });
+    assert.equal(f?.severity, "info");
+    assert.equal(
+      f?.evidence.find((e) => e.file === "CLAUDE.md")?.note !== undefined,
+      true,
+    );
+    assert.equal(
+      f?.evidence.find((e) => e.file === "AGENTS.md")?.note,
+      undefined,
+    );
+  });
+
+  test("(iv) CLAUDE.md only, thin: sign (unchanged)", () => {
+    const f = c4({ "CLAUDE.md": CLAUDE_POINTER });
+    assert.equal(f?.severity, "sign");
+    assert.equal(f?.title, "極端に薄い CLAUDE.md が 1 件（非空行 < 10）");
+  });
+
+  test("(v) steering only: a thin steering file is still a sign even next to a thick one", () => {
+    const f = c4({
+      ".kiro/steering/a.md": "# a\n",
+      ".kiro/steering/b.md": LINES(12, "b"),
+    });
+    assert.equal(f?.severity, "sign");
+    assert.equal(f?.title, "極端に薄い steering が 1 件（非空行 < 10）");
+    assert.deepEqual(f?.evidence, [
+      { file: ".kiro/steering/a.md", value: "非空行 1" },
+    ]);
+    const ok = c4(STEERING);
+    assert.equal(ok?.severity, "info");
+    assert.equal(ok?.title, "すべての steering が非空行 10 以上");
+    assert.ok(ok?.evidence.every((e) => e.note === undefined));
+  });
+
+  test("a thin steering file next to a root pointer: both flagged when nothing is thick", () => {
+    const f = c4({
+      ".kiro/steering/a.md": "# a\n",
+      "CLAUDE.md": CLAUDE_POINTER,
+    });
+    assert.equal(f?.severity, "sign");
+    assert.deepEqual(
+      f?.evidence.map((e) => e.file),
+      [".kiro/steering/a.md", "CLAUDE.md"],
+    );
+  });
+});
+
 describe("normalizeRuleLine", () => {
   test("drops list / quote / checkbox markers, extra spaces and a trailing period; keeps case", () => {
     for (const s of [

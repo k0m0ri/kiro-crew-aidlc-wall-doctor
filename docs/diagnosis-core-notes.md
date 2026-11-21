@@ -54,7 +54,7 @@ R5 の補足: 指示書は「行の集合」の比較だが、要件と設計は
 | C1 | `.kiro/steering/` の有無と product / tech / structure（ファイル名の同義語: overview・stack・layout・architecture 等）の有無 | steering も root の規約ファイルも無し/steering だけで3種すべて無し=死因濃厚 / 一部欠け（root ファイルがあり3種すべて無しを含む）=兆候 |
 | C2 | package.json（engines / type / devDependencies）と steering 本文を照合。(a) Node メジャー（engines → `.nvmrc` → `@types/node` の順で実態を採用。`>=N` は N 以上を許容）(b) CommonJS/ESM と `type`（否定表現を含む行は除外）(c) Jest/Vitest/Mocha と依存。矛盾ごとに steering 行と矛盾先ファイル/値を併記 | 矛盾=死因濃厚 / 矛盾なし=info（3プローブの状況を併記） |
 | C3 | steering から path 風参照を抽出（バッククォート内は広く、地の文は末尾`/`または既知拡張子のみ。URL・ツリー罫線行・glob は接頭ディレクトリに縮約）し存在確認 | 欠落あり=兆候 |
-| C4 | 規約ファイル（steering / CLAUDE.md / AGENTS.md）の非空行が10未満 | 兆候 |
+| C4 | 規約ファイル（steering / CLAUDE.md / AGENTS.md）の非空行が10未満。steering は従来どおり1ファイルずつ判定する。ルートの CLAUDE.md / AGENTS.md は、集合内に非空行10以上のファイルが1つでもあれば参照用の短いファイル（「see .kiro/steering」「@AGENTS.md」など）として指摘しない（evidence に注記して残す） | 兆候 |
 
 C2 の補足: package.json が無い、または規約ファイル（steering / CLAUDE.md / AGENTS.md）が1つも無い場合は `no-material`。tsconfig.json は存在有無を実態の注記に記載するのみ（判定には使っていない）。
 
