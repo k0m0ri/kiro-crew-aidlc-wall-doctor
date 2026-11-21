@@ -8,7 +8,7 @@ var f = [
 		id: "dead-memo-cli",
 		measurement: {
 			generatedAt: "2026-11-21",
-			engineCommit: "8518b77",
+			engineCommit: "485c919",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -879,7 +879,7 @@ var f = [
 		id: "kiro-mobile-bridge",
 		measurement: {
 			generatedAt: "2026-11-21",
-			engineCommit: "8518b77",
+			engineCommit: "485c919",
 			targetCommit: "b4c49bd"
 		},
 		tabLabel: "A: kiro-mobile-bridge",
@@ -3537,7 +3537,7 @@ var f = [
 		id: "saga-bus-navigator",
 		measurement: {
 			generatedAt: "2026-11-21",
-			engineCommit: "8518b77",
+			engineCommit: "485c919",
 			targetCommit: "e04b183"
 		},
 		tabLabel: "B: saga-bus-navigator",
@@ -9724,7 +9724,7 @@ var f = [
 		id: "dead-link-cli",
 		measurement: {
 			generatedAt: "2026-11-21",
-			engineCommit: "8518b77",
+			engineCommit: "485c919",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -10304,7 +10304,7 @@ var f = [
 		id: "healthy-mini",
 		measurement: {
 			generatedAt: "2026-11-21",
-			engineCommit: "8518b77",
+			engineCommit: "485c919",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",
@@ -11686,7 +11686,7 @@ var Ge = {
 	conventions: {
 		prefix: "C",
 		name: "Conventions (steering)",
-		summary: "The rule files in .kiro/steering that Kiro hands to the AI on every request."
+		summary: "The rule files handed to the AI on every request: .kiro/steering, plus a root CLAUDE.md or AGENTS.md when present."
 	},
 	requirements: {
 		prefix: "R",
@@ -11717,27 +11717,27 @@ var Ge = {
 	C1: {
 		area: "conventions",
 		name: "Steering present",
-		summary: "The product, tech and structure steering files exist.",
+		summary: "Product, tech and structure conventions exist: as steering files, or as headings in a root CLAUDE.md / AGENTS.md (then at most a warning sign).",
 		meaning: "Steering（product/tech/structure）はAIに常時渡す規約の土台で、欠けるとAIがプロジェクト固有のルールを知らずに動く。"
 	},
 	C2: {
 		area: "conventions",
 		name: "Steering matches the code",
-		summary: "What steering says about the Node version, module system and test framework agrees with package.json.",
+		summary: "What the conventions (steering, CLAUDE.md, AGENTS.md) say about the Node version, module system and test framework agrees with package.json.",
 		meaning: "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。",
-		barrier: "A steering claim contradicts package.json. Auto-fixable when it sits in a fact-only part of tech.md (the tech.md rewrite treatment regenerates it); otherwise a person decides."
+		barrier: "A convention claim contradicts package.json (not counted for AGENTS.md, which is out of scope). Auto-fixable when it sits in a fact-only part of tech.md (the tech.md rewrite treatment regenerates it); otherwise a person decides."
 	},
 	C3: {
 		area: "conventions",
 		name: "Steering paths exist",
-		summary: "Every file path that steering mentions exists in the repository.",
+		summary: "Every file path the conventions (steering, CLAUDE.md, AGENTS.md) mention exists in the repository.",
 		meaning: "Steeringが存在しないパスを参照していると、AIは実在しない構造を前提に実装して迷走する（規約の陳腐化）。",
-		barrier: "Steering points to paths that do not exist. A person picks the right target before the rules move to AI-DLC memory."
+		barrier: "A convention file points to paths that do not exist (not counted for AGENTS.md, which is out of scope). A person picks the right target before the rules move to AI-DLC memory."
 	},
 	C4: {
 		area: "conventions",
 		name: "Steering has substance",
-		summary: "Each steering file has at least 10 non-empty lines.",
+		summary: "Each steering file has at least 10 non-empty lines. A short root CLAUDE.md / AGENTS.md is flagged only when no convention file reaches 10.",
 		meaning: "内容が極端に薄いSteeringは実質的に規約を伝えられず、AIの判断基準が不足する。"
 	},
 	R1: {

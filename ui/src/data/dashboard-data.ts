@@ -10,7 +10,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-memo-cli",
     measurement: {
       generatedAt: "2026-11-21",
-      engineCommit: "8518b77",
+      engineCommit: "485c919",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -1026,7 +1026,7 @@ export const DATASETS: Dataset[] = [
     id: "kiro-mobile-bridge",
     measurement: {
       generatedAt: "2026-11-21",
-      engineCommit: "8518b77",
+      engineCommit: "485c919",
       targetCommit: "b4c49bd",
     },
     tabLabel: "A: kiro-mobile-bridge",
@@ -3835,7 +3835,7 @@ export const DATASETS: Dataset[] = [
     id: "saga-bus-navigator",
     measurement: {
       generatedAt: "2026-11-21",
-      engineCommit: "8518b77",
+      engineCommit: "485c919",
       targetCommit: "e04b183",
     },
     tabLabel: "B: saga-bus-navigator",
@@ -10729,7 +10729,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-link-cli",
     measurement: {
       generatedAt: "2026-11-21",
-      engineCommit: "8518b77",
+      engineCommit: "485c919",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -11431,7 +11431,7 @@ export const DATASETS: Dataset[] = [
     id: "healthy-mini",
     measurement: {
       generatedAt: "2026-11-21",
-      engineCommit: "8518b77",
+      engineCommit: "485c919",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",
