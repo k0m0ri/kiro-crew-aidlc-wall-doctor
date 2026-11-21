@@ -205,7 +205,9 @@ export function pendingApprovals(
     // Without a request id nothing can name the request.
     if (!id) continue;
     const mid = str(m.mid) || str(m.request_mid);
-    const origin = m.registry === "coordinator" ? "coordinator" : "native";
+    // Every history row is the slot's own (native) request: the v0.13.0 row
+    // fields carry no origin, and a coordinator approval writes no row (it
+    // shows only in the slot list, see slotPendingApproval).
     out.push({
       slot,
       id,
@@ -215,8 +217,8 @@ export function pendingApprovals(
       input: inputOf(m),
       index: r.index,
       source: "history",
-      origin,
-      decidable: origin === "native" && mid !== "",
+      origin: "native",
+      decidable: mid !== "",
     });
   }
   return out;

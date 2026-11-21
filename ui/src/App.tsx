@@ -1239,7 +1239,9 @@ function PendingCard({
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Pill tone="yellow">Waiting for approval</Pill>
         <Pill tone={p.command.kind === "other" ? "red" : "slate"}>
-          {p.approval.title || p.approval.tool || "tool"}
+          {p.approval.source === "slot-list"
+            ? `Title: ${p.approval.title || "(none)"}`
+            : p.approval.title || p.approval.tool || "tool"}
         </Pill>
         {p.approval.source === "slot-list" && (
           <Pill tone="gray">from the slot list (no history row)</Pill>

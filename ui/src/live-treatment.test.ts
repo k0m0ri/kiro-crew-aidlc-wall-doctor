@@ -606,7 +606,7 @@ test("a line the core prints for a real repo parses back field for field", () =>
     adoption,
     generatedAt: "2026-11-21T00:00:00.000Z",
   });
-  const d = parseDiagnosisLine(`  output prefix ${line}`);
+  const d = parseDiagnosisLine(line);
   assert.ok(d, "valid line parses");
   assert.equal(d.target, target);
   assert.equal(d.verdictKey, adoption.verdict.key);
@@ -637,6 +637,18 @@ test("drifted diagnosis lines are refused, a missing one is just absent", () => 
     );
   assert.equal(parseDiagnosisLine(`${DIAGNOSIS_MARKER} {broken`), null);
   assert.equal(parseDiagnosisLine("no marker here"), null);
+  // anchored to the start of the (trimmed) line, as the CLI prints it
+  assert.ok(parseDiagnosisLine(`  ${diagnosisLine()}  `));
+  assert.equal(parseDiagnosisLine(`Here it is: ${diagnosisLine()}`), null);
+  assert.equal(
+    findDiagnosis(
+      historyRows([
+        { role: "tool", content: `> ${diagnosisLine()}`, meta: {} },
+      ]),
+      CFG,
+    ).ignored,
+    1,
+  );
 
   const rows = historyRows([
     { role: "tool", content: diagnosisLine({ schema: "x@9" }), meta: {} },
@@ -886,4 +898,55 @@ test("the Web Storage store keeps one key and degrades to nothing when storage f
   broken.save(rec);
   broken.clear();
   assert.equal(storageSessionStore(null).load(), null);
+});
+
+test("after reattach, a saved decision whose request is still pending is dropped and the card shows", async () => {
+  const store = memorySessionStore();
+  const f = fakeGateway();
+  const first = createLiveTreatment(createGateway(f.api), undefined, store);
+  await first.connect();
+  await first.start(CFG);
+  const dry = first.getState().pending[0]!;
+  await first.approve(dry.key);
+  assert.equal(store.load()!.decisions.length, 1);
+
+  // The same request (id + mid) is pending again: the decision never took
+  // effect, or the Gateway re-issued it after a restart.
+  const row = f.rows.find(
+    (r) => r.role === "permission" && r.meta.mid === dry.approval.mid,
+  )!;
+  delete row.meta.resolved;
+
+  const second = createLiveTreatment(createGateway(f.api), undefined, store);
+  await second.connect();
+  const s = second.getState();
+  assert.equal(s.reattached, true);
+  assert.ok(
+    s.pending.some((p) => p.key === dry.key),
+    "the re-issued card is shown",
+  );
+  assert.ok(
+    !s.decisions.some((d) => d.key === dry.key),
+    "stale decision dropped",
+  );
+  assert.ok(!store.load()!.decisions.some((d) => d.key === dry.key));
+  // it can be decided again from the page
+  await second.approve(dry.key);
+  assert.ok(second.getState().decisions.some((d) => d.key === dry.key));
+});
+
+test("a decision sent from this page still hides its card until the Gateway marks it resolved", async () => {
+  const f = fakeGateway();
+  const live = createLiveTreatment(createGateway(f.api));
+  await live.connect();
+  await live.start(CFG);
+  const dry = live.getState().pending[0]!;
+  await live.approve(dry.key);
+  const row = f.rows.find(
+    (r) => r.role === "permission" && r.meta.mid === dry.approval.mid,
+  )!;
+  delete row.meta.resolved; // the Gateway has not caught up yet
+  await live.refresh();
+  assert.ok(!live.getState().pending.some((p) => p.key === dry.key));
+  assert.ok(live.getState().decisions.some((d) => d.key === dry.key));
 });

@@ -338,11 +338,12 @@ export function hasDiagnosisMarker(line: string): boolean {
  * field, labels other than provisional/static).
  */
 export function parseDiagnosisLine(line: string): LiveDiagnosis | null {
-  const at = line.indexOf(`${DIAGNOSIS_MARKER} {`);
-  if (at < 0) return null;
+  // Anchored: the CLI prints the marker at the start of its own line.
+  const t = line.trim();
+  if (!t.startsWith(`${DIAGNOSIS_MARKER} {`)) return null;
   let j: Record<string, unknown>;
   try {
-    j = JSON.parse(line.slice(at + DIAGNOSIS_MARKER.length + 1).trim());
+    j = JSON.parse(t.slice(DIAGNOSIS_MARKER.length + 1));
   } catch {
     return null;
   }
@@ -791,6 +792,8 @@ export function createLiveTreatment(
     state = { ...state, ...patch };
     for (const fn of subs) fn();
   };
+  /** Keys of decisions read back from the saved record (not sent from this page instance). */
+  let restored = new Set<string>();
   const persist = () => {
     if (!state.slot || !state.config || !state.startedAt) return;
     store.save({
@@ -813,8 +816,22 @@ export function createLiveTreatment(
       const slotRow = await gateway.readSlotRow(slot).catch(() => null);
       // discarded or replaced while reading
       if (state.slot !== slot) return;
+      const fromHistory = pendingApprovals(rows, slot);
+      // A saved decision whose request (same id + mid) is still pending in a
+      // fresh history read never reached the Gateway, or the request was
+      // re-issued: it is stale. Drop it so the card shows again.
+      const stale = state.decisions.filter(
+        (d) =>
+          restored.has(d.key) &&
+          fromHistory.some((a) => approvalKey(a) === d.key),
+      );
+      if (stale.length > 0) {
+        for (const d of stale) restored.delete(d.key);
+        set({ decisions: state.decisions.filter((d) => !stale.includes(d)) });
+        persist();
+      }
       const pending = mergePending(
-        pendingApprovals(rows, slot),
+        fromHistory,
         slotPendingApproval(slotRow, slot),
       )
         // a request decided here stays hidden until the Gateway marks it resolved
@@ -913,6 +930,7 @@ export function createLiveTreatment(
       if (state.phase !== "idle") return;
       const saved = store.load();
       if (!saved) return;
+      restored = new Set(saved.decisions.map((d) => d.key));
       set({
         phase: "active",
         slot: saved.slot,
@@ -930,6 +948,7 @@ export function createLiveTreatment(
         set({ error: errors.join("; ") });
         return;
       }
+      restored = new Set();
       set({ ...SESSION_RESET, phase: "starting", config: c });
       try {
         const at = now();
@@ -952,6 +971,7 @@ export function createLiveTreatment(
     approve: (key) => decide(key, "approved"),
     reject: (key) => decide(key, "rejected"),
     discard() {
+      restored = new Set();
       store.clear();
       set({ ...SESSION_RESET, pending: [], proposals: [], decisions: [] });
     },

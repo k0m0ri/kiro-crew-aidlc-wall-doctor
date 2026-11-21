@@ -129,12 +129,14 @@ test("pending is `!resolved` (truthiness, as the Gateway decides)", () => {
   assert.equal(decide([emittedRow({ resolved: null })]).length, 1);
 });
 
-test("a coordinator row and a row without mid are shown but not decidable", () => {
+test("every history row is native: a `registry` field is not read; a row without mid is not decidable", () => {
+  // v0.13.0 permission rows carry no origin; coordinator approvals write no row
   const c = decide([emittedRow({ registry: "coordinator" })]);
-  assert.equal(c[0]!.origin, "coordinator");
-  assert.equal(c[0]!.decidable, false);
+  assert.equal(c[0]!.origin, "native");
+  assert.equal(c[0]!.decidable, true);
   const r = emittedRow();
   const n = decide([{ ...r, meta: {} }]);
+  assert.equal(n[0]!.origin, "native");
   assert.equal(n[0]!.mid, "");
   assert.equal(n[0]!.decidable, false);
 });
