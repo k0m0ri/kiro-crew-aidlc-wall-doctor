@@ -55,7 +55,30 @@ describe("dashboard-data.ts is generated from the snapshots", () => {
         "4regab/kiro-mobile-bridge",
         "midnight480/saga-bus-navigator",
         "dead-link-cli",
+        "healthy-mini",
       ],
+    );
+  });
+
+  test("healthy-mini is a dataset and its committed verdict is Adoptable", () => {
+    const datasets = readSnapshots().map(datasetFromSnapshot);
+    assert.equal(datasets.length, 5);
+    const d = datasets.find((x) => x.id === "healthy-mini");
+    assert.ok(d, "healthy-mini dataset is missing");
+    assert.equal(d.adoption.verdictKey, "adoptable");
+    assert.equal(d.adoption.verdict, "導入可能");
+    assert.equal(d.adoption.provisional, true);
+    assert.equal(d.adoption.barriers.length, 0);
+    assert.equal(d.adoption.counts.unconfirmedTarget, 0);
+    assert.equal(d.adoption.baseline.version, "2.11.4");
+    assert.equal(d.adoption.baseline.harness, "kiro");
+    assert.equal(d.counts.death, 0);
+    // the other four stay Conditional
+    assert.deepEqual(
+      datasets
+        .filter((x) => x.id !== "healthy-mini")
+        .map((x) => x.adoption.verdictKey),
+      ["conditional", "conditional", "conditional", "conditional"],
     );
   });
 

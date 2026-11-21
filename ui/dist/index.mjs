@@ -10299,6 +10299,731 @@ var d = [
 				note: "Revival verified: build AND test exit 0 on the treated copy (7 tests passed). After findings: death 1 / sign 4 / info 3 / no material 6. The remaining death cause is R2 (requirements axis), out of treatment scope."
 			}
 		}
+	},
+	{
+		id: "healthy-mini",
+		measurement: {
+			generatedAt: "2026-11-21",
+			engineCommit: "d700a3e",
+			targetCommit: "588f92a"
+		},
+		tabLabel: "healthy-mini (fixture)",
+		targetName: "healthy-mini",
+		meta: [
+			"Self-check fixture",
+			"Source: fixtures/healthy-mini in this repository",
+			"1 spec",
+			"Last commit: 2026-11-10",
+			"Diagnosed read-only on 2026-11-21"
+		],
+		status: "Self-check fixture",
+		counts: {
+			death: 0,
+			sign: 1,
+			info: 13,
+			noMaterial: 4
+		},
+		excluded: 0,
+		scores: {
+			conventions: 100,
+			requirements: 100,
+			harness: 85,
+			testFoundation: 70,
+			review: 85
+		},
+		verdict: "ready",
+		migrationDifficulty: "medium",
+		verdictPremise: "legacy-axis-score",
+		adoption: {
+			baseline: {
+				version: "2.11.4",
+				harness: "kiro"
+			},
+			aidlc: {
+				present: !1,
+				version: null,
+				versions: [],
+				mismatch: !1,
+				note: null
+			},
+			decisionRule: "判定は、導入を止める障壁と対象固有の未確認が 0 件かどうか、および人判断の C2 障壁が同一 steering に 2 件以上あるか（作り直し条件）で決める。件数の大小の閾値は使わない。件数は表示用",
+			verdictKey: "adoptable",
+			verdict: "導入可能",
+			provisional: !0,
+			verdictReasons: [
+				"導入を止める障壁が 0 件、対象固有の未確認が 0 件",
+				"ツール側の未確認 2 件は全リポジトリ共通の注記であり、判定には使わない",
+				"暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない"
+			],
+			counts: {
+				total: 0,
+				auto: 0,
+				human: 0,
+				unconfirmedTarget: 0,
+				unconfirmedTool: 2
+			},
+			c2Statement: "検査した3項目（Node版・モジュール方式・テストFW）に矛盾なし。検査範囲外の記述が新しい/古いかは判定していない",
+			barriers: [],
+			unconfirmed: [{
+				scope: "tool",
+				message: "既存 hooks と AI-DLC ガードの競合挙動は公式明文なし",
+				assets: [".kiro/hooks/test-on-save.json [run-tests-on-save]"]
+			}, {
+				scope: "tool",
+				message: "品質ゲート型 hooks を plugin sensors で受けられるかは一次情報で未確認",
+				assets: [".kiro/hooks/test-on-save.json [run-tests-on-save]"]
+			}],
+			lost: [{
+				path: ".kiro/specs/memo-search",
+				kind: "spec",
+				why: "AI-DLC から読まれない（KB へ取り込んでも参照のみで拘束力は無い）",
+				notes: ["AI-DLC からは読まれない。KB へ原文で取り込めるが参照のみで拘束力は無い"]
+			}, {
+				path: ".kiro/agents/dev.json",
+				kind: "agent",
+				why: "AI-DLC は自前のエージェントで動き、既存定義は使われない",
+				notes: ["AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する"]
+			}],
+			auxiliary: [{
+				id: "H5",
+				severity: "sign",
+				title: "denyルールがどこにも定義されていない",
+				note: "deny が無いことは障壁ではない"
+			}],
+			kiroFollow: [],
+			construction: { notes: [
+				"build / test は未実行（静的な痕跡のみ）。通らなくても導入は止まらず、Construction の品質ゲートに効く",
+				"T1 test スクリプトとテストファイルがある",
+				"T3 CI設定が見つからない（テストは自動実行されない）（要確認）",
+				"T4 package.json に build スクリプトが無い（要確認）"
+			] },
+			inventory: [
+				{
+					path: ".kiro/steering/product.md",
+					section: "Product",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [1, 3],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/product.md",
+					section: "Purpose",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [5, 9],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/product.md",
+					section: "Principles",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [11, 15],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/structure.md",
+					section: "Repository Structure",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [1, 8],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/structure.md",
+					section: "Conventions",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [10, 15],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/tech.md",
+					section: "Tech Rules",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [1, 1],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/tech.md",
+					section: "Runtime and language",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [3, 7],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/tech.md",
+					section: "Testing",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [9, 12],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/steering/tech.md",
+					section: "Dependencies",
+					kind: "steering",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: [],
+					lines: [14, 18],
+					ruleLines: 0,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/specs/memo-search",
+					section: null,
+					kind: "spec",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "kb",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "kb",
+					findings: [],
+					detail: ["AI-DLC からは読まれない。KB へ原文で取り込めるが参照のみで拘束力は無い"],
+					lines: null,
+					ruleLines: null,
+					conflictCandidate: null,
+					spec: {
+						requirements: !0,
+						design: !0,
+						tasks: !0,
+						progress: {
+							done: 4,
+							total: 4
+						},
+						stage: "完了"
+					},
+					outOfScope: !1,
+					lostOnAdoption: !0
+				},
+				{
+					path: ".kiro/agents/dev.json",
+					section: null,
+					kind: "agent",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "plugin",
+					state: "fixable-human",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "manual",
+					findings: [],
+					detail: ["AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する"],
+					lines: null,
+					ruleLines: null,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !0
+				},
+				{
+					path: ".kiro/hooks/test-on-save.json",
+					section: "run-tests-on-save",
+					kind: "hook",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "as-is",
+					state: "ready",
+					confidence: "tool-unconfirmed",
+					confidenceDetail: {
+						tool: ["既存 hooks と AI-DLC ガードの競合挙動は公式明文なし", "品質ゲート型 hooks を plugin sensors で受けられるかは一次情報で未確認"],
+						target: []
+					},
+					displayClass: "as-is",
+					findings: [],
+					detail: ["trigger PostFileSave: 品質ゲート型"],
+					lines: null,
+					ruleLines: null,
+					conflictCandidate: !1,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				},
+				{
+					path: ".kiro/settings/mcp.json",
+					section: null,
+					kind: "setting",
+					origin: "kiro",
+					readByAidlc: !1,
+					receptacle: "as-is",
+					state: "ready",
+					confidence: "confirmed",
+					confidenceDetail: {
+						tool: [],
+						target: []
+					},
+					displayClass: "as-is",
+					findings: [],
+					detail: ["設定は AI-DLC が保持する設計（manifest ハッシュ管理）"],
+					lines: null,
+					ruleLines: null,
+					conflictCandidate: null,
+					spec: null,
+					outOfScope: !1,
+					lostOnAdoption: !1
+				}
+			]
+		},
+		findings: [
+			{
+				axis: "conventions",
+				id: "C1",
+				severity: "info",
+				title: "steering の product/tech/structure が揃っている",
+				meaning: "Steering（product/tech/structure）はAIに常時渡す規約の土台で、欠けるとAIがプロジェクト固有のルールを知らずに動く。",
+				scoring: "scored",
+				evidence: [
+					{
+						file: ".kiro/steering/product.md",
+						note: "product: あり"
+					},
+					{
+						file: ".kiro/steering/tech.md",
+						note: "tech: あり"
+					},
+					{
+						file: ".kiro/steering/structure.md",
+						note: "structure: あり"
+					}
+				],
+				detail: "steering Markdown: 3件"
+			},
+			{
+				axis: "conventions",
+				id: "C2",
+				severity: "info",
+				title: "steering と package.json の間に矛盾は検出されなかった（3プローブ）",
+				meaning: "Steeringの記述が実コード・設定とズレる（陳腐化）と、AIは古い前提で実装し続けて壊す。",
+				scoring: "scored",
+				evidence: [
+					{
+						file: "package.json",
+						note: "(a) Node: steering に記述あり / 実態 engines.node = >=22.18.0"
+					},
+					{
+						file: "package.json",
+						note: "(b) モジュール方式: steering に記述あり / 実態 package.json type = module（tsconfig.json なし）"
+					},
+					{
+						file: "package.json",
+						note: "(c) テストFW: steering に記述あり / 実態 Vitest"
+					}
+				]
+			},
+			{
+				axis: "conventions",
+				id: "C3",
+				severity: "info",
+				title: "steering の参照パス 6 件はすべて存在する",
+				meaning: "Steeringが存在しないパスを参照していると、AIは実在しない構造を前提に実装して迷走する（規約の陳腐化）。",
+				scoring: "scored",
+				evidence: [{ note: "3ファイルから6件を確認" }]
+			},
+			{
+				axis: "conventions",
+				id: "C4",
+				severity: "info",
+				title: "すべての steering が非空行 10 以上",
+				meaning: "内容が極端に薄いSteeringは実質的に規約を伝えられず、AIの判断基準が不足する。",
+				scoring: "scored",
+				evidence: [
+					{
+						file: ".kiro/steering/product.md",
+						value: "非空行 10"
+					},
+					{
+						file: ".kiro/steering/structure.md",
+						value: "非空行 12"
+					},
+					{
+						file: ".kiro/steering/tech.md",
+						value: "非空行 12"
+					}
+				]
+			},
+			{
+				axis: "requirements",
+				id: "R1",
+				severity: "info",
+				title: "spec「memo-search」: requirements/design/tasks が揃っている",
+				meaning: "Inception成果物（requirements/design/tasks）が揃っていないと、AIが従うべき要件の拠り所が無く開発が壁にぶつかる。",
+				scoring: "scored",
+				evidence: [
+					{
+						file: ".kiro/specs/memo-search/requirements.md",
+						note: "あり"
+					},
+					{
+						file: ".kiro/specs/memo-search/design.md",
+						note: "あり"
+					},
+					{
+						file: ".kiro/specs/memo-search/tasks.md",
+						note: "あり"
+					}
+				]
+			},
+			{
+				axis: "requirements",
+				id: "R2",
+				severity: "info",
+				title: ".kiro/specs/memo-search/requirements.md: 例外/非機能/受け入れ条件の見出しが揃っている",
+				meaning: "例外・非機能・受け入れ条件が要件に無いと、完了の定義が曖昧になりAIが「できたつもり」で止まる/暴走する。",
+				scoring: "scored",
+				evidence: [
+					{
+						file: ".kiro/specs/memo-search/requirements.md",
+						line: 12,
+						value: "例外・異常系",
+						note: "例外/異常系: あり"
+					},
+					{
+						file: ".kiro/specs/memo-search/requirements.md",
+						line: 17,
+						value: "非機能要件",
+						note: "非機能: あり"
+					},
+					{
+						file: ".kiro/specs/memo-search/requirements.md",
+						line: 21,
+						value: "受け入れ条件",
+						note: "受け入れ条件: あり"
+					}
+				]
+			},
+			{
+				axis: "requirements",
+				id: "R3",
+				severity: "info",
+				title: "未決マーカー（TBD/未定/要確認）は検出されなかった",
+				meaning: "TBD/未定/要確認が残った仕様はAIが勝手に埋めて矛盾や手戻りを生むため、未決事項が開発停止の火種になる。",
+				scoring: "scored",
+				evidence: [{ note: "6ファイルを走査して0件" }]
+			},
+			{
+				axis: "requirements",
+				id: "R4",
+				severity: "info",
+				title: "spec「memo-search」: 全4タスク完了",
+				meaning: "未完了タスクや最終タスクの未完は、実装が途中で止まったまま放置された（Unfinished work）兆候である。",
+				scoring: "scored",
+				evidence: [{
+					file: ".kiro/specs/memo-search/tasks.md",
+					value: "checked=4 / unchecked=0 / total=4"
+				}]
+			},
+			{
+				axis: "requirements",
+				id: "R5",
+				severity: "info",
+				title: "spec「memo-search」: 一致方式は requirements と design で一致（部分一致）",
+				meaning: "要件と設計で一致方式などの前提が食い違うと、実装がどちらかに倒れて受け入れ時に必ず手戻りする。",
+				scoring: "scored",
+				evidence: [
+					{
+						file: ".kiro/specs/memo-search/requirements.md",
+						line: 5,
+						value: "ユーザーはメモを部分一致で検索できる。"
+					},
+					{
+						file: ".kiro/specs/memo-search/requirements.md",
+						line: 9,
+						value: "1. 検索語を含むメモをすべて返す（部分一致）。"
+					},
+					{
+						file: ".kiro/specs/memo-search/design.md",
+						line: 5,
+						value: "- 検索は文字列の部分一致で行う（`String.prototype.includes` 相当）。"
+					}
+				]
+			},
+			{
+				axis: "harness",
+				id: "H1",
+				severity: "info",
+				title: "エージェント定義 1 件はすべてJSONとして有効",
+				meaning: "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。",
+				scoring: "scored",
+				evidence: [{
+					file: ".kiro/agents/dev.json",
+					note: "parse OK"
+				}]
+			},
+			{
+				axis: "harness",
+				id: "H2",
+				severity: "info",
+				title: "v3 自動変換で警告が出るパターンは検出されなかった",
+				meaning: "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。",
+				scoring: "scored",
+				evidence: [{
+					file: ".kiro/agents/dev.json",
+					note: "該当パターンなし"
+				}]
+			},
+			{
+				axis: "harness",
+				id: "H3",
+				severity: "info",
+				title: "フック定義 1 件はv1スキーマ+標準トリガーに沿っている",
+				meaning: "現行の単独フックはv1スキーマ+PascalCaseトリガーで、旧形式のフックは発火しない/移行が必要になり、自動化が静かに止まる。",
+				scoring: "scored",
+				evidence: [{
+					file: ".kiro/hooks/test-on-save.json",
+					note: "OK"
+				}]
+			},
+			{
+				axis: "harness",
+				id: "H4",
+				severity: "info",
+				title: "MCP server 1 件の command に問題は検出されなかった",
+				meaning: "MCPサーバーのcommandが実在しないと、そのツールは起動せずエージェントが必要な能力を失う。",
+				scoring: "scored",
+				evidence: [{
+					file: ".kiro/settings/mcp.json",
+					note: "OK"
+				}]
+			},
+			{
+				axis: "harness",
+				id: "H5",
+				severity: "sign",
+				title: "denyルールがどこにも定義されていない",
+				meaning: "denyルールが無いと、エージェントに危険な操作を禁じる防波堤が無く、暴走時の被害を止められない。",
+				scoring: "scored",
+				evidence: [{
+					file: ".kiro/agents/dev.json",
+					note: "deny キーなし（または空）"
+				}, {
+					file: ".kiro/settings/mcp.json",
+					note: "deny キーなし（または空）"
+				}],
+				detail: "空の deny 配列/オブジェクトは未定義として扱う。"
+			},
+			{
+				axis: "tests",
+				id: "T1",
+				severity: "info",
+				title: "test スクリプトとテストファイルがある",
+				meaning: "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。",
+				scoring: "scored",
+				evidence: [{
+					file: "package.json",
+					value: "scripts.test = \"vitest --run\""
+				}, { file: "tests/search.test.ts" }]
+			},
+			{
+				axis: "tests",
+				id: "T3",
+				severity: "sign",
+				title: "CI設定が見つからない（テストは自動実行されない）",
+				meaning: "CIが無いと、テストがあっても自動では回らない。",
+				scoring: "scored",
+				evidence: [{ note: ".github/workflows, .gitlab-ci.yml 等なし" }]
+			},
+			{
+				axis: "tests",
+				id: "T4",
+				severity: "sign",
+				title: "package.json に build スクリプトが無い",
+				meaning: "build スクリプトが無いと、ビルド成功を機械的に確認できない。",
+				scoring: "scored",
+				evidence: [{
+					file: "package.json",
+					note: "scripts.build なし"
+				}]
+			},
+			{
+				axis: "review",
+				id: "V1",
+				severity: "sign",
+				title: "レビュー記録がリポジトリ内に見つからない（レビュー不在の証明ではない）",
+				meaning: "レビュー/承認の記録が薄いと、AI生成物の人間チェックが形骸化している可能性がある。",
+				scoring: "scored",
+				evidence: [{ note: "該当する記録なし" }]
+			},
+			{
+				axis: "architecture",
+				id: "A1",
+				severity: "no-material",
+				title: "設計判断の記録を判定できない（ユニット数 1 のため判定対象外）",
+				meaning: "設計判断の記録が無いと、複数ユニットの構成理由が失われ、後から入る人やAIが前提を取り違える。",
+				scoring: "unscored-axis",
+				evidence: [{ note: "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する" }]
+			},
+			{
+				axis: "architecture",
+				id: "A2",
+				severity: "no-material",
+				title: "ユニット間のスタック乖離を判定できない（ユニット数 1 のため判定対象外）",
+				meaning: "ユニットごとにスタックが食い違うと、規約・テスト・ビルドの前提が割れて横断的な変更が止まりやすい。",
+				scoring: "unscored-axis",
+				evidence: [{ note: "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する" }]
+			},
+			{
+				axis: "architecture",
+				id: "A3",
+				severity: "no-material",
+				title: "共通機能の重複実装を判定できない（ユニット数 1 のため判定対象外）",
+				meaning: "共通機能を共有せず各ユニットで重複実装すると、修正漏れと挙動の乖離が積み重なる。",
+				scoring: "unscored-axis",
+				evidence: [{ note: "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する" }]
+			},
+			{
+				axis: "architecture",
+				id: "A4",
+				severity: "no-material",
+				title: "ユニット間の契約を判定できない（ユニット数 1 のため判定対象外）",
+				meaning: "契約が明文化されていないユニット間依存は、一方の変更が他方を黙って壊す。",
+				scoring: "unscored-axis",
+				evidence: [{ note: "ユニット（name を持つ package.json の置かれたディレクトリ）が 1 件。2件以上のときだけ評価する" }]
+			}
+		]
 	}
 ], f = "diagnostician", p = {
 	slots: "/api/chat/slots",
