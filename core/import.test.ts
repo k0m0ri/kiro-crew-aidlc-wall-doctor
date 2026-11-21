@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
+  chownSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -24,7 +26,10 @@ import {
   cloneArgs,
   discardImport,
   importRepository,
+  deniedHost,
   looksLikeProjectRoot,
+  redact,
+  verifyArea,
 } from "./import.ts";
 import type { GitRunner } from "./import.ts";
 import { main } from "./import-cli.ts";
@@ -161,6 +166,27 @@ test("checkRepoUrl rejects other schemes, credentials, query, fragment, encoding
     "https://github.com/onlyowner",
     "https://github.com",
     "https://-bad.com/o/r",
+    "https://localhost/o/r",
+    "https://foo.localhost/o/r",
+    "https://intranet/o/r",
+    "https://gitlab.internal/o/r",
+    "https://metadata.google.internal/computeMetadata/v1",
+    "https://nas.local/o/r",
+    "https://169.254.169.254/latest/meta-data",
+    "https://169.254.0.1/o/r",
+    "https://127.0.0.1/o/r",
+    "https://127.1.2.3:8443/o/r",
+    "https://0.0.0.0/o/r",
+    "https://10.0.0.5/o/r",
+    "https://172.16.0.1/o/r",
+    "https://172.31.255.255/o/r",
+    "https://192.168.1.10/o/r",
+    "https://100.64.0.1/o/r",
+    "https://224.0.0.1/o/r",
+    "https://2130706433/o/r",
+    "https://0x7f.0.0.1/o/r",
+    "https://0177.0.0.1/o/r",
+    "https://127.1/o/r",
     "https://github.com:99999/o/r",
     `https://github.com/o/${"a".repeat(300)}`,
   ]) {
@@ -350,7 +376,7 @@ test("looksLikeProjectRoot needs a manifest, README or harness directory", () =>
 test("assertImportPath accepts only direct import children of the area", () => {
   const s = setup();
   try {
-    mkdirSync(s.area);
+    mkdirSync(s.area, { mode: 0o700 });
     const ok = join(s.area, "patient-0123abcd");
     assert.equal(assertImportPath(s.area, ok), ok);
     for (const bad of [
@@ -391,7 +417,7 @@ test("discardImport removes an imported clone", () => {
 test("discardImport rejects a traversal out of the area and leaves the outside directory intact", () => {
   const s = setup();
   try {
-    mkdirSync(s.area);
+    mkdirSync(s.area, { mode: 0o700 });
     const victim = join(s.base, "victim-0123abcd");
     mkdirSync(victim);
     writeFileSync(join(victim, "keep"), "x");
@@ -414,7 +440,7 @@ test("discardImport rejects a traversal out of the area and leaves the outside d
 test("discardImport never follows a symlink in the area to a directory outside it", () => {
   const s = setup();
   try {
-    mkdirSync(s.area);
+    mkdirSync(s.area, { mode: 0o700 });
     const outside = join(s.base, "outside");
     mkdirSync(outside);
     writeFileSync(join(outside, "keep"), "x");
@@ -430,7 +456,7 @@ test("discardImport never follows a symlink in the area to a directory outside i
 test("discardImport checks confinement by real path, so an alias of the area still resolves inside it", () => {
   const s = setup();
   try {
-    mkdirSync(s.area);
+    mkdirSync(s.area, { mode: 0o700 });
     const alias = join(s.base, "alias");
     symlinkSync(s.area, alias, "dir");
     mkdirSync(join(s.area, "patient-0123abcd"));
@@ -461,7 +487,7 @@ test("CLI prints one machine-readable import line on success", () => {
   const s = setup();
   try {
     const c = io();
-    const code = main([URL], c.io, {
+    const code = main([URL, "--nonce", "00112233445566778899aabb"], c.io, {
       importsDir: s.area,
       git: localGit(s.source),
       randomId: ID,
@@ -473,8 +499,10 @@ test("CLI prints one machine-readable import line on success", () => {
       .find((l) => l.startsWith(`${IMPORT_MARKER} {`))!;
     assert.deepEqual(JSON.parse(line.slice(IMPORT_MARKER.length + 1)), {
       schema: IMPORT_SCHEMA,
+      nonce: "00112233445566778899aabb",
       url: URL,
       name: "patient",
+      area: s.area,
       path: join(s.area, "patient-0123abcd"),
     });
   } finally {
@@ -541,6 +569,214 @@ test("CLI --discard removes an import and rejects a traversal", () => {
     c = io();
     assert.equal(main(["--discard", r.path], c.io, { importsDir: s.area }), 0);
     assert.equal(existsSync(r.path), false);
+  } finally {
+    s.cleanup();
+  }
+});
+
+// ------------------------------------------------------ review fixes (#81)
+
+test("deniedHost refuses internal addresses and keeps public hosts and addresses", () => {
+  for (const h of [
+    "github.com",
+    "gitlab.com",
+    "8.8.8.8",
+    "172.32.0.1",
+    "11.0.0.1",
+  ])
+    assert.equal(deniedHost(h), "", h);
+  for (const h of [
+    "169.254.169.254",
+    "127.0.0.1",
+    "10.1.2.3",
+    "localhost",
+    "host",
+  ])
+    assert.notEqual(deniedHost(h), "", h);
+  assert.equal(checkRepoUrl("https://169.254.169.254/a/b").ok, false);
+});
+
+test("the imports area is created with mode 0700", () => {
+  const s = setup();
+  try {
+    importRepository(URL, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    assert.equal(statSync(s.area).mode & 0o777, 0o700);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a group- or world-writable imports area is refused (fail closed)", () => {
+  const s = setup();
+  try {
+    mkdirSync(s.area, { mode: 0o700 });
+    chmodSync(s.area, 0o777);
+    let called = false;
+    const git: GitRunner = () => {
+      called = true;
+      return { exitCode: 0, output: "" };
+    };
+    assert.throws(
+      () => importRepository(URL, { importsDir: s.area, git }),
+      /world-writable/,
+    );
+    assert.equal(called, false);
+    mkdirSync(join(s.area, "patient-0123abcd"));
+    assert.throws(
+      () =>
+        discardImport(join(s.area, "patient-0123abcd"), { importsDir: s.area }),
+      /world-writable/,
+    );
+    assert.ok(existsSync(join(s.area, "patient-0123abcd")));
+    chmodSync(s.area, 0o720);
+    assert.throws(() => verifyArea(s.area), /group- or world-writable/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("an imports area that is a symlink is refused, even to an own 0700 directory", () => {
+  const s = setup();
+  try {
+    const real = join(s.base, "real-area");
+    mkdirSync(real, { mode: 0o700 });
+    symlinkSync(real, s.area, "dir");
+    assert.throws(
+      () =>
+        importRepository(URL, { importsDir: s.area, git: localGit(s.source) }),
+      /not a symlink/,
+    );
+    assert.deepEqual(readdirSync(real), []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test(
+  "an imports area owned by another user is refused",
+  { skip: process.getuid?.() !== 0 },
+  () => {
+    // Only root can hand a directory to another uid; elsewhere this case is covered by code review.
+    const s = setup();
+    try {
+      mkdirSync(s.area, { mode: 0o700 });
+      chownSync(s.area, 65534, 65534);
+      assert.throws(() => verifyArea(s.area), /not owned by the current user/);
+    } finally {
+      s.cleanup();
+    }
+  },
+);
+
+test("a clone result that is a symlink or file is removed itself, never followed", () => {
+  const s = setup();
+  try {
+    const outside = join(s.base, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "keep"), "x");
+    for (const make of [
+      (dest: string) => symlinkSync(outside, dest, "dir"),
+      (dest: string) => writeFileSync(dest, "not a dir"),
+    ])
+      assert.throws(
+        () =>
+          importRepository(URL, {
+            importsDir: s.area,
+            randomId: ID,
+            git: (args) => {
+              make(args[args.length - 1]!);
+              return { exitCode: 0, output: "" };
+            },
+          }),
+        /not a directory \(symlink or file\); it was removed/,
+      );
+    assert.deepEqual(readdirSync(s.area), []);
+    assert.equal(readFileSync(join(outside, "keep"), "utf8"), "x");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a failed clone that left a symlink removes the link, not its target", () => {
+  const s = setup();
+  try {
+    const outside = join(s.base, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "keep"), "x");
+    assert.throws(() =>
+      importRepository(URL, {
+        importsDir: s.area,
+        randomId: ID,
+        git: (args) => {
+          symlinkSync(outside, args[args.length - 1]!, "dir");
+          return { exitCode: 128, output: "fatal" };
+        },
+      }),
+    );
+    assert.deepEqual(readdirSync(s.area), []);
+    assert.equal(readFileSync(join(outside, "keep"), "utf8"), "x");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("git output is redacted before it reaches the failure line or stderr", () => {
+  assert.equal(
+    redact(
+      "fatal: unable to access 'https://user:tok3n@evil.example/x.git/': 403",
+    ),
+    "fatal: unable to access '<url>': 403",
+  );
+  assert.equal(
+    redact("redirect to user:tok3n@evil.example:x"),
+    "redirect to <redacted>@evil.example:x",
+  );
+  const s = setup();
+  try {
+    const c = io();
+    const code = main([URL], c.io, {
+      importsDir: s.area,
+      git: () => ({
+        exitCode: 128,
+        output:
+          "warning: redirecting to https://u:tok3n@mirror.example/o/r.git/\nfatal: auth failed for ghp:tok3n@host",
+      }),
+    });
+    assert.equal(code, 1);
+    const all = [...c.out, ...c.err].join("\n");
+    assert.doesNotMatch(all, /tok3n/);
+    assert.match(all, /<url>/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("CLI rejects a malformed --nonce and echoes a valid one in the failure line", () => {
+  const s = setup();
+  try {
+    let c = io();
+    assert.equal(
+      main([URL, "--nonce", "XYZ"], c.io, { importsDir: s.area }),
+      2,
+    );
+    assert.equal(main([URL, "--nonce"], c.io, { importsDir: s.area }), 2);
+    assert.equal(
+      main([URL, "--other", "0011223344556677"], c.io, { importsDir: s.area }),
+      2,
+    );
+    c = io();
+    main([URL, "--nonce", "0011223344556677"], c.io, {
+      importsDir: s.area,
+      git: () => ({ exitCode: 128, output: "fatal" }),
+    });
+    assert.equal(
+      JSON.parse(c.out[0]!.slice(IMPORT_FAILED_MARKER.length + 1)).nonce,
+      "0011223344556677",
+    );
   } finally {
     s.cleanup();
   }

@@ -1,5 +1,6 @@
 import type { CliIO } from "./cli.ts";
 import {
+  NONCE,
   discardImport,
   importFailedLine,
   importRepository,
@@ -8,7 +9,7 @@ import {
 import type { ImportOptions } from "./import.ts";
 
 export const USAGE =
-  "Usage: npm run import-repo -- <https-repo-url> | npm run import-repo -- --discard <importPath>";
+  "Usage: npm run import-repo -- <https-repo-url> [--nonce <hex>] | npm run import-repo -- --discard <importPath>";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -36,26 +37,39 @@ export function main(
       return 2;
     }
   }
-  if (argv.length !== 1 || argv[0]!.startsWith("-")) {
-    io.err(`error: expected exactly one repository URL\n${USAGE}`);
+  const [url, flag, nonceArg, ...extra] = argv;
+  const shapeOk =
+    url !== undefined &&
+    !url.startsWith("-") &&
+    extra.length === 0 &&
+    (flag === undefined || (flag === "--nonce" && nonceArg !== undefined));
+  if (!shapeOk) {
+    io.err(
+      `error: expected one repository URL and an optional --nonce\n${USAGE}`,
+    );
     return 2;
   }
-  const url = argv[0]!;
+  const nonce = nonceArg ?? "";
+  if (nonce !== "" && !NONCE.test(nonce)) {
+    io.err(`error: --nonce must be 16-64 lowercase hex characters\n${USAGE}`);
+    return 2;
+  }
   try {
     const r = importRepository(url, deps);
     io.out(
       [
         `Wall Doctor - imported ${r.name}`,
         `  from: ${r.url}`,
+        `  area: ${r.area}`,
         `  path: ${r.path}`,
         "  The clone is a read-only diagnosis subject; nothing is sent back to its repository.",
-        importResultLine(r),
+        importResultLine(r, nonce),
       ].join("\n"),
     );
     return 0;
   } catch (e) {
     const error = msg(e);
-    io.out(importFailedLine(url, error));
+    io.out(importFailedLine(url, error, nonce));
     io.err(`error: ${error}`);
     return /^invalid repository URL/.test(error) ? 2 : 1;
   }

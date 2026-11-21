@@ -18,6 +18,9 @@ import {
 export const IMPORT_MARKER = "WALL_DOCTOR_IMPORT";
 export const IMPORT_FAILED_MARKER = "WALL_DOCTOR_IMPORT_FAILED";
 export const IMPORT_SCHEMA = "wall-doctor/import-result@1";
+/** Must match core/import.ts IMPORTS_DIR_NAME / NONCE. */
+export const IMPORTS_DIR_NAME = "wall-doctor-imports";
+export const NONCE = /^[0-9a-f]{16,64}$/;
 
 // --- URL check (same rules as core/import.ts checkRepoUrl) ------------------
 
@@ -25,6 +28,47 @@ const URL_CHARS = /^https:\/\/[A-Za-z0-9.:/_-]+$/;
 const HOST =
   /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+const DENIED_TLDS = new Set([
+  "localhost",
+  "local",
+  "localdomain",
+  "internal",
+  "lan",
+  "home",
+  "arpa",
+]);
+
+/** Same rules as core/import.ts deniedHost: no loopback, link-local, private or internal hosts. */
+export function deniedHost(host: string): string {
+  const labels = host.toLowerCase().split(".");
+  const tld = labels[labels.length - 1]!;
+  if (/^[0-9]+$/.test(tld)) {
+    if (
+      labels.length !== 4 ||
+      !labels.every((l) => /^(0|[1-9][0-9]{0,2})$/.test(l) && Number(l) <= 255)
+    )
+      return "numeric hosts must be a plain dotted IPv4 address";
+    const [a, b, c] = labels.map(Number) as [number, number, number];
+    const blocked =
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && c === 0) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224;
+    return blocked
+      ? "loopback, link-local, private and reserved addresses are not accepted"
+      : "";
+  }
+  if (labels.length < 2) return "single-label hosts are not accepted";
+  if (DENIED_TLDS.has(tld))
+    return "local and internal host names are not accepted";
+  return "";
+}
 
 /** Normalized URL, or an error. Core re-checks it before cloning. */
 export function checkImportUrl(
@@ -45,6 +89,8 @@ export function checkImportUrl(
   if (slash < 0) return fail("URL needs an owner and a repository path");
   const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(rest.slice(0, slash));
   if (!m || !HOST.test(m[1]!)) return fail("URL host is not valid");
+  const denied = deniedHost(m[1]!);
+  if (denied) return fail(`URL host: ${denied}`);
   if (m[2] !== undefined && (Number(m[2]) < 1 || Number(m[2]) > 65535))
     return fail("URL port is not valid");
   const segments = rest.slice(slash + 1).split("/");
@@ -63,20 +109,35 @@ export function checkImportUrl(
 const SAFE_PATH = /^\/[A-Za-z0-9._/-]+$/;
 const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 
-export function importCommand(appDir: string, url: string): string {
-  return `npm --prefix ${norm(appDir)} run import-repo -- ${url}`;
+export function importCommand(
+  appDir: string,
+  url: string,
+  nonce: string,
+): string {
+  return `npm --prefix ${norm(appDir)} run import-repo -- ${url} --nonce ${nonce}`;
 }
 
-export function buildImportPrompt(appDir: string, url: string): string {
+/** 128-bit random hex; the import CLI echoes it, which binds its result line to this import. */
+export function randomNonce(): string {
+  const b = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+export function buildImportPrompt(
+  appDir: string,
+  url: string,
+  nonce: string,
+): string {
   return [
     "Wall Doctor repository import, started from the dashboard. Follow these steps exactly.",
     "",
     "1. Run exactly this command. It shallow-clones the repository into Wall Doctor's managed imports area (nothing else is written) and waits for the human's approval in the dashboard.",
-    `   ${importCommand(appDir, url)}`,
+    `   ${importCommand(appDir, url, nonce)}`,
     '   If it is rejected, do not retry and do not run any other command. Reply "Import rejected; nothing was cloned." and stop.',
     `2. When it has run, copy the line that starts with ${IMPORT_MARKER} (or ${IMPORT_FAILED_MARKER}) from its output into your reply, verbatim.`,
     "",
-    "Rules: run no shell command other than this one. Do not diagnose or modify the clone. Never push, open pull requests or issues, or send anything to the source repository or any external service.",
+    "Rules: run no shell command other than this one, and no other tool either: do not read, grep or list the clone, and do not diagnose or modify it. Never push, open pull requests or issues, or send anything to the source repository or any external service.",
   ].join("\n");
 }
 
@@ -86,15 +147,17 @@ const SHELL_TOOLS = new Set(["shell", "execute_bash", "bash", "run_shell"]);
 const UNSAFE_CHARS = /[;|&$`<>(){}*?!~'"\\\n\r]/;
 
 /**
- * Approvable only for `[cd APP &&] npm [--prefix APP] run import-repo -- URL`
- * with the configured checkout and the requested URL; at least one of the two
- * directories must be given.
+ * Approvable only for
+ * `[cd APP &&] npm [--prefix APP] run import-repo -- URL --nonce NONCE` with the
+ * configured checkout, the requested URL and this import's nonce; at least one
+ * of the two directories must be given.
  */
 export function classifyImportCommand(
   tool: string,
   command: string,
   appDir: string,
   url: string,
+  nonce: string,
 ): { approvable: boolean; reason: string } {
   const no = (reason: string) => ({ approvable: false, reason });
   if (!SHELL_TOOLS.has(tool.trim().toLowerCase()))
@@ -120,6 +183,8 @@ export function classifyImportCommand(
     return no("Not the import command");
   i += 3;
   const got = t[i++];
+  if (t[i++] !== "--nonce" || t[i++] !== nonce)
+    return no("Missing or wrong --nonce for this import");
   if (i !== t.length) return no("Unexpected extra arguments");
   if (got !== url) return no("Repository URL is not the requested one");
   const pinned =
@@ -136,41 +201,72 @@ export function classifyImportCommand(
 export interface Imported {
   url: string;
   name: string;
+  /** The imports area the CLI reported; `path` is a direct child of it. */
+  area: string;
   path: string;
 }
 
-/** `<name>-<8 hex>` directly below an absolute imports area. */
-function plausiblePath(path: string, name: string): boolean {
-  if (!SAFE_PATH.test(path) || path.split("/").includes("..")) return false;
-  const last = path.split("/").pop() ?? "";
-  return last.startsWith(`${name}-`) && /-[0-9a-f]{8}$/.test(last);
+export type ImportLine =
+  | { ok: true; nonce: string; imported: Imported }
+  | { ok: false; nonce: string; error: string };
+
+const IMPORT_DIR = /^[A-Za-z0-9_][A-Za-z0-9._-]*-[0-9a-f]{8}$/;
+
+/** `area` is an absolute `.../wall-doctor-imports`, and `path` is `area/<name>-<8 hex>`. */
+function insideArea(area: string, path: string, name: string): boolean {
+  const clean = (p: string) =>
+    SAFE_PATH.test(p) && !p.split("/").includes("..");
+  if (!clean(area) || !clean(path)) return false;
+  if (area.split("/").pop() !== IMPORTS_DIR_NAME) return false;
+  const last = path.slice(area.length + 1);
+  return (
+    path.startsWith(`${area}/`) &&
+    IMPORT_DIR.test(last) &&
+    last.startsWith(`${name}-`) &&
+    last.length === name.length + 9
+  );
 }
 
-export function parseImportLine(
-  line: string,
-): { ok: true; imported: Imported } | { ok: false; error: string } | null {
+/**
+ * Parse one result line. The marker must start the line (after leading
+ * whitespace) and the rest must be exactly one JSON object, so a marker quoted
+ * inside other output (a grep hit, an error message) never parses.
+ */
+export function parseImportLine(line: string): ImportLine | null {
+  const t = line.trim();
   for (const [marker, failed] of [
     [IMPORT_FAILED_MARKER, true],
     [IMPORT_MARKER, false],
   ] as const) {
-    const at = line.indexOf(`${marker} {`);
-    if (at < 0) continue;
+    if (!t.startsWith(`${marker} {`)) continue;
     let j: Record<string, unknown>;
     try {
-      j = JSON.parse(line.slice(at + marker.length + 1).trim());
+      j = JSON.parse(t.slice(marker.length + 1));
     } catch {
       return null;
     }
-    if (j.schema !== IMPORT_SCHEMA || typeof j.url !== "string") return null;
-    if (failed)
-      return typeof j.error === "string" ? { ok: false, error: j.error } : null;
     if (
-      typeof j.name !== "string" ||
-      typeof j.path !== "string" ||
-      !plausiblePath(j.path, j.name)
+      j.schema !== IMPORT_SCHEMA ||
+      typeof j.url !== "string" ||
+      typeof j.nonce !== "string"
     )
       return null;
-    return { ok: true, imported: { url: j.url, name: j.name, path: j.path } };
+    if (failed)
+      return typeof j.error === "string"
+        ? { ok: false, nonce: j.nonce, error: j.error }
+        : null;
+    if (
+      typeof j.name !== "string" ||
+      typeof j.area !== "string" ||
+      typeof j.path !== "string" ||
+      !insideArea(j.area, j.path, j.name)
+    )
+      return null;
+    return {
+      ok: true,
+      nonce: j.nonce,
+      imported: { url: j.url, name: j.name, area: j.area, path: j.path },
+    };
   }
   return null;
 }
@@ -213,10 +309,12 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function createLiveImport(
   gateway: Gateway | null,
   now: () => Date = () => new Date(),
+  makeNonce: () => string = randomNonce,
 ): LiveImport {
   let state: ImportState = { phase: "idle", pending: [] };
-  /** mid of the permission row approved here, and the URL it was for. */
-  let approved: { mid: string; url: string } | undefined;
+  /** The permission row approved here, with the URL and nonce it was for. */
+  let approved: { mid: string; url: string; nonce: string } | undefined;
+  let nonce = "";
   const decided = new Set<string>();
   const subs = new Set<() => void>();
   const set = (patch: Partial<ImportState>) => {
@@ -224,41 +322,56 @@ export function createLiveImport(
     for (const fn of subs) fn();
   };
 
-  /** A result counts only after the approved permission row and for the requested URL. */
+  /**
+   * Bind a result to the approved import command's own tool result:
+   * - the approved permission row must be in the history read (otherwise nothing binds);
+   * - only tool-output rows after it and before the next permission row are candidates;
+   * - a line counts only when it starts with the marker, carries this import's
+   *   nonce (unknown to any file in the clone, which predates it) and the
+   *   requested URL, and names a path directly inside the reported imports area.
+   * Two different qualifying results are a conflict and neither is used.
+   * Lines relayed by the agent are shown only, never used.
+   */
   const readResult = (rows: HistoryRow[]): Partial<ImportState> => {
     if (!approved) return {};
     const a = approved;
     const at = rows.find(
       (r) => r.role === "permission" && r.meta.mid === a.mid,
     );
-    const from = at ? at.index : -1;
-    let patch: Partial<ImportState> = {};
+    if (!at) return {};
+    const next = rows.find(
+      (r) => r.index > at.index && r.role === "permission",
+    );
+    const end = next ? next.index : Infinity;
+    const results = new Map<string, Imported>();
+    let failure: string | undefined;
+    let relayed: Imported | undefined;
     for (const r of rows) {
-      if (r.index <= from) continue;
+      if (r.index <= at.index || r.index >= end) continue;
       for (const text of rowTexts(r))
         for (const line of text.split(/\r?\n/)) {
           const p = parseImportLine(line);
-          if (!p) continue;
+          if (!p || p.nonce !== a.nonce) continue;
+          if (p.ok && p.imported.url !== a.url) continue;
           if (!isToolOutputRow(r)) {
-            if (p.ok && p.imported.url === a.url)
-              patch = { ...patch, relayed: p.imported };
+            if (p.ok) relayed = p.imported;
             continue;
           }
-          if (p.ok && p.imported.url === a.url)
-            return {
-              phase: "imported",
-              imported: p.imported,
-              error: undefined,
-            };
-          if (!p.ok)
-            patch = {
-              ...patch,
-              phase: "failed",
-              error: `Import failed: ${p.error}`,
-            };
+          if (p.ok) results.set(p.imported.path, p.imported);
+          else failure ??= p.error;
         }
     }
-    return patch;
+    if (results.size > 1)
+      return {
+        phase: "failed",
+        error:
+          "Conflicting import results in the session; none was used as the patient repo.",
+      };
+    const only = [...results.values()][0];
+    if (only) return { phase: "imported", imported: only, error: undefined };
+    if (failure !== undefined)
+      return { phase: "failed", error: `Import failed: ${failure}`, relayed };
+    return relayed ? { relayed } : {};
   };
 
   const refresh = async () => {
@@ -273,7 +386,13 @@ export function createLiveImport(
         .map((approval) => ({
           key: keyOf(approval),
           approval,
-          ...classifyImportCommand(approval.tool, approval.input, appDir, url),
+          ...classifyImportCommand(
+            approval.tool,
+            approval.input,
+            appDir,
+            url,
+            nonce,
+          ),
         }));
       set({ pending, ...readResult(rows) });
     } catch (e) {
@@ -301,7 +420,7 @@ export function createLiveImport(
     }
     decided.add(key);
     if (decision === "approved")
-      approved = { mid: p.approval.mid, url: state.url! };
+      approved = { mid: p.approval.mid, url: state.url!, nonce };
     set({
       deciding: undefined,
       pending: state.pending.filter((x) => x.key !== key),
@@ -336,6 +455,11 @@ export function createLiveImport(
       }
       approved = undefined;
       decided.clear();
+      nonce = makeNonce();
+      if (!NONCE.test(nonce)) {
+        set({ phase: "failed", error: "Could not create an import nonce" });
+        return;
+      }
       set({
         phase: "starting",
         appDir: norm(appDir),
@@ -350,7 +474,7 @@ export function createLiveImport(
         const slot = await gateway.startSession(
           `wall-doctor-import-${now().getTime()}`,
           DIAGNOSTICIAN_AGENT,
-          buildImportPrompt(appDir, u.url),
+          buildImportPrompt(appDir, u.url, nonce),
         );
         set({ phase: "waiting", slot });
       } catch (e) {
