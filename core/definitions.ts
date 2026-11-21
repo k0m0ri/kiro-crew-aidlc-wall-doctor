@@ -76,6 +76,17 @@ export interface CheckDefinition {
   meaning: string;
   /** Only for checks that can raise an adoption barrier: when they do. */
   barrier?: string;
+  /**
+   * Branch-specific meanings a check emits instead of `meaning` in a
+   * particular situation (`when`, plain English).
+   */
+  branches?: Record<string, CheckBranch>;
+}
+
+export interface CheckBranch {
+  when: string;
+  /** Emitted as `Finding.meaning` in that situation. */
+  meaning: string;
 }
 
 const TEST_MEANING =
@@ -243,6 +254,16 @@ export const CHECK_DEFINITIONS = {
     summary:
       "A test script exists but no test files were found (or, without package.json, whether test files exist).",
     meaning: TEST_MEANING,
+    branches: {
+      noMaterial: {
+        when: "No usable package.json and no test files: nothing to judge.",
+        meaning: "テスト基盤の判定材料が無い。",
+      },
+      filesOnly: {
+        when: "No usable package.json, but test files exist.",
+        meaning: "テストファイルがある。",
+      },
+    },
   },
   T3: {
     area: "tests",
@@ -295,7 +316,7 @@ export const TREATMENT_DEFINITIONS: Record<TreatmentKind, TreatmentDefinition> =
     "fix-rename-miss": {
       name: "Fix a missed rename",
       summary:
-        "When the TypeScript build fails with 'Cannot find name' (TS2304 / TS2552) and exactly one exported symbol or unused import is the near match, replaces the stale name with it. Only code references change, not strings or comments.",
+        "When the TypeScript build fails with 'Cannot find name' (TS2304 / TS2552), picks the new name per file in this order: (1) the file's only unused import, even if its name is not close; otherwise (2) the near-match exports (small edit distance or a case-only difference) of the modules the file imports; otherwise (3) the near-match exports of any module. It is proposed only when every affected file gets exactly one candidate and all agree; otherwise it is left for a person. Only code references change, not strings or comments.",
       removes: "A build failure left behind by an incomplete rename.",
     },
     "rewrite-steering-tech": {

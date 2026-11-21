@@ -138,7 +138,7 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
           "T2",
           "no-material",
           "package.json もテストファイルも無くテスト基盤を判定できない",
-          "テスト基盤の判定材料が無い。",
+          CHECK_DEFINITIONS.T2.branches.noMaterial.meaning,
           [{ file: "package.json" }],
         ),
       ];
@@ -148,7 +148,7 @@ export function checkTestFoundation(repo: Repo): EvalFinding[] {
         "T2",
         "info",
         `テストファイルが存在する（${testFiles.length}件）`,
-        "テストファイルがある。",
+        CHECK_DEFINITIONS.T2.branches.filesOnly.meaning,
         filesEv,
       ),
     ];

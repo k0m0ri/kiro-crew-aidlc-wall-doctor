@@ -103,7 +103,11 @@ test("the UI keeps no second copy of the engine texts", () => {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
     for (const id of CHECK_IDS) {
       const c = CHECK_DEFINITIONS[id];
-      for (const text of [c.summary, c.meaning])
+      const branches = Object.values(
+        (c as { branches?: Record<string, { when: string; meaning: string }> })
+          .branches ?? {},
+      ).flatMap((b) => [b.when, b.meaning]);
+      for (const text of [c.summary, c.meaning, ...branches])
         assert.ok(!src.includes(text), `${f} restates ${id}`);
     }
   }

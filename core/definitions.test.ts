@@ -13,7 +13,10 @@ import {
   TREATMENT_DEFINITIONS,
   TREATMENT_KINDS,
   checkDefinition,
+  type CheckDefinition,
 } from "./definitions.ts";
+import { checkTestFoundation } from "./evaluation.ts";
+import { makeRepo } from "./test-helpers.ts";
 
 const CORE = fileURLToPath(new URL(".", import.meta.url));
 const SNAPSHOTS = join(CORE, "..", "ui", "src", "data", "snapshots");
@@ -25,6 +28,12 @@ const CHECK_SOURCES = [
     .filter((f) => f.endsWith(".ts"))
     .map((f) => `checks/${f}`),
   "evaluation.ts",
+];
+
+/** The main meaning plus any branch-specific ones. */
+const definedMeanings = (c: CheckDefinition): string[] => [
+  c.meaning,
+  ...Object.values(c.branches ?? {}).map((b) => b.meaning),
 ];
 
 const idsIn = (text: string, re: RegExp): Set<string> =>
@@ -43,13 +52,12 @@ test("every check source takes its meaning from the definitions", () => {
   for (const f of CHECK_SOURCES) {
     const text = read(f);
     assert.match(text, /CHECK_DEFINITIONS\.[A-Z][0-9]+\.meaning/, f);
-    for (const id of CHECK_IDS) {
-      const m = CHECK_DEFINITIONS[id].meaning;
-      assert.ok(
-        !text.includes(JSON.stringify(m)),
-        `${f} restates the ${id} meaning instead of importing it`,
-      );
-    }
+    for (const id of CHECK_IDS)
+      for (const m of definedMeanings(CHECK_DEFINITIONS[id]))
+        assert.ok(
+          !text.includes(JSON.stringify(m)),
+          `${f} restates a ${id} meaning instead of importing it`,
+        );
   }
 });
 
@@ -96,11 +104,44 @@ test("recorded engine output matches the definitions (meaning and area)", () => 
     for (const x of s.findings) {
       const c = checkDefinition(x.id);
       assert.ok(c, `${f}: ${x.id} has no definition`);
-      // T2 without package.json uses branch-specific wording (evaluation.ts).
-      if (x.id !== "T2") assert.equal(x.meaning, c.meaning, `${f}: ${x.id}`);
+      assert.ok(
+        definedMeanings(c).includes(x.meaning),
+        `${f}: ${x.id} meaning is not a defined one`,
+      );
       assert.equal(x.axis, c.area, `${f}: ${x.id} axis`);
       n++;
     }
   }
   assert.ok(n > 0);
+});
+
+test("T2 emits the defined meaning in each of its branches", () => {
+  const t2 = CHECK_DEFINITIONS.T2;
+  const cases: [string, Record<string, string>, string][] = [
+    [
+      "no package.json, no test files",
+      { "README.md": "x\n" },
+      t2.branches.noMaterial.meaning,
+    ],
+    [
+      "no package.json, test files",
+      { "tests/a.test.ts": "x\n" },
+      t2.branches.filesOnly.meaning,
+    ],
+    [
+      "test script, no test files",
+      { "package.json": JSON.stringify({ scripts: { test: "node --test" } }) },
+      t2.meaning,
+    ],
+  ];
+  for (const [name, files, meaning] of cases) {
+    const r = makeRepo(files);
+    try {
+      const f = checkTestFoundation(r.repo).find((x) => x.id === "T2");
+      assert.ok(f, `${name}: no T2 finding`);
+      assert.equal(f.meaning, meaning, name);
+    } finally {
+      r.cleanup();
+    }
+  }
 });

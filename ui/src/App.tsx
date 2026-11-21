@@ -734,6 +734,11 @@ function Glossary({
                       {c.meaning}
                     </Muted>
                   </div>
+                  {Object.entries(c.branches ?? {}).map(([k, b]) => (
+                    <Muted key={k} style={{ marginTop: 2, fontSize: 12 }}>
+                      {b.when} <span lang="ja">{b.meaning}</span>
+                    </Muted>
+                  ))}
                 </GlossaryRow>
               ))}
             </ul>

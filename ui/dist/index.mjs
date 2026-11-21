@@ -11837,7 +11837,17 @@ var Ge = {
 		area: "tests",
 		name: "Test files behind the script",
 		summary: "A test script exists but no test files were found (or, without package.json, whether test files exist).",
-		meaning: Ke
+		meaning: Ke,
+		branches: {
+			noMaterial: {
+				when: "No usable package.json and no test files: nothing to judge.",
+				meaning: "テスト基盤の判定材料が無い。"
+			},
+			filesOnly: {
+				when: "No usable package.json, but test files exist.",
+				meaning: "テストファイルがある。"
+			}
+		}
 	},
 	T3: {
 		area: "tests",
@@ -11864,7 +11874,7 @@ function Je(e) {
 var P = {
 	"fix-rename-miss": {
 		name: "Fix a missed rename",
-		summary: "When the TypeScript build fails with 'Cannot find name' (TS2304 / TS2552) and exactly one exported symbol or unused import is the near match, replaces the stale name with it. Only code references change, not strings or comments.",
+		summary: "When the TypeScript build fails with 'Cannot find name' (TS2304 / TS2552), picks the new name per file in this order: (1) the file's only unused import, even if its name is not close; otherwise (2) the near-match exports (small edit distance or a case-only difference) of the modules the file imports; otherwise (3) the near-match exports of any module. It is proposed only when every affected file gets exactly one candidate and all agree; otherwise it is left for a person. Only code references change, not strings or comments.",
 		removes: "A build failure left behind by an incomplete rename."
 	},
 	"rewrite-steering-tech": {
@@ -12488,22 +12498,39 @@ function vt({ d: e, live: t }) {
 									},
 									children: [" ", "· on this page"]
 								})] }),
-								children: [/* @__PURE__ */ u(q, {
-									style: {
-										marginTop: 2,
-										color: R
-									},
-									children: e.summary
-								}), /* @__PURE__ */ u("div", {
-									lang: "ja",
-									children: /* @__PURE__ */ u(q, {
+								children: [
+									/* @__PURE__ */ u(q, {
+										style: {
+											marginTop: 2,
+											color: R
+										},
+										children: e.summary
+									}),
+									/* @__PURE__ */ u("div", {
+										lang: "ja",
+										children: /* @__PURE__ */ u(q, {
+											style: {
+												marginTop: 2,
+												fontSize: 12
+											},
+											children: e.meaning
+										})
+									}),
+									Object.entries(e.branches ?? {}).map(([e, t]) => /* @__PURE__ */ d(q, {
 										style: {
 											marginTop: 2,
 											fontSize: 12
 										},
-										children: e.meaning
-									})
-								})]
+										children: [
+											t.when,
+											" ",
+											/* @__PURE__ */ u("span", {
+												lang: "ja",
+												children: t.meaning
+											})
+										]
+									}, e))
+								]
 							}, e.id))
 						})
 					]
