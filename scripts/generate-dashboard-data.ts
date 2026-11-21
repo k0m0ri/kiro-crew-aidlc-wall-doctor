@@ -17,6 +17,7 @@ export const SNAPSHOT_ORDER = [
   "kiro-mobile-bridge",
   "saga-bus-navigator",
   "dead-link-cli",
+  "healthy-mini",
 ] as const;
 
 export function readSnapshots(dir: string = SNAPSHOT_DIR): Snapshot[] {
