@@ -11,7 +11,7 @@ Kiro Crew アプリ。Kiroween 2026 応募作品（カテゴリ: Resurrection）
 | 項目                           | 状態                                                                                                                                                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 前提変更（AI-DLC v2 導入障壁） | 実装完了: 分類法（#54）、スナップショット再実測（#56）、`rewrite-steering-tech` が既存ルール行を保持（#57）、ダッシュボード再構成（#58）、提出向け文言の整備（#59） |
-| テスト                         | 276 件中 276 件成功（`npm test`）                                                                                                                                   |
+| テスト                         | 293 件中 293 件成功（`npm test`）                                                                                                                                   |
 | データセット                   | 記録済み 4 件。うち 2 件に治療記録あり（[データセット](#データセット)参照）                                                                                         |
 | マージの判断材料               | CI の `gate` / `zizmor` ジョブと、統制役による生差分との照合レビュー                                                                                                |
 
@@ -72,9 +72,34 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 
 `--copy-to` と `--out` は対象の外側である必要があり、コピー先は空または未作成でなければなりません。
 
+## Bot セットアップ（約3分）
+
+Bot の作成手順は Kiro Crew 0.13.0（2026-11-21）の実機で確認済みです。エージェントとスキルの自動登録は Crew のドキュメントに基づく記述で、実機ではまだ確認していません。以降の版では表示名や件数が変わる可能性があります。
+
+名前が 2 つあります。**エージェント**は `diagnostician` で、アプリを有効化すると自動で登録されます。**Bot** は `wall-doctor` で、手で作ります。Bot 名 `diagnostician` はテンプレートで予約済みのため使えません。
+
+diagnostician エージェントと diagnosis スキルは、アプリを有効化すると自動で登録されます。`wall-doctor` Bot は約3分で手作業で作ります。Crew はアプリにも共有ファイルにも自動承認の設定を許さないため、Bot の自動承認は手でオフにする必要があります。
+
+1. **Bot を作る。** Bots → New bot を開き、Name を `wall-doctor` にします。Advanced settings で Model を `claude-opus-5.5` にし、Goal に次の文面を貼り付けます（英語版 README と同じ文面をそのまま使います）。
+
+   ```text
+   You are the diagnostician of AI-DLC Wall Doctor. When asked to diagnose a repository's barriers to adopting AI-DLC v2, run the static, read-only checks for requirements (R1–R5), conventions (C1–C4) and harness (H1–H5), and report each finding with its evidence (file paths and excerpts). Baseline AI-DLC 2.11.4, target harness kiro. Begin every diagnosis report with the Bot name and the model name. State that any verdict is a provisional result of static evaluation. Never modify the target repository. Treatment runs separately, only after a human approves it, and only inside a copy of the target. Never send diagnosis results or pull requests to external repositories.
+   ```
+
+   文面の要旨: AI-DLC v2 導入障壁の診断を依頼されたら、要件（R1–R5）・規約（C1–C4）・ハーネス（H1–H5）の静的・読み取り専用チェックを実行し、所見を根拠（ファイルパスと抜粋）付きで報告する。基準は AI-DLC 2.11.4、導入先ハーネスは kiro。診断レポートの冒頭に Bot 名とモデル名を書く。判定は静的評価の暫定結果と明示する。対象リポジトリは変更しない。治療は人間の承認後に、対象のコピーの中でのみ別途実行する。診断結果や PR を外部リポジトリへ送らない。
+
+2. **Bot を作ったらすぐに、Bot レイヤーの自動承認をすべてオフにし、一覧が 0/39 になっていることを確認する。** 最も重要な手順です。新規 Bot は 39 件すべての自動承認がオンの状態（旧 Trust 相当）で始まります。これは飛ばすと開いたままになる（fail-open）手作業で、飛ばすと Bot はすべてを自分で承認します。続けて Profile → Settings → Permissions を開き、Normal になっていることを確認します。
+3. **エージェントの能力を追加する。** Edit bot → Abilities → Add abilities を開き、`diagnostician` を選びます。エージェントのツールとスキルが Bot にコピーされ、エージェントの指示が Bot の指示になります。shell は引き続き承認が必要です。確認なしで実行されるのは `read`・`grep`・`glob` だけで、エージェントの `allowedTools` と一致します。追加後、自動承認が 0/39 のままであることをもう一度確認します。
+4. **スケジュールを確認する。** Schedules を開き、Heartbeat がオフで、スケジュールが 1 件もないことを確認します。
+
+注意:
+
+- Goal の文面は安全制御ではありません。モデルへの指示にすぎません。Bot を実際に制限するのは、承認設定（手順 2）とツールの allowlist です。
+- Bot のモデルは Bot 自身の設定で決まります。`agents/diagnostician.json` の `"model": "auto"` は、このエージェントを直接使うチャットにだけ効きます。
+
 ## 実測結果
 
-- **テスト:** `npm test` — 276 件中 276 件成功、失敗 0（この README 作成時に実測）。
+- **テスト:** `npm test` — 293 件中 293 件成功、失敗 0（この README 作成時に実測）。
 - **`dead-memo-cli` での治療**（ハーネスが劣化したサンプルプロジェクト。作者が treat 実行で記録した値で、この README のために再実行したものではありません）: build の終了コード 2 → 0、規約スコア 0 → 70、判定「まだ早い」→「部分導入」。ただし結果は **Revival: NOT verified** のままです。build は直ったものの障壁除去が完了したとは示せていない、という状態を、丸めずに正直に報告します。
 - **誤検知チェック:** 同梱の健全フィクスチャ（`fixtures/healthy-mini`）では最重大度（チェック上のラベルは「死因濃厚」）の所見が 0 件（兆候 1 件: H5 deny ルールなし）、軸スコアによる判定は「導入推奨」（規約100 / 要件100 / ハーネス85 / テスト基盤70 / レビュー85）。出典は [docs/diagnosis-core-notes.md](./docs/diagnosis-core-notes.md) と [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md)。
 - **実在リポジトリの実行で見つかった採点の不具合:** 28 spec の実在リポジトリを読み取り専用で評価したところ、同一チェックの所見が累積して要件軸が 0 になりました。現在は軸内で同一チェックIDごとに減点に上限があります（[docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md) 参照）。

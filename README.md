@@ -11,7 +11,7 @@ A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). What gets res
 | Item                                             | State                                                                                                                                                                   |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Premise change (adoption barriers for AI-DLC v2) | Implemented: taxonomy (#54), snapshot re-measurement (#56), `rewrite-steering-tech` keeps existing rule lines (#57), dashboard restructure (#58), submission text (#59) |
-| Tests                                            | 276 passed / 276 (`npm test`)                                                                                                                                           |
+| Tests                                            | 293 passed / 293 (`npm test`)                                                                                                                                           |
 | Datasets                                         | 4 recorded; 2 carry a treatment record (see [Datasets](#datasets))                                                                                                      |
 | Merge gates                                      | `gate` and `zizmor` jobs of CI, plus a coordinator review that checks the raw diff                                                                                      |
 
@@ -70,9 +70,32 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 
 `--copy-to` and `--out` must be outside the target; the copy directory must be empty or absent.
 
+## Bot setup (about 3 minutes)
+
+Bot creation steps verified on Kiro Crew 0.13.0 (2026-11-21). The automatic agent and skill registration follows the Crew documentation and has not yet been confirmed on a device. Labels and counts may differ in later versions.
+
+Two names are involved. The **agent** is `diagnostician`; it registers automatically when the app is enabled. The **Bot** is `wall-doctor`; you create it by hand. The Bot name `diagnostician` is reserved by a template and cannot be used.
+
+The diagnostician agent and diagnosis skill register automatically when the app is enabled. The `wall-doctor` Bot is created by hand in about 3 minutes; its auto-approvals must be turned off by hand, as Crew does not let an app or a share file set them.
+
+1. **Create the Bot.** Open Bots → New bot and set Name to `wall-doctor`. Under Advanced settings, set Model to `claude-opus-5.5` and paste this Goal:
+
+   ```text
+   You are the diagnostician of AI-DLC Wall Doctor. When asked to diagnose a repository's barriers to adopting AI-DLC v2, run the static, read-only checks for requirements (R1–R5), conventions (C1–C4) and harness (H1–H5), and report each finding with its evidence (file paths and excerpts). Baseline AI-DLC 2.11.4, target harness kiro. Begin every diagnosis report with the Bot name and the model name. State that any verdict is a provisional result of static evaluation. Never modify the target repository. Treatment runs separately, only after a human approves it, and only inside a copy of the target. Never send diagnosis results or pull requests to external repositories.
+   ```
+
+2. **Turn off every Bot-layer auto-approval, right after creating the Bot, and confirm the list shows 0/39.** This is the most important step. A new Bot starts with all 39 auto-approvals on, which is the same as the old Trust mode. This is a manual step that fails open: if you skip it, the Bot approves everything by itself. Then open Profile → Settings → Permissions and confirm it is Normal.
+3. **Add the agent's abilities.** Open Edit bot → Abilities → Add abilities and choose `diagnostician`. This copies the agent's tools and skill to the Bot, and its instructions become the Bot's instructions. Shell commands still need your approval: only `read`, `grep` and `glob` run without asking, matching the agent's `allowedTools`. Afterwards, check again that the auto-approvals still show 0/39.
+4. **Check the schedules.** Open Schedules and confirm that Heartbeat is off and that no schedule exists.
+
+Notes:
+
+- The Goal text is not a safety control. It is an instruction to the model. What actually limits the Bot is the approval settings (step 2) and the tool allowlist.
+- The Bot's model is set by the Bot's own settings. The `"model": "auto"` in `agents/diagnostician.json` applies only to chats that use the agent directly.
+
 ## Measured results
 
-- **Tests:** `npm test` — 276 tests, 276 passed, 0 failed (measured when this README was written).
+- **Tests:** `npm test` — 293 tests, 293 passed, 0 failed (measured when this README was written).
 - **Treatment on `dead-memo-cli`** (a sample project with a decayed harness; figures recorded by the author from a treat run, not re-run for this README): build exit code 2 → 0, conventions score 0 → 70, verdict "too early" → "partial adoption". The result was still **Revival: NOT verified**: the build was fixed but the barrier removal is not shown to be complete. The tool reports that honestly rather than rounding it up.
 - **False-positive check:** the bundled healthy fixture (`fixtures/healthy-mini`) yields 0 findings of the highest severity (labeled "death cause" in the checks) (one warning-level finding, H5: no deny rules) and an axis-score verdict of "ready" (conventions 100 / requirements 100 / harness 85 / test foundation 70 / review 85), as recorded in [docs/diagnosis-core-notes.md](./docs/diagnosis-core-notes.md) and [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md).
 - **Scoring bug found by a real-repo run:** a read-only evaluation of a 28-spec real repository drove the requirements axis to 0 because repeated findings of the same check accumulated. Deductions are now capped per check ID per axis (see [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md)).
