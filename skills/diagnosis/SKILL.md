@@ -17,7 +17,7 @@ There is no LLM-based semantic diagnosis; every finding comes from a static chec
 ## Checklist axes
 
 - **Requirements (R1-R5)** - specs (requirements / design / tasks) absent, stale or unfinished, which blocks adoption.
-- **Conventions (C1-C4)** - steering files missing, outdated, or drifting from the code.
+- **Conventions (C1-C4)** - conventions missing, outdated, or drifting from the code. Read from `.kiro/steering/**/*.md` plus a root `CLAUDE.md` / `AGENTS.md`; each finding names its source file, and a rule line repeated across sources is counted once.
 - **Harness (H1-H5)** - agent, hook and MCP configuration decay that auto-conversion cannot fix.
 
 ## Constraints

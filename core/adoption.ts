@@ -173,27 +173,37 @@ function deriveBarriers(
             !a.findings.includes("R3"))),
     );
 
+  // Convention findings can point at a root AGENTS.md, which the inventory
+  // keeps out of scope (not a migration source): the finding is reported, but
+  // it is not a barrier to adoption.
+  const outOfScope = (file: string): boolean =>
+    assets.some((a) => a.path === file && a.outOfScope);
+
   for (const f of findings) {
     if (!BAD(f)) continue;
     switch (f.id) {
       case "C2": {
         if (f.severity !== "death-cause-likely") break;
-        const e = f.evidence[0];
-        const file = e?.file ?? "(steering)";
+        const e = f.evidence.find(
+          (x) => x.file === undefined || !outOfScope(x.file),
+        );
+        if (e === undefined || e.file === "package.json") break;
+        const file = e.file ?? "(steering)";
         const probe = /^\(([abc])\)/.exec(f.title)?.[1] ?? "?";
         add({
-          key: `C2:${file}:${probe}:${e?.value ?? f.title}`,
+          key: `C2:${file}:${probe}:${e.value ?? f.title}`,
           id: "C2",
           title: f.title,
           asset: file,
-          remediation: autoAt(file, e?.line) ? "auto" : "human",
+          remediation: autoAt(file, e.line) ? "auto" : "human",
         });
         break;
       }
       case "C3": {
         const byFile = new Map<string, number>();
         for (const e of f.evidence)
-          if (e.file) byFile.set(e.file, (byFile.get(e.file) ?? 0) + 1);
+          if (e.file && !outOfScope(e.file))
+            byFile.set(e.file, (byFile.get(e.file) ?? 0) + 1);
         for (const [file, n] of byFile)
           add({
             key: `C3:${file}`,

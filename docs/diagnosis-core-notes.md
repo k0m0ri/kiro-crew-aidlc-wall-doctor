@@ -41,14 +41,22 @@ R5 の補足: 指示書は「行の集合」の比較だが、要件と設計は
 
 ### 規約（`core/checks/conventions.ts`）
 
+規約の対象集合（`conventionSources`）は `.kiro/steering/**/*.md` と、ルート直下の `CLAUDE.md` / `AGENTS.md`（空でないもの）。C1〜C4 はすべてこの集合を入口にする（Issue #47 論点2）。ネストした CLAUDE.md、`.claude/`、`.cursorrules`、`@path` インポートは辿らない。重みづけはしない。
+
+- 出自: 各所見の evidence の `file` が出自（steering のパス / `CLAUDE.md` / `AGENTS.md`）。タイトルの「steering」は、対象に root ファイルが含まれる場合だけ「steering / CLAUDE.md」のように出自を並べる。steering だけのリポジトリの出力は変わらない。
+- 重複除去（`conventionLines`）: 行を正規化（リスト・引用・チェックボックス記号、連続空白、末尾の「.」「。」を除去。大文字小文字は区別する）し、CLAUDE.md / AGENTS.md の行が既出（steering か先の root ファイル）と同じなら新しい行として数えず、最初の出現に出自を足す。C2 は1所見に全出自を evidence として並べ（重複側には「…と同一の規則」の注記）、C3 は件数を1件とし、重複側の出自を evidence に残す。steering 同士の重複は従来どおり除去しない。
+- C1: steering はファイル名で、root ファイルは見出し（`#` 行、フェンス内は除く）で product / tech / structure を判定する。root ファイルがある場合、3種すべて無くても死因濃厚にはしない（規約はあるので兆候）。
+- 導入障壁: AGENTS.md は棚卸しで Codex の対象外資産なので、AGENTS.md を指す C2 / C3 は所見として報告するが障壁にはしない（`core/adoption.ts`）。CLAUDE.md を指すものは障壁になる（人判断）。治療は従来どおり steering の tech.md だけを書き換える。
+- ハーネス評価のレビュー体制（`evaluation.ts`）、R3、`architecture.ts` の steering 参照は対象外のまま（`.kiro/steering` 固定）。
+
 | ID | 内容 | 重大度 |
 | --- | --- | --- |
-| C1 | `.kiro/steering/` の有無と product / tech / structure（ファイル名の同義語: overview・stack・layout・architecture 等）の有無 | ディレクトリ無し/3種すべて無し=死因濃厚 / 一部欠け=兆候 |
+| C1 | `.kiro/steering/` の有無と product / tech / structure（ファイル名の同義語: overview・stack・layout・architecture 等）の有無 | steering も root の規約ファイルも無し/steering だけで3種すべて無し=死因濃厚 / 一部欠け（root ファイルがあり3種すべて無しを含む）=兆候 |
 | C2 | package.json（engines / type / devDependencies）と steering 本文を照合。(a) Node メジャー（engines → `.nvmrc` → `@types/node` の順で実態を採用。`>=N` は N 以上を許容）(b) CommonJS/ESM と `type`（否定表現を含む行は除外）(c) Jest/Vitest/Mocha と依存。矛盾ごとに steering 行と矛盾先ファイル/値を併記 | 矛盾=死因濃厚 / 矛盾なし=info（3プローブの状況を併記） |
 | C3 | steering から path 風参照を抽出（バッククォート内は広く、地の文は末尾`/`または既知拡張子のみ。URL・ツリー罫線行・glob は接頭ディレクトリに縮約）し存在確認 | 欠落あり=兆候 |
-| C4 | steering の非空行が10未満 | 兆候 |
+| C4 | 規約ファイル（steering / CLAUDE.md / AGENTS.md）の非空行が10未満 | 兆候 |
 
-C2 の補足: package.json が無い、または steering が無い場合は `no-material`。tsconfig.json は存在有無を実態の注記に記載するのみ（判定には使っていない）。
+C2 の補足: package.json が無い、または規約ファイル（steering / CLAUDE.md / AGENTS.md）が1つも無い場合は `no-material`。tsconfig.json は存在有無を実態の注記に記載するのみ（判定には使っていない）。
 
 ### ハーネス（`core/checks/harness.ts`）
 
