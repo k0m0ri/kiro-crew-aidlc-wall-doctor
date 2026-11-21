@@ -315,6 +315,10 @@ export function cloneArgs(url: string, dest: string): string[] {
     "core.symlinks=false",
     "-c",
     "core.hooksPath=/dev/null",
+    // The host check is textual: never let the server redirect the clone
+    // (for example to a link-local or private address).
+    "-c",
+    "http.followRedirects=false",
     "-c",
     "submodule.recurse=false",
     "clone",

@@ -8,8 +8,9 @@
 - Writes and deletes happen only inside the imports area. Every created or removed path must be a direct child of the area's real path, named `<name>-<8 hex>`. Paths with `..` are rejected outright. Symlinks are never followed on delete. A clone result that is a symlink or file is unlinked itself.
 - URLs: `https://host[:port]/owner/repo[.git]` only. No credentials, query, fragment, percent-encoding or shell metacharacters. A rejected input is not echoed back, because it may carry a token.
 - Hosts: single-label names, `localhost` / `.local` / `.internal` / `.lan` / `.home` / `.arpa` / `.localdomain`, and IPv4 literals in loopback, link-local (including 169.254.169.254), private, CGNAT, reserved and multicast ranges are refused. Numeric hosts must be plain dotted quads, so decimal, octal and hex spellings are refused too. A DNS name that resolves to a private address is not detected (no resolution happens before the clone).
+- Redirects are never followed (`http.followRedirects=false`). The host check is textual, so a redirect could otherwise send the clone request to a link-local or private address. As a result, a renamed repository's old URL fails instead of redirecting; use its current URL.
 - Git output is redacted (URLs and `user:secret@` fragments) before it reaches the failure line or stderr.
-- git runs with `protocol.allow=never` + `protocol.https.allow=always`, `core.symlinks=false`, `core.hooksPath=/dev/null`, `--depth 1 --single-branch --no-tags --no-recurse-submodules`, `GIT_TERMINAL_PROMPT=0` and `GIT_LFS_SKIP_SMUDGE=1`.
+- git runs with `protocol.allow=never` + `protocol.https.allow=always`, `core.symlinks=false`, `core.hooksPath=/dev/null`, `http.followRedirects=false`, `--depth 1 --single-branch --no-tags --no-recurse-submodules`, `GIT_TERMINAL_PROMPT=0` and `GIT_LFS_SKIP_SMUDGE=1`.
 - A clone with no package.json, README, CLAUDE.md, AGENTS.md, pyproject.toml, go.mod, Cargo.toml, `.kiro` or `.claude` is discarded.
 - The clone is a read-only diagnosis subject. Nothing is pushed or sent back to the source.
 

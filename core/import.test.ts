@@ -223,6 +223,7 @@ test("importRepository shallow-clones into a direct child of the imports area an
       "protocol.https.allow=always",
       "core.symlinks=false",
       "core.hooksPath=/dev/null",
+      "http.followRedirects=false",
       "--depth",
       "--no-recurse-submodules",
       "--",
@@ -780,4 +781,16 @@ test("CLI rejects a malformed --nonce and echoes a valid one in the failure line
   } finally {
     s.cleanup();
   }
+});
+
+test("the clone never follows HTTP redirects (config set before the clone subcommand)", () => {
+  const args = cloneArgs(URL, "/tmp/wall-doctor-imports/patient-0123abcd");
+  const at = args.indexOf("http.followRedirects=false");
+  assert.ok(at > 0, "http.followRedirects=false missing");
+  assert.equal(args[at - 1], "-c");
+  assert.ok(at < args.indexOf("clone"));
+  assert.equal(
+    args.filter((a) => a.startsWith("http.followRedirects")).length,
+    1,
+  );
 });
