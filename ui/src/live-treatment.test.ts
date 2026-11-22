@@ -222,7 +222,8 @@ test("start creates a diagnostician slot and sends the prompt; the dry run shows
   const body = create.body as { name: string; agent: string };
   assert.equal(body.agent, "diagnostician");
   assert.match(body.name, /^wall-doctor-live-\d+$/);
-  const send = calls.find((c) => c.path === "/api/chat")!;
+  // the JSON receipt, never the bare SSE send (see live-binding.test.ts)
+  const send = calls.find((c) => c.path === "/api/chat?ws=1")!;
   assert.match(
     String((send.body as { message: string }).message),
     /--copy-to \/tmp\/wd-copy/,

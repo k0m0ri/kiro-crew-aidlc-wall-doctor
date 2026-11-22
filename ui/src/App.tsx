@@ -17,6 +17,7 @@ import { createGateway } from "./gateway";
 import {
   PANEL_STATUS_VIEW,
   createLiveTreatment,
+  storageDraftStore,
   storageSessionStore,
   validateConfig,
   type LiveConfig,
@@ -1446,9 +1447,16 @@ function GatewayPanel({
   live: LiveTreatment;
   imp?: ImportProps;
 }) {
+  // The fields survive a remount through the page's Web Storage where the host
+  // allows it; a bound session's own paths win (below).
+  const [draft] = useState(() => storageDraftStore(storageOrNull()));
   const [cfg, setCfg] = useState<LiveConfig>(
-    state.config ?? { appDir: "", target: "", copyDir: "" },
+    () =>
+      state.config ?? draft.load() ?? { appDir: "", target: "", copyDir: "" },
   );
+  useEffect(() => {
+    draft.save(cfg);
+  }, [draft, cfg]);
   // A session picked up again after a reload brings its paths back.
   const [seenConfig, setSeenConfig] = useState(state.config);
   if (state.config !== seenConfig) {
@@ -1519,17 +1527,26 @@ function GatewayPanel({
       <div style={{ marginTop: 12 }}>
         <Btn
           onClick={() => void live.start(cfg)}
-          disabled={!filled || errors.length > 0 || state.phase === "starting"}
+          disabled={!filled || errors.length > 0 || state.phase !== "idle"}
         >
-          {state.phase === "active"
-            ? "Start a new session"
+          {state.phase === "starting"
+            ? "Starting…"
             : "Start diagnostician session"}
         </Btn>
+        {state.phase === "active" && (
+          <Muted style={{ display: "inline", marginLeft: 10 }}>
+            One session per live entry: Discard it to start another.
+          </Muted>
+        )}
       </div>
       {state.slot && (
         <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
           Session: {state.slot}
-          {state.reattached ? " (picked up again after a reload)" : ""}
+          {state.reattachSource === "saved"
+            ? " (picked up again from this page's saved record)"
+            : state.reattachSource === "gateway"
+              ? " (found again in the Gateway session list)"
+              : ""}
           {state.stats
             ? ` · last read: ${state.stats.rows} rows, ${state.stats.permissionRows} approval rows (${state.stats.pendingRows} open)`
             : ""}

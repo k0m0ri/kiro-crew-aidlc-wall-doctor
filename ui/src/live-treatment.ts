@@ -4,6 +4,7 @@
 // (tested in node); every Gateway call goes through ./gateway.ts.
 import {
   DIAGNOSTICIAN_AGENT,
+  SendError,
   historyStats,
   isToolOutputRow,
   mergePending,
@@ -84,13 +85,18 @@ export function targetName(path: string): string {
   return parts.at(-1) ?? path;
 }
 
+const PROMPT_HEAD = "Wall Doctor live treatment, started from the dashboard.";
+const PATIENT_LINE = "- Patient repository (read-only, never modify it): ";
+const COPY_LINE =
+  "- Treatment copy directory (the only place a treatment is applied): ";
+
 /** The instructions sent as the session's first message. */
 export function buildPrompt(c: LiveConfig): string {
   return [
-    `Wall Doctor live treatment, started from the dashboard. You are the ${OPERATOR_LABEL}. Follow these steps exactly.`,
+    `${PROMPT_HEAD} You are the ${OPERATOR_LABEL}. Follow these steps exactly.`,
     "",
-    `- Patient repository (read-only, never modify it): ${norm(c.target)}`,
-    `- Treatment copy directory (the only place a treatment is applied): ${norm(c.copyDir)}`,
+    `${PATIENT_LINE}${norm(c.target)}`,
+    `${COPY_LINE}${norm(c.copyDir)}`,
     "",
     "1. Run exactly this command. It is a dry run: it diagnoses the patient read-only, prints the adoption diagnosis, and lists the treatment proposals (t1, t2, ...). Nothing is copied or applied.",
     `   ${treatCommand(c)}`,
@@ -102,6 +108,65 @@ export function buildPrompt(c: LiveConfig): string {
     "",
     "Rules: run no shell command other than these two. Never modify the patient repository. Never push, open pull requests or issues, or send anything to an external service.",
   ].join("\n");
+}
+
+/**
+ * The paths of a prompt this panel sent (buildPrompt), or null for any other
+ * text. Only the `user` row the panel itself wrote is read: a command the agent
+ * proposes never supplies the paths, so it cannot widen what is approvable.
+ */
+export function configFromPrompt(text: string): LiveConfig | null {
+  if (!text.includes(PROMPT_HEAD)) return null;
+  const m =
+    /^\s*npm --prefix (\S+) run treat -- (\S+) --copy-to (\S+)\s*$/m.exec(text);
+  if (!m) return null;
+  const c: LiveConfig = { appDir: m[1]!, target: m[2]!, copyDir: m[3]! };
+  if (validateConfig(c).length > 0) return null;
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  if (
+    !lines.includes(`${PATIENT_LINE}${c.target}`) ||
+    !lines.includes(`${COPY_LINE}${c.copyDir}`)
+  )
+    return null;
+  return c;
+}
+
+/** The paths of the newest panel prompt among a slot's `user` rows. */
+export function configFromRows(rows: HistoryRow[]): LiveConfig | null {
+  for (let k = rows.length - 1; k >= 0; k--) {
+    const r = rows[k]!;
+    if (r.role !== "user") continue;
+    const c = configFromPrompt(r.content);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** Slot name prefix of a session this panel starts (`wall-doctor-live-<ms>`). */
+export const LIVE_SLOT_PREFIX = "wall-doctor-live-";
+
+const strOf = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/**
+ * Sessions in the slot list that this panel may have started, newest first:
+ * a `wall-doctor-live-<ms>` key, an agent that is the diagnostician (when the
+ * row names one), and not discarded here. Each candidate is still checked
+ * against its history (configFromRows) before the panel binds to it.
+ */
+export function liveSessionCandidates(
+  slots: Record<string, unknown>[],
+  dismissed: ReadonlySet<string> = new Set(),
+): { slot: string; ms: number }[] {
+  const out: { slot: string; ms: number }[] = [];
+  for (const r of slots) {
+    const slot = strOf(r.key) || strOf(r.slot);
+    if (!slot.startsWith(LIVE_SLOT_PREFIX) || dismissed.has(slot)) continue;
+    const agent = strOf(r.agent);
+    if (agent && !agent.includes(DIAGNOSTICIAN_AGENT)) continue;
+    const ms = Number(slot.slice(LIVE_SLOT_PREFIX.length));
+    out.push({ slot, ms: Number.isFinite(ms) ? ms : 0 });
+  }
+  return out.sort((a, b) => b.ms - a.ms);
 }
 
 // --- Commands the agent asks to run -----------------------------------------
@@ -504,8 +569,10 @@ export interface LiveState {
   ignoredDiagnoses: number;
   /** When this page started the session (ISO). */
   startedAt?: string;
-  /** True when the session was picked up again from the saved record after a reload. */
+  /** True when the session was picked up again on mount (not started by this page instance). */
   reattached: boolean;
+  /** Where it was picked up from: the saved record, or the Gateway's slot list and history. */
+  reattachSource?: "saved" | "gateway";
   /** What the last history read held (for device checks). */
   stats?: HistoryStats;
   deciding?: string;
@@ -554,9 +621,30 @@ export interface SessionStore {
   load(): SavedSession | null;
   save(s: SavedSession): void;
   clear(): void;
+  /** Slots discarded here: never picked up again from the Gateway's slot list. */
+  dismissed(): string[];
+  dismiss(slot: string): void;
 }
 
 export const SESSION_STORE_KEY = "kiro-crew-aidlc-wall-doctor.live-session.v1";
+export const DISMISSED_STORE_KEY =
+  "kiro-crew-aidlc-wall-doctor.live-dismissed.v1";
+export const DRAFT_STORE_KEY = "kiro-crew-aidlc-wall-doctor.live-form.v1";
+/** How many discarded slot keys are kept (oldest dropped first). */
+const DISMISSED_MAX = 50;
+
+function parseDismissed(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const j: unknown = JSON.parse(raw);
+    return isStrs(j) ? j.filter((s) => s.startsWith(LIVE_SLOT_PREFIX)) : [];
+  } catch {
+    return [];
+  }
+}
+
+const withDismissed = (list: string[], slot: string) =>
+  [...list.filter((s) => s !== slot), slot].slice(-DISMISSED_MAX);
 
 /** Validate a stored record; anything else is ignored (and never acted on). */
 export function parseSavedSession(raw: unknown): SavedSession | null {
@@ -619,6 +707,7 @@ export function parseSavedSession(raw: unknown): SavedSession | null {
 export function storageSessionStore(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
   key = SESSION_STORE_KEY,
+  dismissedKey = DISMISSED_STORE_KEY,
 ): SessionStore {
   return {
     load() {
@@ -642,11 +731,31 @@ export function storageSessionStore(
         // nothing kept
       }
     },
+    dismissed() {
+      try {
+        return storage ? parseDismissed(storage.getItem(dismissedKey)) : [];
+      } catch {
+        return [];
+      }
+    },
+    dismiss(slot) {
+      try {
+        if (!storage) return;
+        const list = parseDismissed(storage.getItem(dismissedKey));
+        storage.setItem(
+          dismissedKey,
+          JSON.stringify(withDismissed(list, slot)),
+        );
+      } catch {
+        // storage blocked: a later mount may find the session again
+      }
+    },
   };
 }
 
 export const memorySessionStore = (): SessionStore => {
   let v: SavedSession | null = null;
+  let gone: string[] = [];
   return {
     load: () => v,
     save: (x) => {
@@ -655,8 +764,56 @@ export const memorySessionStore = (): SessionStore => {
     clear: () => {
       v = null;
     },
+    dismissed: () => [...gone],
+    dismiss: (slot) => {
+      gone = withDismissed(gone, slot);
+    },
   };
 };
+
+// --- Form draft ---------------------------------------------------------------
+
+/** The three path fields as typed, kept so a remount does not empty the form. */
+export interface DraftStore {
+  load(): LiveConfig | null;
+  save(c: LiveConfig): void;
+}
+
+/** A draft over Web Storage; every failure degrades to "nothing kept". */
+export function storageDraftStore(
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
+  key = DRAFT_STORE_KEY,
+): DraftStore {
+  return {
+    load() {
+      try {
+        const raw = storage?.getItem(key);
+        if (typeof raw !== "string") return null;
+        const o = obj(JSON.parse(raw));
+        const ok = (v: unknown): v is string =>
+          typeof v === "string" && v.length <= 4096;
+        if (!o || !ok(o.appDir) || !ok(o.target) || !ok(o.copyDir)) return null;
+        return { appDir: o.appDir, target: o.target, copyDir: o.copyDir };
+      } catch {
+        return null;
+      }
+    },
+    save(c) {
+      try {
+        storage?.setItem(
+          key,
+          JSON.stringify({
+            appDir: c.appDir,
+            target: c.target,
+            copyDir: c.copyDir,
+          }),
+        );
+      } catch {
+        // storage full or blocked: the form lives for this mount only
+      }
+    },
+  };
+}
 
 export const approvalKey = (a: { id: string; mid: string }) =>
   `${a.id}#${a.mid}`;
@@ -769,6 +926,7 @@ const SESSION_RESET = {
   ignoredDiagnoses: 0,
   startedAt: undefined,
   reattached: false,
+  reattachSource: undefined,
   stats: undefined,
   deciding: undefined,
   error: undefined,
@@ -792,6 +950,7 @@ export function createLiveTreatment(
     state = { ...state, ...patch };
     for (const fn of subs) fn();
   };
+  const phaseNow = (): LiveState["phase"] => state.phase;
   /** Keys of decisions read back from the saved record (not sent from this page instance). */
   let restored = new Set<string>();
   const persist = () => {
@@ -911,6 +1070,57 @@ export function createLiveTreatment(
     await refresh();
   };
 
+  /**
+   * On mount, bind to the session this panel started earlier: the saved
+   * record when the slot list still has it (or names no other candidate),
+   * else the newest `wall-doctor-live-*` slot whose history holds a prompt
+   * this panel sent, with the paths read back from that prompt. Never creates
+   * a session.
+   */
+  const reattach = async (slots: Record<string, unknown>[]) => {
+    if (!gateway) return;
+    const saved = store.load();
+    const dismissed = new Set(store.dismissed());
+    const listed = new Set(slots.map((r) => strOf(r.key) || strOf(r.slot)));
+    const candidates = liveSessionCandidates(slots, dismissed);
+    const bindSaved = (s: SavedSession) => {
+      restored = new Set(s.decisions.map((d) => d.key));
+      set({
+        phase: "active",
+        slot: s.slot,
+        config: s.config,
+        startedAt: s.startedAt,
+        decisions: s.decisions,
+        reattached: true,
+        reattachSource: "saved",
+      });
+    };
+    if (saved && (listed.has(saved.slot) || candidates.length === 0)) {
+      bindSaved(saved);
+      return;
+    }
+    for (const c of candidates.slice(0, 3)) {
+      const rows = await gateway.readHistory(c.slot).catch(() => null);
+      const config = rows ? configFromRows(rows) : null;
+      if (!config) continue;
+      // something else bound the panel meanwhile
+      if (state.phase !== "idle") return;
+      restored = new Set();
+      set({
+        phase: "active",
+        slot: c.slot,
+        config,
+        startedAt: new Date(c.ms > 0 ? c.ms : now().getTime()).toISOString(),
+        decisions: [],
+        reattached: true,
+        reattachSource: "gateway",
+      });
+      persist();
+      return;
+    }
+    if (saved) bindSaved(saved);
+  };
+
   return {
     getState: () => state,
     subscribe(fn) {
@@ -919,29 +1129,24 @@ export function createLiveTreatment(
     },
     async connect() {
       if (!gateway) return;
+      let slots: Record<string, unknown>[];
       try {
-        await gateway.probe();
-        set({ connection: "connected", connectionError: undefined });
+        // The slot list doubles as the reachability check.
+        slots = await gateway.listSlots();
       } catch (e) {
         set({ connection: "unavailable", connectionError: message(e) });
         return;
       }
-      if (state.phase !== "idle") return;
-      const saved = store.load();
-      if (!saved) return;
-      restored = new Set(saved.decisions.map((d) => d.key));
-      set({
-        phase: "active",
-        slot: saved.slot,
-        config: saved.config,
-        startedAt: saved.startedAt,
-        decisions: saved.decisions,
-        reattached: true,
-      });
-      await refresh();
+      // "connected" (which enables Start) only after the pick-up below, so a
+      // remount can never start a second session beside the one it finds.
+      if (state.phase === "idle") await reattach(slots);
+      set({ connection: "connected", connectionError: undefined });
+      if (state.phase === "active") await refresh();
     },
     async start(c) {
       if (!gateway || state.connection !== "connected") return;
+      // One session per live entry: Discard it first.
+      if (state.phase !== "idle") return;
       const errors = validateConfig(c);
       if (errors.length > 0) {
         set({ error: errors.join("; ") });
@@ -949,20 +1154,47 @@ export function createLiveTreatment(
       }
       restored = new Set();
       set({ ...SESSION_RESET, phase: "starting", config: c });
+      const at = now();
       try {
-        const at = now();
-        const slot = await gateway.startSession(
-          `wall-doctor-live-${at.getTime()}`,
+        await gateway.startSession(
+          `${LIVE_SLOT_PREFIX}${at.getTime()}`,
           DIAGNOSTICIAN_AGENT,
           buildPrompt(c),
+          (slot) => {
+            // discarded while the slot was being created: keep nothing
+            if (state.phase !== "starting") return;
+            // Bound before the prompt is sent, so the panel follows the
+            // session (status, approvals, saved record) from its first row.
+            set({ phase: "active", slot, startedAt: at.toISOString() });
+            persist();
+          },
         );
-        // discarded while the session was being created: keep nothing
-        if (state.phase !== "starting") return;
-        set({ phase: "active", slot, startedAt: at.toISOString() });
-        persist();
       } catch (e) {
-        set({ phase: "idle", error: `Session not started: ${message(e)}` });
-        return;
+        const slot = e instanceof SendError ? e.slot : undefined;
+        if (slot === undefined || state.slot !== slot) {
+          // (read through a call: `set` changed the phase since the guard above)
+          if (phaseNow() === "starting")
+            set({ phase: "idle", error: `Session not started: ${message(e)}` });
+          return;
+        }
+        if (e instanceof SendError && e.status !== undefined) {
+          // The Gateway refused the prompt: the session holds nothing to follow.
+          store.clear();
+          store.dismiss(slot);
+          set({
+            ...SESSION_RESET,
+            pending: [],
+            proposals: [],
+            decisions: [],
+            error: `Session not started: ${message(e)}`,
+          });
+          return;
+        }
+        // No readable answer: the prompt may have been delivered. Stay bound;
+        // the history read below tells.
+        set({
+          error: `The prompt's receipt could not be read (${message(e)}); following the session.`,
+        });
       }
       await refresh();
     },
@@ -971,6 +1203,7 @@ export function createLiveTreatment(
     reject: (key) => decide(key, "rejected"),
     discard() {
       restored = new Set();
+      if (state.slot) store.dismiss(state.slot);
       store.clear();
       set({ ...SESSION_RESET, pending: [], proposals: [], decisions: [] });
     },
