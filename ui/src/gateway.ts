@@ -7,8 +7,16 @@
 // the docs point to (paths below). All calls sit under "/api/chat" (app.json):
 //   GET  /api/chat/slots                  listSlots(): array of slot rows
 //   POST /api/chat/slots                  createSlot(name, agent): a slot row with `key`
-//   POST /api/chat                        sendMessage(slot, message)
+//   POST /api/chat?ws=1                   sendMessage(slot, message): a JSON receipt
 //   GET  /api/chat/slots/{slot}?limit=N   getSlotHistory(slot): `{messages, total}`
+// The bare `POST /api/chat` answers with an SSE stream that ends only when the
+// turn ends (dashboard/chat_api/chat_send.py api_chat), and the scoped client's
+// `post` reads the whole body before it resolves (app-sdk/scopedApi.ts
+// jsonFetch). A turn that waits on an approval therefore kept that promise open
+// for the whole session: the panel never learned its slot (Issues #72, #71).
+// `?ws=1` selects the JSON receipt instead (chat_send.py `ws_mode`; the SDK's
+// own embed send uses it, app-sdk/appSendWire.ts). The scoped path check reads
+// only the pathname, so `/api/chat` in app.json still covers it.
 //   POST /api/chat/slots/{slot}/approve   approveAction / rejectAction(slot, task)
 // The docs say an app reads a slot's pending requests from its history (the
 // global GET /api/approvals list carries background approvals only, empty for an
@@ -46,7 +54,8 @@ export const HISTORY_LIMIT = 200;
 
 export const GATEWAY_PATHS = {
   slots: "/api/chat/slots",
-  send: "/api/chat",
+  /** JSON receipt, not the SSE stream (see the header). */
+  send: "/api/chat?ws=1",
   slot: (slot: string) => `/api/chat/slots/${encodeURIComponent(slot)}`,
   approve: (slot: string) =>
     `/api/chat/slots/${encodeURIComponent(slot)}/approve`,
@@ -92,8 +101,22 @@ export type Decision = "approved" | "rejected";
 export interface Gateway {
   /** Cheap reachability check; throws when the Gateway cannot be used. */
   probe(): Promise<void>;
-  /** createSlot(name, agent) then sendMessage(slot, prompt); resolves to the slot key. */
-  startSession(name: string, agent: string, prompt: string): Promise<string>;
+  /**
+   * createSlot(name, agent) then sendMessage(slot, prompt); resolves to the
+   * slot key once the send is accepted. `onCreated` runs with the key as soon
+   * as the slot exists, before the send, so a caller can bind to the session
+   * even when the send fails or its receipt is late. A send failure rejects
+   * with a SendError that carries the slot.
+   */
+  startSession(
+    name: string,
+    agent: string,
+    prompt: string,
+    /** Returning `false` abandons the session: the prompt is not sent. */
+    onCreated?: (slot: string) => boolean | void,
+  ): Promise<string>;
+  /** The slot rows `GET /api/chat/slots` returns (for an app: its own slots). */
+  listSlots(): Promise<Record<string, unknown>[]>;
   readHistory(slot: string): Promise<HistoryRow[]>;
   /** This slot's row from the slot list (null when it is not listed). */
   readSlotRow(slot: string): Promise<Record<string, unknown> | null>;
@@ -224,18 +247,34 @@ export function pendingApprovals(
   return out;
 }
 
-/** This slot's row in a `GET /api/chat/slots` body (an array; `{slots: [...]}` tolerated). */
+/** The rows of a `GET /api/chat/slots` body (an array; `{slots: [...]}` tolerated). */
+export function slotRows(body: unknown): Record<string, unknown>[] {
+  const list = Array.isArray(body) ? body : record(body).slots;
+  return Array.isArray(list) ? list.map(record) : [];
+}
+
+/** This slot's row in a `GET /api/chat/slots` body. */
 export function slotRowOf(
   body: unknown,
   slot: string,
 ): Record<string, unknown> | null {
-  const list = Array.isArray(body) ? body : record(body).slots;
-  if (!Array.isArray(list)) return null;
-  for (const x of list) {
-    const r = record(x);
+  for (const r of slotRows(body))
     if (str(r.key) === slot || str(r.slot) === slot) return r;
-  }
   return null;
+}
+
+/** The send of a session's first message failed after its slot was created. */
+export class SendError extends Error {
+  readonly slot: string;
+  /** The Gateway answered with this HTTP status (it refused the send); undefined when no answer was read. */
+  readonly status?: number;
+  constructor(slot: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "SendError";
+    this.slot = slot;
+    const s = record(cause).status;
+    if (typeof s === "number") this.status = s;
+  }
 }
 
 /**
@@ -338,11 +377,19 @@ export function createGateway(api: ApiClient): Gateway {
     async probe() {
       await api.get(GATEWAY_PATHS.slots);
     },
-    async startSession(name, agent, prompt) {
+    async startSession(name, agent, prompt, onCreated) {
       const created = await api.post(GATEWAY_PATHS.slots, { name, agent });
       const slot = slotKeyOf(created, name);
-      await api.post(GATEWAY_PATHS.send, { slot, message: prompt, agent });
+      if (onCreated?.(slot) === false) return slot;
+      try {
+        await api.post(GATEWAY_PATHS.send, { slot, message: prompt, agent });
+      } catch (e) {
+        throw new SendError(slot, e);
+      }
       return slot;
+    },
+    async listSlots() {
+      return slotRows(await api.get(GATEWAY_PATHS.slots));
     },
     async readSlotRow(slot) {
       return slotRowOf(await api.get(GATEWAY_PATHS.slots), slot);

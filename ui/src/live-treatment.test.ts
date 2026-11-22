@@ -128,6 +128,8 @@ function fakeGateway(
   const calls: { method: string; path: string; body?: unknown }[] = [];
   const executed: string[] = [];
   let n = 0;
+  // The Gateway lists a slot once it exists (a saved record binds only then).
+  let created = false;
   const ask = (command: string) => {
     n++;
     rows.push({
@@ -143,7 +145,8 @@ function fakeGateway(
   const api: ApiClient = {
     async get<T>(path: string) {
       calls.push({ method: "GET", path });
-      if (path === GATEWAY_PATHS.slots) return [] as T;
+      if (path === GATEWAY_PATHS.slots)
+        return (created ? [{ key: "s1", agent: "diagnostician" }] : []) as T;
       if (path.startsWith(GATEWAY_PATHS.slot("s1")))
         return { key: "s1", messages: structuredClone(rows) } as T;
       throw new Error(`API 404: ${path}`);
@@ -151,7 +154,10 @@ function fakeGateway(
     async post<T>(path: string, body?: unknown) {
       calls.push({ method: "POST", path, body });
       const b = body as Record<string, unknown>;
-      if (path === GATEWAY_PATHS.slots) return { key: "s1" } as T;
+      if (path === GATEWAY_PATHS.slots) {
+        created = true;
+        return { key: "s1" } as T;
+      }
       if (path === GATEWAY_PATHS.send) {
         rows.push({ role: "user", content: String(b.message), meta: {} });
         if (!opts.silent) ask(opts.firstCommand ?? treatCommand(CFG));
@@ -222,7 +228,8 @@ test("start creates a diagnostician slot and sends the prompt; the dry run shows
   const body = create.body as { name: string; agent: string };
   assert.equal(body.agent, "diagnostician");
   assert.match(body.name, /^wall-doctor-live-\d+$/);
-  const send = calls.find((c) => c.path === "/api/chat")!;
+  // the JSON receipt, never the bare SSE send (see live-binding.test.ts)
+  const send = calls.find((c) => c.path === "/api/chat?ws=1")!;
   assert.match(
     String((send.body as { message: string }).message),
     /--copy-to \/tmp\/wd-copy/,
