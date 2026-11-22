@@ -5,7 +5,7 @@ Imported projects go under the wall-doctor Bot's weekly watch after their one-sh
 - **Dashboard → Bot:** the watch registry `~/.wall-doctor/watch.json`. The dashboard writes it through a pinned CLI; the Bot only reads it.
 - **Bot → dashboard:** the check-in inbox `~/.wall-doctor/checkins/`. The Bot's worker writes one record per watched project per check-in through a pinned CLI; the dashboard lists it through another.
 
-This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent config (`agents/diagnostician.json`) and `docs/bot-setup.md` are unchanged; they wait for the open owner decision listed at the end.
+This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent's allowed commands were added afterwards (Issue #118, [below](#agent-allowed-commands-issue-118)).
 
 ## Layout
 
@@ -204,8 +204,38 @@ Every page-side command (`list-checkins`, `watch list`, `watch set`, `watch add`
 
 The Bot's `npm run record-checkin -- <target>` is approved manually in the Bot thread at each weekly check-in, one approval per watched project. The Bot has no auto-approvals. Page-side commands each show one approval card on the dashboard, as above.
 
+## Agent allowed commands (Issue #118)
+
+The diagnostician reads the commands it may run from its prompt in `agents/diagnostician.json` (the Bot gets the same text when the agent is added as its ability). Until Issue #118 that prompt listed only `treat`, `import-repo` and `list-imports`, so the agent refused the Bot-watch commands the page pins.
+
+Device evidence, 2026-11-23, app at main `3774000`:
+
+- The Delete flow's session ended with: "I didn't run it. remove-import isn't one of the commands I'm allowed to run."
+- A check-in listing session the same night ended with: "I didn't run it. list-checkins isn't one of the shell commands I'm allowed to run." The same `list-checkins` command and the watch commands ran in other sessions, so the refusal depended on the model's reading of a prompt that did not list them.
+
+The prompt now lists every Wall Doctor npm script the product can ask the agent to run, each only in the Wall Doctor checkout the session names (`npm --prefix <checkout> run <script> -- <args>` or `cd <checkout> && npm run <script> -- <args>`) and only as the exact command the session gives:
+
+| Command | Who asks |
+| --- | --- |
+| `npm run evaluate -- <targetRepoPath>` | a human in a direct chat (read-only evaluation) |
+| `npm run treat -- <target> --copy-to <copyDir>` | Live panel (dry run) |
+| `npm run treat -- <target> --copy-to <copyDir> --approve <ids>` | Live panel (applies to the copy) |
+| `npm run import-repo -- <https-url> --nonce <hex>` | Live panel import |
+| `npm run list-imports -- --nonce <hex>` | Live panel imports listing |
+| `npm run list-checkins -- --nonce <hex>` | Check for Bot results |
+| `npm run record-checkin -- <targetRepoPath>` | the Bot's weekly check-in (approved in the Bot thread) |
+| `npm run watch -- list --nonce <hex>` | Load watch state |
+| `npm run watch -- add <path> --diagnosed-at <iso> --nonce <hex>` | Register for Bot watch |
+| `npm run watch -- set <projectKey> --watched true\|false --nonce <hex>` | Opt out / opt in |
+| `npm run watch -- remove <projectKey> --nonce <hex>` | a human on the host (the page never asks) |
+| `npm run remove-import -- <importPath> --nonce <hex>` | Delete |
+
+Nothing else changed: `tools` is still `read`, `grep`, `glob`, `shell`; `allowedTools` is still `read`, `grep`, `glob`, so every one of these commands still waits for a human approval. No other script, directory or tool is allowed. The pinned shapes, the CLIs and the page's classifiers are unchanged.
+
+Drift guard: `ui/src/agent-allowance.test.ts` reads the real `agents/diagnostician.json`, `package.json` and UI sources. It runs the real builders (`pinnedCommand` for every `PinnedRequest` kind, `listCommand`, `importCommand`, `treatCommand` with and without `--approve`) and checks each script, watch subcommand and flag against the prompt's allowed forms. It also scans every non-test file in `ui/src` for `npm --prefix ${...} run SCRIPT` and `script: "SCRIPT"` so a new builder cannot skip the check, pins the allowed set to exactly the eight scripts above (each a `node core/*.ts` script in `package.json`), and checks that shell is still not in `allowedTools`.
+
 ## Still open
 
 - **Owner decision 3:** responsibilities scope (all three, or a subset). There is no per-project `responsibilities` field; a subset would come as `watch@2`.
-- **Agent config and Bot charter:** listing the new commands in `agents/diagnostician.json` and the charter text in `docs/bot-setup.md` wait for decision 3. That is a permission change and gets its own review. (Decision 2, the approval cost, is settled: one page-side card per command, and manual Bot-thread approval of `record-checkin`, above.)
+- **Bot charter:** the Bot's Goal text in `docs/bot-setup.md` (and its heartbeat and schedules) waits for decision 3. The agent's allowed commands are no longer open ([Issue #118](#agent-allowed-commands-issue-118)). (Decision 2, the approval cost, is settled: one page-side card per command, and manual Bot-thread approval of `record-checkin`, above.)
 - **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; the listing line's size through history; the page-side watch and delete runs on a real Gateway.

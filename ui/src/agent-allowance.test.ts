@@ -1,0 +1,163 @@
+// Drift guard for the diagnostician's allowed commands (Issue #118).
+//
+// On device (2026-11-23, main 3774000) the agent refused two pinned commands
+// the page asked it to run: "remove-import isn't one of the commands I'm
+// allowed to run" and "list-checkins isn't one of the shell commands I'm
+// allowed to run". The page's builders had gained the Bot-watch commands, but
+// the agent's prompt (agents/diagnostician.json, where it reads its allowed
+// commands from) still listed only treat, import-repo and list-imports.
+//
+// This test reads the real agent config and the real UI builder sources (no
+// copies) and fails when a pinned npm script the page can emit, or a watch
+// subcommand or flag it passes, is missing from the agent's allowed commands.
+// It also fails when the allowance names anything that is not one of this
+// repository's own Wall Doctor CLI scripts, or when shell stops needing
+// approval.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { pinnedCommand, type PinnedRequest } from "./watch.ts";
+import { listCommand } from "./live-imports-list.ts";
+import { importCommand } from "./live-import.ts";
+import { treatCommand } from "./live-treatment.ts";
+
+const ROOT = join(import.meta.dirname, "..", "..");
+const UI_SRC = import.meta.dirname;
+
+const agent = JSON.parse(
+  readFileSync(join(ROOT, "agents", "diagnostician.json"), "utf8"),
+) as { prompt: string; tools: string[]; allowedTools: string[] };
+const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+  scripts: Record<string, string>;
+};
+
+/** Each allowed command in the prompt: `npm run SCRIPT -- ARGS`. */
+const allowed = [
+  ...agent.prompt.matchAll(/`npm run ([a-z][a-z-]*) -- ([^`]*)`/g),
+].map((m) => ({ script: m[1]!, args: m[2]!.split(/\s+/).filter(Boolean) }));
+const allowedScripts = new Set(allowed.map((a) => a.script));
+
+/** `npm --prefix APP run SCRIPT -- ARGS` → script and args. */
+function parse(cmd: string): { script: string; args: string[] } {
+  const m = /^npm --prefix \S+ run ([a-z][a-z-]*) -- (.+)$/.exec(cmd);
+  assert.ok(m, `not a pinned npm command: ${cmd}`);
+  return { script: m[1]!, args: m[2]!.split(" ") };
+}
+
+/** The flags (`--x`) and, for watch, the subcommand an emitted command needs allowed. */
+function assertAllowed(cmd: string): void {
+  const { script, args } = parse(cmd);
+  assert.ok(
+    allowedScripts.has(script),
+    `the page emits "npm run ${script}" but agents/diagnostician.json does not allow it: ${cmd}`,
+  );
+  const forms = allowed.filter((a) => a.script === script);
+  const sub = script === "watch" ? args[0] : undefined;
+  const matching = sub ? forms.filter((f) => f.args[0] === sub) : forms;
+  assert.ok(
+    matching.length > 0,
+    `the page emits "npm run watch -- ${sub}" but the agent does not allow that subcommand`,
+  );
+  for (const flag of args.filter((a) => a.startsWith("--"))) {
+    assert.ok(
+      matching.some((f) => f.args.includes(flag)),
+      `the page passes ${flag} to "npm run ${script}${sub ? ` -- ${sub}` : ""}" but the agent's allowed form does not: ${cmd}`,
+    );
+  }
+}
+
+const APP = "/Users/u/src/kiro-crew-aidlc-wall-doctor";
+const NONCE = "0123456789abcdef0123456789abcdef";
+
+test("every pinned command the page builds is in the agent's allowed commands", () => {
+  const requests: PinnedRequest[] = [
+    {
+      kind: "watch-add",
+      path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
+      diagnosedAt: "2026-11-23T00:00:00.000Z",
+    },
+    { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: false },
+    { kind: "watch-list" },
+    { kind: "list-checkins" },
+    {
+      kind: "remove-import",
+      path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
+    },
+  ];
+  const cmds = [
+    ...requests.map((r) => pinnedCommand(APP, r, NONCE)),
+    listCommand(APP, NONCE),
+    importCommand(APP, "https://github.com/o/foo", NONCE),
+    treatCommand({ appDir: APP, target: "/Users/u/p", copyDir: "/tmp/c" }),
+    treatCommand({ appDir: APP, target: "/Users/u/p", copyDir: "/tmp/c" }, [
+      "t1",
+      "t2",
+    ]),
+  ];
+  for (const c of cmds) {
+    assert.notEqual(c, "", "a builder refused the sample request");
+    assertAllowed(c);
+  }
+});
+
+test("every npm script the UI sources can emit is allowed (catches new builders)", () => {
+  const sources = readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
+    .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
+  const emitted = new Map<string, string>();
+  for (const [file, text] of sources) {
+    // Template-literal builders: `npm --prefix ${...} run SCRIPT`.
+    for (const m of text.matchAll(
+      /npm --prefix \$\{[^}]*\} run ([a-z][a-z-]*)/g,
+    ))
+      emitted.set(m[1]!, file);
+    // Table builders (watch.ts pinnedArgs): `script: "SCRIPT"`.
+    for (const m of text.matchAll(/\bscript: "([a-z][a-z-]*)"/g))
+      emitted.set(m[1]!, file);
+  }
+  // Non-vacuous: the scan must find the builders it guards.
+  for (const s of [
+    "treat",
+    "import-repo",
+    "list-imports",
+    "list-checkins",
+    "watch",
+    "remove-import",
+  ])
+    assert.ok(emitted.has(s), `scan no longer finds the ${s} builder`);
+  for (const [script, file] of emitted)
+    assert.ok(
+      allowedScripts.has(script),
+      `${file} emits "npm run ${script}" but agents/diagnostician.json does not allow it`,
+    );
+});
+
+test("the allowance is exactly this repository's Wall Doctor CLI scripts", () => {
+  assert.deepEqual([...allowedScripts].sort(), [
+    "evaluate",
+    "import-repo",
+    "list-checkins",
+    "list-imports",
+    "record-checkin",
+    "remove-import",
+    "treat",
+    "watch",
+  ]);
+  for (const s of allowedScripts)
+    assert.match(
+      pkg.scripts[s] ?? "",
+      /^node core\/[a-z-]+\.ts$/,
+      `"${s}" is not a Wall Doctor core CLI script in package.json`,
+    );
+  const watchSubs = allowed
+    .filter((a) => a.script === "watch")
+    .map((a) => a.args[0])
+    .sort();
+  assert.deepEqual(watchSubs, ["add", "list", "remove", "set"]);
+});
+
+test("shell still needs a human approval and no tool was added", () => {
+  assert.deepEqual(agent.tools, ["read", "grep", "glob", "shell"]);
+  assert.deepEqual(agent.allowedTools, ["read", "grep", "glob"]);
+});

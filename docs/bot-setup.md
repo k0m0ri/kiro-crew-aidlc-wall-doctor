@@ -13,7 +13,7 @@ The diagnostician agent and diagnosis skill register automatically when the app 
    ```
 
 2. **Turn off every Bot-layer auto-approval, right after creating the Bot, and confirm the list shows 0/39.** This is the most important step. A new Bot starts with all 39 auto-approvals on, which is the same as the old Trust mode. This is a manual step that fails open: if you skip it, the Bot approves everything by itself. Then open Profile → Settings → Permissions and confirm it is Normal.
-3. **Add the agent's abilities.** Open Edit bot → Abilities → Add abilities and choose `diagnostician`. This copies the agent's tools and skill to the Bot, and its instructions become the Bot's instructions. Shell commands still need your approval: only `read`, `grep` and `glob` run without asking, matching the agent's `allowedTools`. Afterwards, check again that the auto-approvals still show 0/39.
+3. **Add the agent's abilities.** Open Edit bot → Abilities → Add abilities and choose `diagnostician`. This copies the agent's tools and skill to the Bot, and its instructions become the Bot's instructions. Shell commands still need your approval: only `read`, `grep` and `glob` run without asking, matching the agent's `allowedTools`. The only shell commands the instructions allow are Wall Doctor's own npm scripts, run in its checkout: `evaluate`, `treat` (dry run and `--approve`), `import-repo`, `list-imports`, `list-checkins`, `record-checkin`, `watch` (`list`, `add`, `set`, `remove`) and `remove-import`; see [Agent allowed commands](bot-watch-notes.md#agent-allowed-commands-issue-118). Afterwards, check again that the auto-approvals still show 0/39.
 4. **Check the schedules.** Open Schedules and confirm that Heartbeat is off and that no schedule exists.
 
 Notes:
