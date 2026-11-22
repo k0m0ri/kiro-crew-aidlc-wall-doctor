@@ -181,7 +181,18 @@ export interface CommandInfo {
   reason: string;
 }
 
-const SHELL_TOOLS = new Set(["shell", "execute_bash", "bash", "run_shell"]);
+// Tool identities that carry a shell command. "run_command" is what the KAS
+// harness reports for the diagnostician's shell actions (device, Crew 0.13.0,
+// Issue #94); the others come from the SDK docs. The tool name alone never
+// makes an action approvable: the command below must still be one of the two
+// treat commands on the configured paths.
+const SHELL_TOOLS = new Set([
+  "shell",
+  "execute_bash",
+  "bash",
+  "run_shell",
+  "run_command",
+]);
 const UNSAFE_CHARS = /[;|&$`<>(){}*?!~'"\\\n\r]/;
 const IDS = /^t\d+(,t\d+)*$/;
 

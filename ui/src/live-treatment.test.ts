@@ -122,6 +122,8 @@ function fakeGateway(
     silent?: boolean;
     /** Text the dry run prints before its proposals. */
     dryRunHead?: string;
+    /** `tool_name` on every permission row (as the Gateway writes it when known). */
+    toolName?: string;
   } = {},
 ) {
   const rows: Row[] = [];
@@ -139,6 +141,7 @@ function fakeGateway(
         approval_id: String(n),
         mid: `m${n}`,
         tool_input: JSON.stringify({ command }),
+        ...(opts.toolName === undefined ? {} : { tool_name: opts.toolName }),
       },
     });
   };
@@ -311,6 +314,86 @@ test("an unexpected command can be rejected but not approved; approve sends noth
   await live.reject(p.key);
   assert.deepEqual(executed, []);
   assert.equal(live.getState().decisions[0]!.decision, "rejected");
+});
+
+// --- Issue #94: the KAS harness reports shell actions as "run_command" --------
+
+test('Issue #94: the exact dry run under tool "run_command" offers Approve and resolves through the Gateway', async () => {
+  const { live, calls, executed } = await started({
+    toolName: "run_command",
+  });
+  let p = live.getState().pending[0]!;
+  assert.equal(p.approval.tool, "run_command");
+  assert.equal(p.approval.input, treatCommand(CFG));
+  assert.equal(p.command.kind, "dry-run");
+  assert.equal(p.command.approvable, true);
+  assert.equal(p.command.reason, "");
+
+  await live.approve(p.key);
+  const decide = calls.filter((c) => c.path === "/api/chat/slots/s1/approve");
+  assert.deepEqual(decide[0]!.body, {
+    action: "approved",
+    origin: "native",
+    request_id: "1",
+    request_mid: "m1",
+  });
+  assert.deepEqual(executed, [treatCommand(CFG)]);
+
+  // the apply command arrives under the same tool and is approvable too
+  p = live.getState().pending[0]!;
+  assert.equal(p.approval.tool, "run_command");
+  assert.equal(p.command.kind, "apply");
+  assert.equal(p.command.approvable, true);
+  await live.approve(p.key);
+  const s = live.getState();
+  assert.equal(executed.length, 2);
+  assert.ok(s.live);
+  assert.equal(s.unboundResults, 0);
+});
+
+test('Issue #94: "run_command" with any other command does not offer Approve; approve sends nothing', async () => {
+  for (const firstCommand of [
+    "git push origin main",
+    "npm run build",
+    `${treatCommand(CFG)} && git push`,
+    `npm --prefix ${CFG.appDir} run treat -- /other --copy-to ${CFG.copyDir}`,
+    `npm --prefix ${CFG.appDir} run treat -- ${CFG.target} --copy-to /elsewhere`,
+    `npm --prefix /evil run treat -- ${CFG.target} --copy-to ${CFG.copyDir}`,
+    `npm run treat -- ${CFG.target} --copy-to ${CFG.copyDir}`,
+  ]) {
+    const { live, calls, executed } = await started({
+      toolName: "run_command",
+      firstCommand,
+    });
+    const p = live.getState().pending[0]!;
+    assert.equal(p.approval.tool, "run_command");
+    assert.equal(p.command.approvable, false, firstCommand);
+    const before = calls.length;
+    await live.approve(p.key);
+    assert.equal(calls.length, before, firstCommand);
+    assert.match(live.getState().error ?? "", /Not approvable/);
+    assert.deepEqual(executed, []);
+  }
+});
+
+test("Issue #94: the exact pinned command under an unknown tool does not offer Approve", async () => {
+  for (const toolName of ["fs_write", "run_commands", "command", "unknown"]) {
+    const { live, calls, executed } = await started({ toolName });
+    const p = live.getState().pending[0]!;
+    assert.equal(p.approval.tool, toolName);
+    assert.equal(p.approval.input, treatCommand(CFG));
+    assert.equal(p.command.approvable, false, toolName);
+    assert.equal(
+      p.command.reason,
+      `Tool "${toolName}" is not the treatment command`,
+    );
+    const before = calls.length;
+    await live.approve(p.key);
+    assert.equal(calls.length, before, toolName);
+    assert.deepEqual(executed, []);
+  }
+  for (const cmd of [treatCommand(CFG), treatCommand(CFG, ["t1", "t2"])])
+    assert.equal(classifyCommand("run_commands", cmd, CFG).approvable, false);
 });
 
 test("a result no dashboard approval explains is not shown as live", () => {

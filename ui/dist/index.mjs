@@ -11428,7 +11428,8 @@ var Pe = /* @__PURE__ */ new Set([
 	"shell",
 	"execute_bash",
 	"bash",
-	"run_shell"
+	"run_shell",
+	"run_command"
 ]), Fe = /[;|&$`<>(){}*?!~'"\\\n\r]/, Ie = /^t\d+(,t\d+)*$/;
 function w(e) {
 	return {
