@@ -16,8 +16,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import {
   IMPORT_FAILED_MARKER,
   IMPORT_LIST_FAILED_MARKER,
@@ -25,9 +25,12 @@ import {
   IMPORT_LIST_SCHEMA,
   IMPORT_MARKER,
   IMPORT_SCHEMA,
+  IMPORTS_DIR_ENV,
+  IMPORTS_DIR_NAME,
   assertImportPath,
   checkRepoUrl,
   cloneArgs,
+  defaultImportsDir,
   discardImport,
   importRepository,
   listImports,
@@ -955,5 +958,52 @@ test("a successful import also lists the imports area with the same nonce", () =
     });
   } finally {
     s.cleanup();
+  }
+});
+
+test("default imports area: stable per-user path under the home directory, not $TMPDIR (Issue #104)", () => {
+  const expected = join(homedir(), ".wall-doctor", IMPORTS_DIR_NAME);
+  assert.equal(defaultImportsDir({}), expected);
+  assert.equal(basename(defaultImportsDir({})), IMPORTS_DIR_NAME);
+  assert.equal(IMPORTS_DIR_NAME, "wall-doctor-imports");
+  // A per-session $TMPDIR (as on the Crew host) does not change the area.
+  assert.equal(
+    defaultImportsDir({ TMPDIR: "/home/u/.kiro/crew/scratch/74f56c94" }),
+    expected,
+  );
+});
+
+test("default imports area: an absolute WALL_DOCTOR_IMPORTS_DIR wins", () => {
+  assert.equal(IMPORTS_DIR_ENV, "WALL_DOCTOR_IMPORTS_DIR");
+  assert.equal(
+    defaultImportsDir({ [IMPORTS_DIR_ENV]: "/srv/wd/wall-doctor-imports" }),
+    "/srv/wd/wall-doctor-imports",
+  );
+});
+
+test("default imports area: an empty or relative WALL_DOCTOR_IMPORTS_DIR is ignored", () => {
+  const expected = join(homedir(), ".wall-doctor", IMPORTS_DIR_NAME);
+  for (const v of [
+    "",
+    "relative/wall-doctor-imports",
+    "./wall-doctor-imports",
+    "~/x",
+  ])
+    assert.equal(defaultImportsDir({ [IMPORTS_DIR_ENV]: v }), expected, v);
+});
+
+test("default imports area: reads process.env when no env is passed", () => {
+  const saved = process.env[IMPORTS_DIR_ENV];
+  try {
+    process.env[IMPORTS_DIR_ENV] = "/srv/wd2/wall-doctor-imports";
+    assert.equal(defaultImportsDir(), "/srv/wd2/wall-doctor-imports");
+    delete process.env[IMPORTS_DIR_ENV];
+    assert.equal(
+      defaultImportsDir(),
+      join(homedir(), ".wall-doctor", IMPORTS_DIR_NAME),
+    );
+  } finally {
+    if (saved === undefined) delete process.env[IMPORTS_DIR_ENV];
+    else process.env[IMPORTS_DIR_ENV] = saved;
   }
 });
