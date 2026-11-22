@@ -38,10 +38,12 @@ import {
   runAdoptionEvaluation,
 } from "./adoption.ts";
 import {
+  ADOPTION_RESULT_SCHEMA,
   BARRIER_RESULT_SCHEMA,
   DIAGNOSIS_MARKER,
   DIAGNOSIS_SCHEMA,
   main,
+  measureAdoptionVerdict,
   measureBarriers,
   RESULT_MARKER,
   renderTreatmentReport,
@@ -610,6 +612,99 @@ describe("CLI", () => {
         2,
       );
       assert.doesNotMatch(report, /total=/);
+    });
+  });
+
+  test("the adoption verdict is re-evaluated on the treated copy with the evaluate path", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const before = hashDir(dir);
+      const now = new Date("2026-11-22T00:00:00Z");
+      const copy = join(tmp, "copy");
+      const out = join(tmp, "r", "report.md");
+      const c = io();
+      const code = main(
+        [dir, "--copy-to", copy, "--approve", "t1,t2", "--out", out],
+        { ...c.io, now: () => now },
+        { plan: failing, run: () => ({ exitCode: 0, output: "" }) },
+      );
+      assert.equal(code, 0, c.e.join("\n"));
+      const line = c.o.find((l) => l.startsWith(`${RESULT_MARKER} `));
+      assert.ok(line);
+      const r: TreatmentResultJson = JSON.parse(
+        line.slice(RESULT_MARKER.length + 1),
+      );
+      assert.ok(r.adoption, "adoption block present");
+      assert.equal(r.adoption.schema, ADOPTION_RESULT_SCHEMA);
+      assert.equal(r.adoption.schema, "wall-doctor/treatment-adoption@1");
+      assert.equal(r.adoption.provisional, true);
+      assert.deepEqual(r.adoption.baseline, {
+        version: AIDLC_BASELINE_VERSION,
+        harness: TARGET_HARNESS,
+      });
+      // Same values as `npm run evaluate` on each copy: the verdict logic is not repeated.
+      const pristine = runAdoptionEvaluation(dir, now).adoption;
+      assert.equal(r.adoption.before.verdictKey, pristine.verdict.key);
+      assert.equal(r.adoption.before.verdict, pristine.verdict.label);
+      assert.deepEqual(r.adoption.before.reasons, pristine.verdict.reasons);
+      assert.deepEqual(r.adoption.before.counts, pristine.counts);
+      assert.deepEqual(r.adoption.after, measureAdoptionVerdict(copy, now));
+      // Consistent with the barrier block of the same run.
+      assert.equal(r.adoption.before.counts.total, r.barriers?.before.total);
+      assert.equal(r.adoption.after.counts.total, r.barriers?.after.total);
+      assert.match(
+        c.o.join("\n"),
+        new RegExp(
+          `adoption verdict \\(static, provisional\\): before ${r.adoption.before.verdictKey} -> after ${r.adoption.after.verdictKey}`,
+        ),
+      );
+      const report = readFileSync(out, "utf8");
+      const verdictLines = report
+        .split("\n")
+        .filter((l) => l.startsWith("- Adoption verdict"));
+      assert.equal(verdictLines.length, 2);
+      assert.match(
+        verdictLines[1]!,
+        new RegExp(
+          `${r.adoption.after.verdict} \\(${r.adoption.after.verdictKey}\\)`,
+        ),
+      );
+      for (const reason of r.adoption.after.reasons)
+        assert.ok(report.includes(`  - ${reason}`));
+      assert.equal(hashDir(dir), before, "target never modified");
+    });
+  });
+
+  test("a failing adoption re-evaluation degrades to a warning; barriers and build/test are kept", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const out = join(tmp, "r", "report.md");
+      const code = main(
+        [dir, "--copy-to", join(tmp, "copy"), "--approve", "t1", "--out", out],
+        c.io,
+        {
+          plan: failing,
+          run: () => ({ exitCode: 0, output: "" }),
+          adoptionVerdict: () => {
+            throw new Error("evaluation exploded");
+          },
+        },
+      );
+      assert.equal(code, 0, c.e.join("\n"));
+      assert.match(
+        c.e.join("\n"),
+        /^warning: adoption re-evaluation skipped; the result line has no adoption block \(evaluation exploded\)$/m,
+      );
+      const line = c.o.find((l) => l.startsWith(`${RESULT_MARKER} `));
+      assert.ok(line);
+      const r = JSON.parse(line.slice(RESULT_MARKER.length + 1));
+      assert.ok(!("adoption" in r), "adoption block omitted");
+      assert.ok(r.barriers, "barriers block kept");
+      assert.deepEqual(r.after, { build: 0, test: 0 });
+      const report = readFileSync(out, "utf8");
+      assert.equal(
+        (report.match(/Adoption verdict: not measured/g) ?? []).length,
+        2,
+      );
     });
   });
 
