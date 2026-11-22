@@ -5,6 +5,13 @@
 export const IMPORTS_DIR_NAME = "wall-doctor-imports";
 export const NONCE = /^[0-9a-f]{16,64}$/;
 
+/**
+ * Must match core/watch.ts PROJECT_KEY: the key of a project in the Bot watch
+ * registry and the check-in inbox (Issue #113; shared by watch.ts and
+ * checkins.ts, so neither imports the other).
+ */
+export const PROJECT_KEY = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+
 /** 128-bit random hex; the CLI echoes it, which binds its result line to this request. */
 export function randomNonce(): string {
   const b = new Uint8Array(16);

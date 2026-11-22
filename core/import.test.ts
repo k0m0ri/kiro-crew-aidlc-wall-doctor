@@ -27,6 +27,9 @@ import {
   IMPORT_SCHEMA,
   IMPORTS_DIR_ENV,
   IMPORTS_DIR_NAME,
+  REMOVE_IMPORT_FAILED_MARKER,
+  REMOVE_IMPORT_MARKER,
+  REMOVE_IMPORT_SCHEMA,
   assertImportPath,
   checkRepoUrl,
   cloneArgs,
@@ -37,10 +40,13 @@ import {
   deniedHost,
   looksLikeProjectRoot,
   redact,
+  removeImport,
   verifyArea,
 } from "./import.ts";
 import type { GitRunner } from "./import.ts";
-import { listMain, main } from "./import-cli.ts";
+import { listMain, main, removeMain } from "./import-cli.ts";
+import { recordCheckin } from "./checkin.ts";
+import { addWatch, readRegistry } from "./watch.ts";
 import { runDiagnosis } from "./run.ts";
 
 const URL = "https://example.com/owner/patient.git";
@@ -1005,5 +1011,165 @@ test("default imports area: reads process.env when no env is passed", () => {
   } finally {
     if (saved === undefined) delete process.env[IMPORTS_DIR_ENV];
     else process.env[IMPORTS_DIR_ENV] = saved;
+  }
+});
+
+// ------------------------------------------------------- remove-import (#113)
+
+function setupWithHome() {
+  const s = setup();
+  const home = join(s.base, "wd");
+  return { ...s, home, area: join(home, IMPORTS_DIR_NAME) };
+}
+
+const REMOVE_NONCE = "0123456789abcdef0123456789abcdef";
+
+function cliIO() {
+  const o: string[] = [];
+  const e: string[] = [];
+  return {
+    o,
+    e,
+    io: { out: (x: string) => o.push(x), err: (x: string) => e.push(x) },
+  };
+}
+
+const markerJson = (lines: string[], marker: string) => {
+  const all = lines
+    .join("\n")
+    .split("\n")
+    .filter((l) => l.startsWith(`${marker} `));
+  assert.equal(all.length, 1, lines.join("\n"));
+  return JSON.parse(all[0]!.slice(marker.length + 1));
+};
+
+test("removeImport removes an import directory and is a no-op once it is gone", () => {
+  const s = setup();
+  try {
+    const r = importRepository(URL, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    const area = realpathSync(s.area);
+    assert.deepEqual(removeImport(r.path, { importsDir: s.area }), {
+      area,
+      path: r.path,
+      name: "patient-0123abcd",
+      removed: true,
+    });
+    assert.equal(existsSync(r.path), false);
+    assert.equal(removeImport(r.path, { importsDir: s.area }).removed, false);
+    // Still confined: traversal, outside paths and symlinks are refused.
+    const outside = join(s.base, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "keep"), "x");
+    symlinkSync(outside, join(s.area, "linked-0123abcd"), "dir");
+    for (const p of [
+      join(s.area, "linked-0123abcd"),
+      `${s.area}/../outside`,
+      s.source,
+      s.area,
+    ])
+      assert.throws(() => removeImport(p, { importsDir: s.area }), Error, p);
+    assert.equal(readFileSync(join(outside, "keep"), "utf8"), "x");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("remove-import CLI also clears the watch entry and the project's check-in records", () => {
+  const s = setupWithHome();
+  try {
+    const r = importRepository(URL, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    const opts = { home: s.home, importsDir: s.area };
+    addWatch(r.path, { ...opts, diagnosedAt: "2026-11-22T23:54:00.000Z" });
+    addWatch(s.source, opts); // another project stays listed
+    recordCheckin(r.path, opts);
+    const otherRecord = recordCheckin(s.source, opts);
+
+    const c = cliIO();
+    assert.equal(
+      removeMain([r.path, "--nonce", REMOVE_NONCE], c.io, opts),
+      0,
+      c.e.join("\n"),
+    );
+    const line = markerJson(c.o, REMOVE_IMPORT_MARKER);
+    assert.deepEqual(line, {
+      schema: REMOVE_IMPORT_SCHEMA,
+      nonce: REMOVE_NONCE,
+      area: realpathSync(s.area),
+      path: r.path,
+      projectKey: "patient-0123abcd",
+      removed: { importDir: true, watchEntry: true, checkins: 1 },
+    });
+    assert.equal(existsSync(r.path), false);
+    assert.deepEqual(
+      readRegistry({ home: s.home }).registry!.projects.map((p) => p.path),
+      [s.source],
+    );
+    assert.equal(
+      existsSync(join(s.home, "checkins", "patient-0123abcd")),
+      false,
+    );
+    assert.ok(existsSync(otherRecord.file));
+    assert.ok(existsSync(join(s.source, "README.md")));
+
+    // Repeating it is harmless.
+    const again = cliIO();
+    assert.equal(removeMain([r.path], again.io, opts), 0);
+    assert.deepEqual(markerJson(again.o, REMOVE_IMPORT_MARKER).removed, {
+      importDir: false,
+      watchEntry: false,
+      checkins: 0,
+    });
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("remove-import CLI refuses anything that is not an import directory before removing anything", () => {
+  const s = setupWithHome();
+  try {
+    const r = importRepository(URL, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    const opts = { home: s.home, importsDir: s.area };
+    addWatch(r.path, opts);
+    for (const p of [s.source, s.area, `${r.path}/..`, join(r.path, ".git")]) {
+      const c = cliIO();
+      assert.equal(removeMain([p, "--nonce", REMOVE_NONCE], c.io, opts), 2, p);
+      assert.equal(
+        markerJson(c.o, REMOVE_IMPORT_FAILED_MARKER).nonce,
+        REMOVE_NONCE,
+      );
+    }
+    for (const argv of [
+      [],
+      ["--nonce", REMOVE_NONCE],
+      [r.path, "--nonce"],
+      [r.path, "--nonce", "XYZ"],
+      [r.path, "x"],
+    ]) {
+      const c = cliIO();
+      assert.equal(removeMain(argv, c.io, opts), 2, argv.join(" "));
+      assert.equal(c.o.length, 0);
+    }
+    assert.ok(existsSync(r.path));
+    assert.equal(readRegistry({ home: s.home }).registry!.projects.length, 1);
+
+    // A watch registry that cannot be read stops the delete before the directory goes.
+    writeFileSync(join(s.home, "watch.json"), "{");
+    const c = cliIO();
+    assert.equal(removeMain([r.path], c.io, opts), 1);
+    assert.ok(existsSync(r.path));
+  } finally {
+    s.cleanup();
   }
 });

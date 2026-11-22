@@ -1,6 +1,10 @@
+import { basename } from "node:path";
 import type { CliIO } from "./cli.ts";
+import { removeCheckins } from "./checkin.ts";
 import {
   NONCE,
+  assertImportPath,
+  defaultImportsDir,
   discardImport,
   importFailedLine,
   importListFailedLine,
@@ -8,8 +12,13 @@ import {
   importRepository,
   importResultLine,
   listImports,
+  removeImport,
+  removeImportFailedLine,
+  removeImportLine,
+  verifyArea,
 } from "./import.ts";
 import type { ImportOptions } from "./import.ts";
+import { removeWatch } from "./watch.ts";
 
 export const USAGE =
   "Usage: npm run import-repo -- <https-repo-url> [--nonce <hex>] | npm run import-repo -- --discard <importPath>";
@@ -129,6 +138,86 @@ export function listMain(
     const error = msg(e);
     io.out(importListFailedLine(error, nonce));
     io.err(`error: ${error}`);
+    return 1;
+  }
+}
+
+export const REMOVE_USAGE =
+  "Usage: npm run remove-import -- <importPath> [--nonce <hex>]";
+
+/**
+ * Delete an imported project (Issue #113): drop its watch registry entry,
+ * remove its check-in records, then remove its directory from the imports
+ * area. The path must be an import directory directly in the verified area,
+ * checked before anything is removed. The directory goes last, so a failure
+ * on the way leaves the project in place and the command can be repeated
+ * (each step is a no-op once done). Exit code: 0 = removed (also when parts
+ * were already gone), 2 = usage or not an import directory, 1 = IO error.
+ */
+export function removeMain(
+  argv: string[],
+  io: CliIO,
+  deps: { importsDir?: string; home?: string; now?: () => Date } = {},
+): number {
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+    io.out(REMOVE_USAGE);
+    return 0;
+  }
+  const [p, flag, nonceArg, ...extra] = argv;
+  const shapeOk =
+    p !== undefined &&
+    !p.startsWith("-") &&
+    extra.length === 0 &&
+    (flag === undefined || (flag === "--nonce" && nonceArg !== undefined));
+  if (!shapeOk) {
+    io.err(
+      `error: expected one import path and an optional --nonce\n${REMOVE_USAGE}`,
+    );
+    return 2;
+  }
+  const nonce = nonceArg ?? "";
+  if (nonce !== "" && !NONCE.test(nonce)) {
+    io.err(
+      `error: --nonce must be 16-64 lowercase hex characters\n${REMOVE_USAGE}`,
+    );
+    return 2;
+  }
+  let safe: string;
+  try {
+    const area = verifyArea(deps.importsDir ?? defaultImportsDir());
+    safe = assertImportPath(area, p);
+  } catch (e) {
+    io.out(removeImportFailedLine(msg(e), nonce));
+    io.err(`error: ${msg(e)}`);
+    return 2;
+  }
+  try {
+    const name = basename(safe);
+    const watch = removeWatch(name, {
+      home: deps.home,
+      now: deps.now ?? io.now,
+    });
+    const checkins = removeCheckins(name, { home: deps.home });
+    const r = removeImport(safe, { importsDir: deps.importsDir });
+    const summary = {
+      ...r,
+      projectKey: r.name,
+      watchEntry: watch.changed,
+      checkins,
+    };
+    io.out(
+      [
+        `Wall Doctor - removed imported project ${r.name}`,
+        `  directory: ${r.removed ? "removed" : "already absent"} (${r.path})`,
+        `  watch registry entry: ${watch.changed ? "removed" : "none"}`,
+        `  check-in records removed: ${checkins}`,
+        removeImportLine(summary, nonce),
+      ].join("\n"),
+    );
+    return 0;
+  } catch (e) {
+    io.out(removeImportFailedLine(msg(e), nonce));
+    io.err(`error: ${msg(e)}`);
     return 1;
   }
 }

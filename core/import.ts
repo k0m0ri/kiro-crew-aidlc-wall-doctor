@@ -27,8 +27,8 @@ import {
   statSync,
   unlinkSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
+import { wallDoctorHome } from "./wall-doctor-home.ts";
 
 /** Prefix of the one-line JSON printed after a successful import (read by the dashboard). */
 export const IMPORT_MARKER = "WALL_DOCTOR_IMPORT";
@@ -45,7 +45,8 @@ export const IMPORTS_DIR_ENV = "WALL_DOCTOR_IMPORTS_DIR";
 /**
  * Default imports area. It is dedicated to imports and holds nothing else.
  * `WALL_DOCTOR_IMPORTS_DIR` wins when it is a non-empty absolute path; an empty
- * or relative value is ignored. Otherwise `~/.wall-doctor/wall-doctor-imports`.
+ * or relative value is ignored. Otherwise `<home>/wall-doctor-imports`, where
+ * the home is `~/.wall-doctor` (or `WALL_DOCTOR_HOME`, see wall-doctor-home.ts).
  * It does not depend on `$TMPDIR`: on the Crew host every session has its own
  * `$TMPDIR`, so an area under it was invisible to later sessions (Issue #104).
  */
@@ -54,7 +55,7 @@ export function defaultImportsDir(
 ): string {
   const override = env[IMPORTS_DIR_ENV];
   if (override && isAbsolute(override)) return override;
-  return join(homedir(), ".wall-doctor", IMPORTS_DIR_NAME);
+  return join(wallDoctorHome(env), IMPORTS_DIR_NAME);
 }
 
 /** Per-import nonce the panel passes with `--nonce` and the CLI echoes in its result line. */
@@ -429,6 +430,82 @@ export function discardImport(
   if (!existsSync(safe)) throw new Error(`no such import: ${safe}`);
   removeInside(area, safe);
   return safe;
+}
+
+export interface RemovedImport {
+  /** Real path of the imports area. */
+  area: string;
+  /** The import directory (`area/<name>-<8 hex>`). */
+  path: string;
+  /** Its directory name, which is also its project key (core/watch.ts). */
+  name: string;
+  /** False when the directory was already gone (the call is then a no-op). */
+  removed: boolean;
+}
+
+/**
+ * Remove an imported project's directory (dashboard delete, Issue #113).
+ * Unlike discardImport, an already removed directory is not an error, so a
+ * delete that failed half-way can be repeated. The path must still be an
+ * import directory directly inside the verified area; a symlink or file there
+ * is refused, never followed. The watch entry and check-in records are
+ * cleared by the remove-import CLI (core/import-cli.ts), not here.
+ */
+export function removeImport(
+  p: string,
+  opts: { importsDir?: string } = {},
+): RemovedImport {
+  const area = verifyArea(opts.importsDir ?? defaultImportsDir());
+  const safe = assertImportPath(area, p);
+  let present = true;
+  try {
+    lstatSync(safe);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    present = false;
+  }
+  if (present) removeInside(area, safe);
+  return { area, path: safe, name: basename(safe), removed: present };
+}
+
+/** Prefix of the one-line JSON printed after `npm run remove-import` (read by the dashboard). */
+export const REMOVE_IMPORT_MARKER = "WALL_DOCTOR_REMOVE_IMPORT";
+/** Prefix of the one-line JSON printed when a remove-import fails. */
+export const REMOVE_IMPORT_FAILED_MARKER = "WALL_DOCTOR_REMOVE_IMPORT_FAILED";
+export const REMOVE_IMPORT_SCHEMA = "wall-doctor/remove-import@1";
+
+export interface RemoveImportSummary extends RemovedImport {
+  /** The project key (the import's directory name). */
+  projectKey: string;
+  /** Was a watch registry entry dropped? */
+  watchEntry: boolean;
+  /** How many check-in records were removed. */
+  checkins: number;
+}
+
+/** `WALL_DOCTOR_REMOVE_IMPORT {json}` on a single line. */
+export function removeImportLine(r: RemoveImportSummary, nonce = ""): string {
+  return `${REMOVE_IMPORT_MARKER} ${JSON.stringify({
+    schema: REMOVE_IMPORT_SCHEMA,
+    nonce,
+    area: r.area,
+    path: r.path,
+    projectKey: r.projectKey,
+    removed: {
+      importDir: r.removed,
+      watchEntry: r.watchEntry,
+      checkins: r.checkins,
+    },
+  })}`;
+}
+
+/** `WALL_DOCTOR_REMOVE_IMPORT_FAILED {json}` on a single line. */
+export function removeImportFailedLine(error: string, nonce = ""): string {
+  return `${REMOVE_IMPORT_FAILED_MARKER} ${JSON.stringify({
+    schema: REMOVE_IMPORT_SCHEMA,
+    nonce,
+    error: error.replace(/\s+/g, " ").trim(),
+  })}`;
 }
 
 export interface ImportResultJson extends ImportResult {
