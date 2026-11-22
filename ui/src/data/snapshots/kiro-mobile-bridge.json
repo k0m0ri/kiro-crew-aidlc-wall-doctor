@@ -2,7 +2,7 @@
   "provenance": {
     "repository": "4regab/kiro-mobile-bridge",
     "measuredOn": "2026-11-22",
-    "engineCommit": "9d07bbceacf4771cf4b4300a3f0002b03d61d8ae",
+    "engineCommit": "586f781d5e2a548061a743d85779a815c635135c",
     "targetCommit": "b4c49bd8cec3c35dc929cc2fec3a697204e1b741",
     "targetCommitDate": "2026-04-05",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",

@@ -8,7 +8,7 @@ var f = [
 		id: "dead-memo-cli",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "9d07bbc",
+			engineCommit: "586f781",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -917,7 +917,7 @@ var f = [
 		id: "kiro-mobile-bridge",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "9d07bbc",
+			engineCommit: "586f781",
 			targetCommit: "b4c49bd"
 		},
 		tabLabel: "A: kiro-mobile-bridge",
@@ -3575,7 +3575,7 @@ var f = [
 		id: "saga-bus-navigator",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "9d07bbc",
+			engineCommit: "586f781",
 			targetCommit: "e04b183"
 		},
 		tabLabel: "B: saga-bus-navigator",
@@ -9762,7 +9762,7 @@ var f = [
 		id: "dead-link-cli",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "9d07bbc",
+			engineCommit: "586f781",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -10380,7 +10380,7 @@ var f = [
 		id: "healthy-mini",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "9d07bbc",
+			engineCommit: "586f781",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",
