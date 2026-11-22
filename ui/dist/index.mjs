@@ -12901,7 +12901,8 @@ var Ln = /* @__PURE__ */ new Set([
 	"shell",
 	"execute_bash",
 	"bash",
-	"run_shell"
+	"run_shell",
+	"run_command"
 ]), Rn = /[;|&$`<>(){}*?!~'"\\\n\r]/;
 function zn(e, t, n, r, i) {
 	let a = (e) => ({

@@ -59,7 +59,13 @@ type Row = { role: string; content: string; meta: Record<string, unknown> };
  * import CLI's own tool row, read/grep tool rows, agent replies, ...).
  */
 function fakeGateway(
-  opts: { command?: string; before?: Row[]; after?: Row[] } = {},
+  opts: {
+    command?: string;
+    before?: Row[];
+    after?: Row[];
+    /** `tool_name` on the permission row (as the Gateway writes it when known). */
+    toolName?: string;
+  } = {},
 ) {
   const rows: Row[] = [];
   const executed: string[] = [];
@@ -83,6 +89,9 @@ function fakeGateway(
             approval_id: "1",
             mid: "m1",
             tool_input: JSON.stringify({ command: opts.command ?? CMD }),
+            ...(opts.toolName === undefined
+              ? {}
+              : { tool_name: opts.toolName }),
           },
         };
         rows.push(permission);
@@ -236,6 +245,69 @@ test("only the pinned import command for the requested URL and this nonce is app
   assert.equal(
     classifyImportCommand("write", CMD, APP, URL, NONCE_V).approvable,
     false,
+  );
+});
+
+// --- Issue #96: the KAS harness reports shell actions as "run_command" --------
+
+test('Issue #96: tool "run_command" with the exact pinned import command is approvable', () => {
+  assert.deepEqual(
+    classifyImportCommand("run_command", CMD, APP, URL, NONCE_V),
+    { approvable: true, reason: "" },
+  );
+  // the cd form of the pinned command too
+  assert.equal(
+    classifyImportCommand(
+      "run_command",
+      `cd ${APP} && npm run import-repo -- ${URL} --nonce ${NONCE_V}`,
+      APP,
+      URL,
+      NONCE_V,
+    ).approvable,
+    true,
+  );
+});
+
+test('Issue #96: "run_command" with any other command is not approvable', () => {
+  for (const c of [
+    "git push origin main",
+    "npm run build",
+    `git clone ${URL}`,
+    `${CMD} && rm -rf /`,
+    `${CMD} extra`,
+    `npm --prefix ${APP} run import-repo -- ${URL}`, // no nonce
+    importCommand(APP, URL, "ffffffffffffffff"), // wrong nonce
+    importCommand("/elsewhere", URL, NONCE_V),
+    importCommand(APP, "https://github.com/evil/other", NONCE_V),
+    `npm run import-repo -- ${URL} --nonce ${NONCE_V}`, // cwd not pinned
+    `npm --prefix ${APP} run import-repo -- --discard ${PATH}`,
+    `npm --prefix ${APP} run treat -- ${URL} --copy-to /tmp/x`,
+  ]) {
+    const r = classifyImportCommand("run_command", c, APP, URL, NONCE_V);
+    assert.equal(r.approvable, false, c);
+    assert.doesNotMatch(r.reason, /is not the import command/, c);
+  }
+});
+
+test("Issue #96: the previously accepted shell tool names keep working; other tools stay refused", () => {
+  for (const t of ["shell", "execute_bash", "bash", "run_shell", " Bash "])
+    assert.equal(
+      classifyImportCommand(t, CMD, APP, URL, NONCE_V).approvable,
+      true,
+      t,
+    );
+  for (const t of ["write", "read", "grep", "run", "command", ""])
+    assert.deepEqual(
+      classifyImportCommand(t, CMD, APP, URL, NONCE_V),
+      { approvable: false, reason: `Tool "${t}" is not the import command` },
+      t,
+    );
+});
+
+test("Issue #96: the pinned import command string is unchanged", () => {
+  assert.equal(
+    CMD,
+    `npm --prefix ${APP} run import-repo -- ${URL} --nonce ${NONCE_V}`,
   );
 });
 
@@ -424,6 +496,36 @@ test("an unexpected command cannot be approved from the panel", async () => {
     command: `git clone ${URL} /home/me/x`,
   });
   const p = imp.getState().pending[0]!;
+  assert.equal(p.approvable, false);
+  await imp.approve(p.key);
+  assert.deepEqual(executed, []);
+  assert.match(imp.getState().error!, /Not approvable/);
+});
+
+test('Issue #96: the pinned import under tool "run_command" offers Approve and runs through the Gateway', async () => {
+  const f = await started({
+    toolName: "run_command",
+    after: [tool(okLine())],
+  });
+  const p = f.imp.getState().pending[0]!;
+  assert.equal(p.approval.tool, "run_command");
+  assert.equal(p.approval.input, CMD);
+  assert.equal(p.approvable, true);
+  assert.equal(p.reason, "");
+  await f.imp.approve(p.key);
+  const s = f.imp.getState();
+  assert.deepEqual(f.executed, [CMD]);
+  assert.equal(s.phase, "imported");
+  assert.equal(s.imported?.path, PATH);
+});
+
+test('Issue #96: "run_command" with another command cannot be approved; approve runs nothing', async () => {
+  const { imp, executed } = await started({
+    toolName: "run_command",
+    command: `git clone ${URL} /home/me/x`,
+  });
+  const p = imp.getState().pending[0]!;
+  assert.equal(p.approval.tool, "run_command");
   assert.equal(p.approvable, false);
   await imp.approve(p.key);
   assert.deepEqual(executed, []);

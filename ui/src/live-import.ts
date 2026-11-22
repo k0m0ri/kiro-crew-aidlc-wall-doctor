@@ -136,7 +136,17 @@ export function buildImportPrompt(
 
 // --- The command the agent asks to run ---------------------------------------
 
-const SHELL_TOOLS = new Set(["shell", "execute_bash", "bash", "run_shell"]);
+// Same shell tool identities as the treat commands (live-treatment.ts), incl.
+// "run_command" as the KAS harness reports it (device, Crew 0.13.0, Issues #94
+// and #96). The tool name alone never makes an action approvable: the command
+// below must still be the pinned import command.
+const SHELL_TOOLS = new Set([
+  "shell",
+  "execute_bash",
+  "bash",
+  "run_shell",
+  "run_command",
+]);
 const UNSAFE_CHARS = /[;|&$`<>(){}*?!~'"\\\n\r]/;
 
 /**
