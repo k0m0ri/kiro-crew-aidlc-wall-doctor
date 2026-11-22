@@ -21,7 +21,13 @@ import { runDiagnosis } from "../core/run.ts";
 import { countBySeverity } from "../core/report.ts";
 import type { DiagnosisResult, Evidence, Severity } from "../core/types.ts";
 import { AXIS_KEYS, AXIS_LABELS } from "../ui/src/data/types.ts";
+import {
+  AIDLC_BASELINE_VERSION,
+  BARRIER_KINDS,
+  TARGET_HARNESS,
+} from "../core/adoption.ts";
 import type { AdoptionVerdictKey } from "../core/adoption.ts";
+import { BARRIER_RESULT_SCHEMA } from "../core/treat-cli.ts";
 import type {
   AdoptionData,
   AxisKey,
@@ -29,6 +35,7 @@ import type {
   FindingDetail,
   Difficulty,
   Proposal,
+  RecordedBarriers,
   Scores,
   Treatment,
   Verdict,
@@ -87,6 +94,12 @@ export interface RecordedTreatment {
   /** Where these values come from (they are not re-measured by this PR). */
   source: string;
   proposals: Proposal[];
+  /**
+   * The `barriers` block of the WALL_DOCTOR_RESULT line of an actual treat
+   * run, plus where it was measured. Absent in records made before barriers
+   * were re-measured.
+   */
+  barriers?: RecordedBarriers;
   after: {
     scores: Partial<Scores>;
     deathCount: number;
@@ -353,6 +366,7 @@ export function difficultyOf(ja: string): Difficulty {
 function treatmentOf(t: RecordedTreatment): Treatment {
   return {
     proposals: t.proposals,
+    ...(t.barriers ? { barriers: t.barriers } : {}),
     after: {
       scores: t.after.scores,
       deathCount: t.after.deathCount,
@@ -527,6 +541,56 @@ export function checkSnapshot(name: string, s: Snapshot): string[] {
   p.push(...checkNewLayer(name, s));
   if (s.treatment && !(pr.caveats ?? []).some((c) => c.includes("RECORDED")))
     p.push(`${name}: has a treatment block but no caveat containing RECORDED`);
+  if (s.treatment?.barriers)
+    p.push(...checkRecordedBarriers(name, s, s.treatment.barriers));
+  return p;
+}
+
+/** A recorded barrier delta must be a well-formed result block from a real run of this target. */
+export function checkRecordedBarriers(
+  name: string,
+  s: Snapshot,
+  b: RecordedBarriers,
+): string[] {
+  const p: string[] = [];
+  const at = `${name}: treatment.barriers`;
+  if (b.schema !== BARRIER_RESULT_SCHEMA)
+    p.push(`${at}.schema must be ${BARRIER_RESULT_SCHEMA}`);
+  if (b.provisional !== true) p.push(`${at}.provisional must be true`);
+  if (
+    b.baseline?.version !== AIDLC_BASELINE_VERSION ||
+    b.baseline?.harness !== TARGET_HARNESS
+  )
+    p.push(
+      `${at}.baseline must be AI-DLC ${AIDLC_BASELINE_VERSION} / ${TARGET_HARNESS}`,
+    );
+  for (const side of ["before", "after"] as const) {
+    const c = b[side];
+    if (!isObj(c) || !isObj(c.byKind)) {
+      p.push(`${at}.${side} is not a barrier count`);
+      continue;
+    }
+    // Same set of kinds; key order is not significant in JSON.
+    const keys = Object.keys(c.byKind).sort();
+    if (keys.join() !== [...BARRIER_KINDS].sort().join())
+      p.push(`${at}.${side}.byKind keys must be ${BARRIER_KINDS.join(", ")}`);
+    const sum = BARRIER_KINDS.reduce((n, k) => n + (c.byKind[k] ?? 0), 0);
+    if (sum !== c.total) p.push(`${at}.${side}: byKind does not sum to total`);
+    if (c.auto + c.human !== c.total)
+      p.push(`${at}.${side}: auto + human != total`);
+  }
+  const m = b.measured;
+  if (!SHA.test(m?.engineCommit ?? ""))
+    p.push(`${at}.measured.engineCommit is not a 40-char SHA`);
+  if (m?.targetCommit !== s.provenance.targetCommit)
+    p.push(`${at}.measured.targetCommit must be the snapshot's targetCommit`);
+  if (Number.isNaN(Date.parse(m?.at ?? "")))
+    p.push(`${at}.measured.at is not a timestamp`);
+  // Before is the untreated target, so it must agree with the adoption block.
+  if (isObj(b.before) && b.before.total !== s.adoption?.counts?.total)
+    p.push(
+      `${at}.before.total (${b.before.total}) != adoption.counts.total (${s.adoption?.counts?.total}): re-record the treatment run`,
+    );
   return p;
 }
 

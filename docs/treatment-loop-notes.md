@@ -37,3 +37,11 @@ The report has three sections:
 - **Before**: diagnosis and evaluation summary of the original, plus install/build/test status measured on a pristine scratch copy (the same commands, run on an untreated copy).
 - **Applied treatments**: description, source findings, and diff of each applied proposal; unapproved and manual items are listed.
 - **After**: diagnosis and evaluation summary re-run on the copy and the step table above. Only measured values appear; projected scores are never shown as results. "Revival verified" is printed only if build and test both exit 0.
+
+## Barrier delta (Issue #79)
+
+- `--approve` の実行では、build/test に加えて **障壁を再計測**する。Before は pristine scratch copy、After は treated copy に対して `runAdoptionEvaluation` を再実行し、`countBarriers` で種別（`BARRIER_KINDS` = C2, C3, R3, H4, A2）ごとに数える。どちらも copyRepo で作ったコピーで、install 前に診断するので差は承認した edit だけ。
+- `WALL_DOCTOR_RESULT` の行に `barriers` ブロックを追加（`BARRIER_RESULT_SCHEMA = "wall-doctor/treatment-barriers@1"`, `baseline`, `provisional: true`, `before`, `after`）。外側の `RESULT_SCHEMA` は `@1` のまま（追加のみで、既存の読み手は未知キーを無視する）。Markdown レポートの Before/After にも障壁行が出る。
+- ダッシュボードは記録済み treatment の `barriers` ブロック（スナップショット `treatment.barriers`、実際の treat 実行の結果行 + `measured` = 実行時刻・engine/target commit・applied）から、表の "barriers" グループに Recorded 行を出す。合計行 + どちらかが非 0 の種別だけ。静的・暫定、AI-DLC 2.11.4 / harness kiro と明記。
+- live パネル（`ui/src/live-treatment.ts`）はまだ `barriers` を読まない。追従は別 PR。
+- 既知の限界: t2 が tech.md を作り直すと、同じファイルの C3（人判断）も消えることがある。行が消えたので障壁が消えた、という静的な結果であり、人の判断が済んだという意味ではない。

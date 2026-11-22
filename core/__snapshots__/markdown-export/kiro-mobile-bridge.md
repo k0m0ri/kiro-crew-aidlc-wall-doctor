@@ -11,8 +11,8 @@ Adoptable once the listed barriers are removed and confirmed.
 
 ## Provenance
 
-- Snapshot: measured 2026-11-21 · engine commit `485c919` · target commit `b4c49bd`
-- Dataset: `kiro-mobile-bridge` · 1 spec · Last commit: 2026-04-05 · Diagnosed read-only on 2026-11-21
+- Snapshot: measured 2026-11-22 · engine commit `586f781` · target commit `b4c49bd`
+- Dataset: `kiro-mobile-bridge` · 1 spec · Last commit: 2026-04-05 · Diagnosed read-only on 2026-11-22
 
 ## Why this verdict
 

@@ -10,6 +10,7 @@ import {
   REFERENCE_SOURCE,
   TRUST_KEYS,
   TRUST_VIEW,
+  barrierRows,
   classCounts,
   countDirection,
   deltaRows,
@@ -24,7 +25,19 @@ import {
   verdictDrivers,
   verdictSummary,
 } from "./view.ts";
-import { ADOPTION_VERDICT_KEYS, DISPLAY_CLASS_KEYS } from "./data/types.ts";
+import {
+  ADOPTION_VERDICT_KEYS,
+  BARRIER_KINDS,
+  BARRIER_RESULT_SCHEMA,
+  DISPLAY_CLASS_KEYS,
+} from "./data/types.ts";
+import type { BarrierCounts, RecordedBarriers } from "./data/types.ts";
+import {
+  AIDLC_BASELINE_VERSION,
+  BARRIER_KINDS as CORE_BARRIER_KINDS,
+  TARGET_HARNESS,
+} from "../../core/adoption.ts";
+import { BARRIER_RESULT_SCHEMA as CORE_BARRIER_SCHEMA } from "../../core/treat-cli.ts";
 
 test("verdict view covers all four keys with distinct tones", () => {
   assert.deepEqual(
@@ -259,6 +272,77 @@ test("delta rows: record rows show the snapshot's date and target commit, labell
     ["legacy-death", "legacy-verdict", "legacy-conventions"],
   );
   // No treatment record: no rows.
+  assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
+});
+
+test("the dashboard reads the same barrier schema and taxonomy the treat CLI prints", () => {
+  assert.equal(BARRIER_RESULT_SCHEMA, CORE_BARRIER_SCHEMA);
+  assert.deepEqual([...BARRIER_KINDS], [...CORE_BARRIER_KINDS]);
+});
+
+const counts = (byKind: Partial<BarrierCounts["byKind"]>, auto: number) => {
+  const full = { C2: 0, C3: 0, R3: 0, H4: 0, A2: 0, ...byKind };
+  const total = Object.values(full).reduce((a, b) => a + b, 0);
+  return { total, auto, human: total - auto, byKind: full };
+};
+const recorded = (
+  before: BarrierCounts,
+  after: BarrierCounts,
+): RecordedBarriers => ({
+  schema: BARRIER_RESULT_SCHEMA,
+  baseline: { version: AIDLC_BASELINE_VERSION, harness: TARGET_HARNESS },
+  provisional: true,
+  before,
+  after,
+  measured: {
+    at: "2026-11-22T02:23:48.976Z",
+    engineCommit: "a".repeat(40),
+    targetCommit: "b".repeat(40),
+    applied: ["t1", "t2"],
+  },
+});
+
+test("barrier rows: a removed kind is improved, an untouched kind is shown unchanged", () => {
+  // C2 removed by t2; C3 not addressed by any treatment.
+  const rows = barrierRows(
+    recorded(counts({ C2: 3, C3: 1 }, 3), counts({ C3: 1 }, 0)),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.before, r.after, r.delta, r.direction]),
+    [
+      ["barriers-total", "4", "1", "−3", "improved"],
+      ["barriers-C2", "3", "0", "−3", "improved"],
+      ["barriers-C3", "1", "1", "±0", "unchanged"],
+    ],
+  );
+  for (const r of rows) {
+    assert.equal(r.group, "barriers");
+    assert.equal(r.source, "recorded");
+    assert.match(r.provenance, /static probes, provisional/);
+    assert.match(r.provenance, /baseline AI-DLC 2\.11\.4, harness kiro/);
+    assert.match(r.provenance, /treat run 2026-11-22T02:23:48\.976Z/);
+    assert.match(r.provenance, /engine aaaaaaa · target bbbbbbb/);
+  }
+  assert.match(rows[0]!.metric, /provisional/);
+  // Nothing removed: every row is unchanged, never green.
+  const same = barrierRows(
+    recorded(counts({ C3: 1 }, 0), counts({ C3: 1 }, 0)),
+  );
+  assert.ok(same.every((r) => r.direction === "unchanged" && r.delta === "±0"));
+  assert.deepEqual(barrierRows(undefined), []);
+});
+
+test("delta rows: recorded barrier rows come from the snapshot's treatment run", () => {
+  for (const id of ["dead-memo-cli", "dead-link-cli"]) {
+    const d = byId(id);
+    const b = d.treatment?.barriers;
+    assert.ok(b, `${id} has a recorded barrier delta`);
+    const rows = deltaRows(d).filter((r) => r.group === "barriers");
+    assert.deepEqual(rows, barrierRows(b));
+    // Before is the untreated target: it agrees with the adoption block.
+    assert.equal(rows[0]!.before, String(d.adoption.counts.total));
+  }
+  // No treatment record: no barrier rows, and live data never carries any.
   assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
 });
 

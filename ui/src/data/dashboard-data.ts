@@ -9,8 +9,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-memo-cli",
     measurement: {
-      generatedAt: "2026-11-21",
-      engineCommit: "485c919",
+      generatedAt: "2026-11-22",
+      engineCommit: "586f781",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -20,7 +20,7 @@ export const DATASETS: Dataset[] = [
       "Diagnosis: untreated",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-11-21",
+      "Diagnosed read-only on 2026-11-22",
     ],
     status: "Untreated",
     counts: {
@@ -1001,6 +1001,44 @@ export const DATASETS: Dataset[] = [
           detail: ".kiro/steering/tech.md rewritten from measured facts",
         },
       ],
+      barriers: {
+        schema: "wall-doctor/treatment-barriers@1",
+        baseline: {
+          version: "2.11.4",
+          harness: "kiro",
+        },
+        provisional: true,
+        before: {
+          total: 4,
+          auto: 3,
+          human: 1,
+          byKind: {
+            C2: 3,
+            C3: 1,
+            R3: 0,
+            H4: 0,
+            A2: 0,
+          },
+        },
+        after: {
+          total: 0,
+          auto: 0,
+          human: 0,
+          byKind: {
+            C2: 0,
+            C3: 0,
+            R3: 0,
+            H4: 0,
+            A2: 0,
+          },
+        },
+        measured: {
+          at: "2026-11-22T02:27:40.739Z",
+          engineCommit: "9d07bbceacf4771cf4b4300a3f0002b03d61d8ae",
+          targetCommit: "b59c49a035acf6b1fc0ef7bcc036e64c989dc8cb",
+          applied: ["t1", "t2"],
+        },
+      },
       after: {
         scores: {
           conventions: 70,
@@ -1025,8 +1063,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "kiro-mobile-bridge",
     measurement: {
-      generatedAt: "2026-11-21",
-      engineCommit: "485c919",
+      generatedAt: "2026-11-22",
+      engineCommit: "586f781",
       targetCommit: "b4c49bd",
     },
     tabLabel: "A: kiro-mobile-bridge",
@@ -1034,7 +1072,7 @@ export const DATASETS: Dataset[] = [
     meta: [
       "1 spec",
       "Last commit: 2026-04-05",
-      "Diagnosed read-only on 2026-11-21",
+      "Diagnosed read-only on 2026-11-22",
     ],
     status: "Real repository",
     counts: {
@@ -3834,8 +3872,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "saga-bus-navigator",
     measurement: {
-      generatedAt: "2026-11-21",
-      engineCommit: "485c919",
+      generatedAt: "2026-11-22",
+      engineCommit: "586f781",
       targetCommit: "e04b183",
     },
     tabLabel: "B: saga-bus-navigator",
@@ -3844,7 +3882,7 @@ export const DATASETS: Dataset[] = [
       "Active control repository",
       "28 specs",
       "Last commit: 2026-11-01",
-      "Diagnosed read-only on 2026-11-21",
+      "Diagnosed read-only on 2026-11-22",
     ],
     status: "Real repository",
     counts: {
@@ -10728,8 +10766,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-link-cli",
     measurement: {
-      generatedAt: "2026-11-21",
-      engineCommit: "485c919",
+      generatedAt: "2026-11-22",
+      engineCommit: "586f781",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -10740,7 +10778,7 @@ export const DATASETS: Dataset[] = [
       "Treatment: revival verified",
       "1 spec",
       "Last commit: 2026-11-11",
-      "Diagnosed read-only on 2026-11-21",
+      "Diagnosed read-only on 2026-11-22",
     ],
     status: "Revival verified",
     counts: {
@@ -11402,6 +11440,44 @@ export const DATASETS: Dataset[] = [
           detail: ".kiro/steering/tech.md rewritten from measured facts",
         },
       ],
+      barriers: {
+        schema: "wall-doctor/treatment-barriers@1",
+        baseline: {
+          version: "2.11.4",
+          harness: "kiro",
+        },
+        provisional: true,
+        before: {
+          total: 4,
+          auto: 3,
+          human: 1,
+          byKind: {
+            C2: 3,
+            C3: 1,
+            R3: 0,
+            H4: 0,
+            A2: 0,
+          },
+        },
+        after: {
+          total: 0,
+          auto: 0,
+          human: 0,
+          byKind: {
+            C2: 0,
+            C3: 0,
+            R3: 0,
+            H4: 0,
+            A2: 0,
+          },
+        },
+        measured: {
+          at: "2026-11-22T02:27:46.248Z",
+          engineCommit: "9d07bbceacf4771cf4b4300a3f0002b03d61d8ae",
+          targetCommit: "12b0933968dc0d609415aad532336215501ffb5b",
+          applied: ["t1", "t2"],
+        },
+      },
       after: {
         scores: {
           conventions: 70,
@@ -11430,8 +11506,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "healthy-mini",
     measurement: {
-      generatedAt: "2026-11-21",
-      engineCommit: "485c919",
+      generatedAt: "2026-11-22",
+      engineCommit: "586f781",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",
@@ -11441,7 +11517,7 @@ export const DATASETS: Dataset[] = [
       "Source: fixtures/healthy-mini in this repository",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-11-21",
+      "Diagnosed read-only on 2026-11-22",
     ],
     status: "Self-check fixture",
     counts: {

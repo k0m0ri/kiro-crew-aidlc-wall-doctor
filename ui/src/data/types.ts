@@ -56,8 +56,49 @@ export interface ExitChange {
   after: number;
 }
 
+/** Must match core/adoption.ts BARRIER_KINDS (drift-guarded in view.test.ts). */
+export const BARRIER_KINDS = ["C2", "C3", "R3", "H4", "A2"] as const;
+export type BarrierKind = (typeof BARRIER_KINDS)[number];
+/** Must match core/treat-cli.ts BARRIER_RESULT_SCHEMA (drift-guarded in view.test.ts). */
+export const BARRIER_RESULT_SCHEMA = "wall-doctor/treatment-barriers@1";
+
+/** Barrier counts of one diagnosis (core/adoption.ts BarrierCounts). */
+export interface BarrierCounts {
+  total: number;
+  auto: number;
+  human: number;
+  byKind: Record<BarrierKind, number>;
+}
+
+/**
+ * The `barriers` block of a treat run's WALL_DOCTOR_RESULT line, recorded
+ * with where it was measured. Both sides come from the same run: the
+ * pristine scratch copy (before) and the treated copy (after).
+ */
+export interface RecordedBarriers {
+  schema: typeof BARRIER_RESULT_SCHEMA;
+  baseline: { version: string; harness: string };
+  /** Always true: static probes, AI-DLC was not run. */
+  provisional: true;
+  before: BarrierCounts;
+  after: BarrierCounts;
+  /** The run that produced the numbers. */
+  measured: {
+    /** generatedAt of the result line (ISO 8601). */
+    at: string;
+    /** 40-char SHA of the engine commit the treat run used. */
+    engineCommit: string;
+    /** 40-char SHA of the patient commit the copies were made from. */
+    targetCommit: string;
+    /** Treatment ids applied in that run. */
+    applied: string[];
+  };
+}
+
 export interface Treatment {
   proposals: Proposal[];
+  /** Adoption barriers re-measured on the treated copy (absent in older records). */
+  barriers?: RecordedBarriers;
   after: {
     /** Only the axes actually re-measured After. */
     scores: Partial<Scores>;

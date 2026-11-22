@@ -30,15 +30,23 @@ import {
   replaceIdentifier,
   TECH_MD,
 } from "./treat.ts";
-import { runAdoptionEvaluation } from "./adoption.ts";
 import {
+  AIDLC_BASELINE_VERSION,
+  BARRIER_KINDS,
+  TARGET_HARNESS,
+  countBarriers,
+  runAdoptionEvaluation,
+} from "./adoption.ts";
+import {
+  BARRIER_RESULT_SCHEMA,
   DIAGNOSIS_MARKER,
   DIAGNOSIS_SCHEMA,
   main,
+  measureBarriers,
   RESULT_MARKER,
   renderTreatmentReport,
 } from "./treat-cli.ts";
-import type { StepResult } from "./treat-cli.ts";
+import type { StepResult, TreatmentResultJson } from "./treat-cli.ts";
 
 const PKG = JSON.stringify({
   name: "dead-fixture",
@@ -481,6 +489,127 @@ describe("CLI", () => {
       assert.deepEqual(r.before, { build: 2, test: 1 });
       assert.deepEqual(r.after, { build: 0, test: 1 });
       assert.equal(r.revivalVerified, false);
+      assert.equal(r.barriers.schema, "wall-doctor/treatment-barriers@1");
+      assert.deepEqual(Object.keys(r.barriers.before.byKind), [
+        ...BARRIER_KINDS,
+      ]);
+    });
+  });
+
+  /** Runs an approved treatment with all spawned steps passing; returns the parsed result line. */
+  const approvedRun = (
+    dir: string,
+    copy: string,
+    approve: string,
+  ): TreatmentResultJson & {
+    barriers: NonNullable<TreatmentResultJson["barriers"]>;
+  } => {
+    const c = io();
+    const code = main([dir, "--copy-to", copy, "--approve", approve], c.io, {
+      plan: failing,
+      run: () => ({ exitCode: 0, output: "" }),
+    });
+    assert.equal(code, 0, c.e.join("\n"));
+    const line = c.o.find((l) => l.startsWith(`${RESULT_MARKER} `));
+    assert.ok(line);
+    const r: TreatmentResultJson = JSON.parse(
+      line.slice(RESULT_MARKER.length + 1),
+    );
+    assert.ok(r.barriers, "barriers block present");
+    return { ...r, barriers: r.barriers };
+  };
+  const zeroKinds = { C2: 0, C3: 0, R3: 0, H4: 0, A2: 0 };
+
+  test("barriers are re-measured on the treated copy: t2 removes the C2 barriers", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const before = hashDir(dir);
+      const r = approvedRun(dir, join(tmp, "copy"), "t1,t2");
+      assert.equal(r.barriers.schema, BARRIER_RESULT_SCHEMA);
+      assert.deepEqual(r.barriers.baseline, {
+        version: AIDLC_BASELINE_VERSION,
+        harness: TARGET_HARNESS,
+      });
+      assert.equal(r.barriers.provisional, true);
+      // stale tech.md: probes a/b/c contradict the measured facts (auto)
+      assert.deepEqual(r.barriers.before, {
+        total: 3,
+        auto: 3,
+        human: 0,
+        byKind: { ...zeroKinds, C2: 3 },
+      });
+      assert.deepEqual(r.barriers.after, {
+        total: 0,
+        auto: 0,
+        human: 0,
+        byKind: zeroKinds,
+      });
+      assert.equal(hashDir(dir), before, "target never modified");
+    });
+  });
+
+  test("a barrier the treatments do not address stays counted after treatment", () => {
+    // C3 (human): a steering file outside tech.md points to a missing path.
+    const files = {
+      ...FILES,
+      ".kiro/steering/structure.md":
+        "# Structure\n- Entry point: `src/cli.ts`\n",
+    };
+    withFixture(files, (dir, tmp) => {
+      const both = approvedRun(dir, join(tmp, "both"), "t1,t2");
+      assert.equal(both.barriers.before.byKind.C2, 3);
+      assert.equal(both.barriers.after.byKind.C2, 0);
+      assert.equal(both.barriers.before.byKind.C3, 1);
+      assert.equal(both.barriers.after.byKind.C3, 1);
+      assert.equal(both.barriers.after.total, 1);
+      assert.equal(both.barriers.after.human, 1);
+      // t1 (rename fix) does not touch steering: every count is unchanged.
+      const t1 = approvedRun(dir, join(tmp, "t1"), "t1");
+      assert.deepEqual(t1.barriers.after, t1.barriers.before);
+      assert.equal(t1.barriers.after.byKind.C2, 3);
+    });
+  });
+
+  test("a failing barrier measurement degrades to a warning: result line and report still written", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const copy = join(tmp, "copy");
+      const out = join(tmp, "r", "report.md");
+      const code = main(
+        [dir, "--copy-to", copy, "--approve", "t1", "--out", out],
+        c.io,
+        {
+          plan: failing,
+          run: (cwd, cmd, args) => ({
+            exitCode:
+              args[0] === "run" && args[1] === "build" && cwd !== copy ? 2 : 0,
+            output: "",
+          }),
+          barriers: () => {
+            throw new Error("probe exploded");
+          },
+        },
+      );
+      assert.equal(code, 0, c.e.join("\n"));
+      assert.match(
+        c.e.join("\n"),
+        /^warning: barrier measurement skipped; the result line has no barriers block \(probe exploded\)$/m,
+      );
+      const lines = c.o.filter((l) => l.startsWith(`${RESULT_MARKER} `));
+      assert.equal(lines.length, 1);
+      const r = JSON.parse(lines[0]!.slice(RESULT_MARKER.length + 1));
+      assert.equal(r.schema, "wall-doctor/treatment-result@1");
+      assert.ok(!("barriers" in r), "barriers block omitted");
+      assert.deepEqual(r.before, { build: 2, test: 0 });
+      assert.deepEqual(r.after, { build: 0, test: 0 });
+      assert.equal(r.revivalVerified, true);
+      assert.doesNotMatch(c.o.join("\n"), /barriers \(static, provisional\)/);
+      const report = readFileSync(out, "utf8");
+      assert.match(report, /Revival verified/);
+      assert.equal(
+        (report.match(/Adoption barriers: not measured/g) ?? []).length,
+        2,
+      );
+      assert.doesNotMatch(report, /total=/);
     });
   });
 
@@ -557,6 +686,10 @@ describe("renderTreatmentReport", () => {
         generatedAt: "t",
         diagnosis: d,
         evaluation: e,
+        beforeBarriers: countBarriers([
+          { key: "C2:a", id: "C2", title: "t", remediation: "auto" },
+        ]),
+        afterBarriers: countBarriers([]),
         beforeSteps: [step("build", 1), step("test", 1)],
         applied: [],
         notApplied: [],
@@ -567,7 +700,36 @@ describe("renderTreatmentReport", () => {
       });
       assert.match(md, /nothing here is a projection/);
       assert.match(md, /Revival NOT verified/);
+      const lines = md.split("\n").filter((l) => l.includes("barriers"));
+      assert.equal(lines.length, 2);
+      assert.match(
+        lines[0]!,
+        /provisional; baseline AI-DLC 2\.11\.4, harness kiro/,
+      );
+      assert.match(lines[0]!, /total=1 \(auto=1, human=0; C2=1, C3=0/);
+      assert.match(lines[1]!, /total=0 /);
     });
+  });
+});
+
+describe("countBarriers", () => {
+  test("counts every kind (0 when absent) and rejects ids outside the taxonomy", () => {
+    const c = countBarriers([
+      { key: "C2:x", id: "C2", title: "", remediation: "auto" },
+      { key: "C3:y", id: "C3", title: "", remediation: "human" },
+      { key: "A2", id: "A2", title: "", remediation: "human" },
+    ]);
+    assert.deepEqual(c, {
+      total: 3,
+      auto: 1,
+      human: 2,
+      byKind: { C2: 1, C3: 1, R3: 0, H4: 0, A2: 1 },
+    });
+    assert.throws(
+      () =>
+        countBarriers([{ key: "Z", id: "Z9", title: "", remediation: "auto" }]),
+      /outside BARRIER_KINDS/,
+    );
   });
 });
 
@@ -760,6 +922,8 @@ describe("rewrite-steering-tech keeps human sections", () => {
         generatedAt: "now",
         diagnosis: runDiagnosis(dir),
         evaluation: runEvaluation(dir),
+        beforeBarriers: measureBarriers(dir),
+        afterBarriers: measureBarriers(copy),
         beforeSteps: [],
         applied: [t],
         notApplied: [],
@@ -874,6 +1038,8 @@ describe("rewrite-steering-tech preserves rules of replaced sections", () => {
         generatedAt: "now",
         diagnosis: runDiagnosis(dir),
         evaluation: runEvaluation(dir),
+        beforeBarriers: measureBarriers(dir),
+        afterBarriers: measureBarriers(copy),
         beforeSteps: [],
         applied: [t],
         notApplied: [],

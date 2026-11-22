@@ -57,6 +57,7 @@ import {
   TRUST_VIEW,
   barrierKindRows,
   classCounts,
+  DELTA_GROUP_ORDER,
   deltaRows,
   evidenceFor,
   evidenceLocation,
@@ -67,7 +68,6 @@ import {
   scoreTone,
   verdictDrivers,
   verdictSummary,
-  type DeltaGroup,
   type DeltaRow,
   type LiveEntryView,
   type RowSource,
@@ -1788,8 +1788,6 @@ function DeltaCell({ row }: { row: DeltaRow }) {
   );
 }
 
-const GROUP_ORDER: DeltaGroup[] = ["live", "relayed", "record", "legacy"];
-
 function DeltaTable({ rows }: { rows: DeltaRow[] }) {
   return (
     <div className="wd-scroll" style={{ maxHeight: "none" }}>
@@ -1811,7 +1809,7 @@ function DeltaTable({ rows }: { rows: DeltaRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {GROUP_ORDER.flatMap((g) => {
+          {DELTA_GROUP_ORDER.flatMap((g) => {
             const rs = rows.filter((r) => r.group === g);
             if (rs.length === 0) return [];
             return [
@@ -1978,8 +1976,16 @@ function ResultSection({
       {rows.length > 0 && <DeltaTable rows={rows} />}
       {t && a && (
         <Muted>
-          Only the build and test exit codes are a measured pair inside the
-          treatment record. The legacy rows compare the current untreated
+          Inside the treatment record, the build and test exit codes and, when
+          shown, the adoption barrier counts are pairs from the same run
+          (pristine copy → treated copy). Barrier counts come from re-running
+          the static diagnosis on the treated copy: they are provisional, and
+          AI-DLC itself was not run. A kind is listed when it is non-zero on
+          either side, and a lower count is better. A barrier that needs a human
+          decision (such as C3) can also drop, because the tech.md rewrite
+          removed the lines it pointed at. That is a static result, not a
+          decision someone made: the treatment report lists the superseded and
+          deleted lines to review. The legacy rows compare the current untreated
           diagnosis with the recorded outcome. Axes not listed were not
           re-measured. Exit codes: 0 is success, so a lower code is better.
         </Muted>
