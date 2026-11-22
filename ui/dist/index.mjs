@@ -11317,7 +11317,7 @@ function ye(e) {
 				name: t,
 				agent: n
 			}), t);
-			i?.(a);
+			if (i?.(a) === !1) return a;
 			try {
 				await e.post(_.send, {
 					slot: a,
@@ -11839,7 +11839,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 			...e
 		};
 		for (let e of i) e();
-	}, o = () => r.phase, s = /* @__PURE__ */ new Set(), c = () => {
+	}, o = () => r.phase, s = 0, c = /* @__PURE__ */ new Set(), l = () => {
 		r.slot && r.config && r.startedAt && n.save({
 			v: 1,
 			slot: r.slot,
@@ -11847,18 +11847,18 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 			startedAt: r.startedAt,
 			decisions: r.decisions
 		});
-	}, l = async () => {
+	}, u = async () => {
 		if (!e || !r.slot || !r.config) return;
 		let t = r.slot, n = r.config;
 		try {
 			let i = await e.readHistory(t), o = await e.readSlotRow(t).catch(() => null);
 			if (r.slot !== t) return;
-			let l = he(ue(i, t), me(o, t)), u = r.decisions.filter((e) => s.has(e.key) && l.some((t) => it(t) === e.key));
+			let s = he(ue(i, t), me(o, t)), u = r.decisions.filter((e) => c.has(e.key) && s.some((t) => it(t) === e.key));
 			if (u.length > 0) {
-				for (let e of u) s.delete(e.key);
-				a({ decisions: r.decisions.filter((e) => !u.includes(e)) }), c();
+				for (let e of u) c.delete(e.key);
+				a({ decisions: r.decisions.filter((e) => !u.includes(e)) }), l();
 			}
-			let d = l.filter((e) => !r.decisions.some((t) => t.key === it(e))).map((e) => ({
+			let d = s.filter((e) => !r.decisions.some((t) => t.key === it(e))).map((e) => ({
 				key: it(e),
 				approval: e,
 				command: Le(e.tool, e.input, n)
@@ -11878,7 +11878,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 		} catch (e) {
 			a({ error: `Could not read the session: ${O(e)}` });
 		}
-	}, u = async (n, i) => {
+	}, d = async (n, i) => {
 		let o = r.pending.find((e) => e.key === n);
 		if (!e || !o) a({ error: "That approval is no longer pending." });
 		else if (!o.approval.decidable) a({ error: "This approval can only be decided in the Crew chat (no delivery id for the slot approve route)." });
@@ -11902,7 +11902,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 						at: t().toISOString()
 					}],
 					pending: r.pending.filter((e) => e.key !== n)
-				}), c();
+				}), l();
 			} catch (e) {
 				a({
 					deciding: void 0,
@@ -11910,12 +11910,12 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 				});
 				return;
 			}
-			await l();
+			await u();
 		}
-	}, d = async (i) => {
+	}, f = async (i) => {
 		if (!e) return;
-		let o = n.load(), l = new Set(n.dismissed()), u = new Set(i.map((e) => C(e.key) || C(e.slot))), d = Ne(i, l), f = (e) => {
-			s = new Set(e.decisions.map((e) => e.key)), a({
+		let o = n.load(), s = new Set(n.dismissed()), u = new Set(i.map((e) => C(e.key) || C(e.slot))), d = Ne(i, s), f = (e) => {
+			c = new Set(e.decisions.map((e) => e.key)), a({
 				phase: "active",
 				slot: e.slot,
 				config: e.config,
@@ -11925,25 +11925,22 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 				reattachSource: "saved"
 			});
 		};
-		if (o && (u.has(o.slot) || d.length === 0)) f(o);
-		else {
-			for (let n of d.slice(0, 3)) {
-				let i = await e.readHistory(n.slot).catch(() => null), o = i ? je(i) : null;
-				if (o) {
-					if (r.phase !== "idle") return;
-					s = /* @__PURE__ */ new Set(), a({
-						phase: "active",
-						slot: n.slot,
-						config: o,
-						startedAt: new Date(n.ms > 0 ? n.ms : t().getTime()).toISOString(),
-						decisions: [],
-						reattached: !0,
-						reattachSource: "gateway"
-					}), c();
-					return;
-				}
+		if (o && u.has(o.slot)) f(o);
+		else for (let n of d.slice(0, 3)) {
+			let i = await e.readHistory(n.slot).catch(() => null), o = i ? je(i) : null;
+			if (o) {
+				if (r.phase !== "idle") return;
+				c = /* @__PURE__ */ new Set(), a({
+					phase: "active",
+					slot: n.slot,
+					config: o,
+					startedAt: new Date(n.ms > 0 ? n.ms : t().getTime()).toISOString(),
+					decisions: [],
+					reattached: !0,
+					reattachSource: "gateway"
+				}), l();
+				return;
 			}
-			o && f(o);
 		}
 	};
 	return {
@@ -11963,35 +11960,33 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 				});
 				return;
 			}
-			r.phase === "idle" && await d(t), a({
+			r.phase === "idle" && await f(t), a({
 				connection: "connected",
 				connectionError: void 0
-			}), r.phase === "active" && await l();
+			}), r.phase === "active" && await u();
 		},
 		async start(i) {
 			if (!e || r.connection !== "connected" || r.phase !== "idle") return;
-			let u = S(i);
-			if (u.length > 0) {
-				a({ error: u.join("; ") });
+			let d = S(i);
+			if (d.length > 0) {
+				a({ error: d.join("; ") });
 				return;
 			}
-			s = /* @__PURE__ */ new Set(), a({
+			c = /* @__PURE__ */ new Set(), a({
 				...ct,
 				phase: "starting",
 				config: i
 			});
-			let d = t();
+			let f = ++s, p = () => f === s && o() === "starting", m = t();
 			try {
-				await e.startSession(`${Me}${d.getTime()}`, ne, ke(i), (e) => {
-					r.phase === "starting" && (a({
-						phase: "active",
-						slot: e,
-						startedAt: d.toISOString()
-					}), c());
-				});
+				await e.startSession(`${Me}${m.getTime()}`, ne, ke(i), (e) => p() ? (a({
+					phase: "active",
+					slot: e,
+					startedAt: m.toISOString()
+				}), l(), !0) : (n.dismiss(e), !1));
 			} catch (e) {
 				let t = e instanceof pe ? e.slot : void 0;
-				if (t === void 0 || r.slot !== t) {
+				if (t !== void 0 && r.slot !== t && f !== s && n.dismiss(t), t === void 0 || r.slot !== t) {
 					o() === "starting" && a({
 						phase: "idle",
 						error: `Session not started: ${O(e)}`
@@ -12010,13 +12005,13 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 				}
 				a({ error: `The prompt's receipt could not be read (${O(e)}); following the session.` });
 			}
-			await l();
+			await u();
 		},
-		refresh: l,
-		approve: (e) => u(e, "approved"),
-		reject: (e) => u(e, "rejected"),
+		refresh: u,
+		approve: (e) => d(e, "approved"),
+		reject: (e) => d(e, "rejected"),
 		discard() {
-			s = /* @__PURE__ */ new Set(), r.slot && n.dismiss(r.slot), n.clear(), a({
+			c = /* @__PURE__ */ new Set(), s++, r.slot && n.dismiss(r.slot), n.clear(), a({
 				...ct,
 				pending: [],
 				proposals: [],

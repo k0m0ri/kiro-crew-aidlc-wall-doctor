@@ -112,7 +112,8 @@ export interface Gateway {
     name: string,
     agent: string,
     prompt: string,
-    onCreated?: (slot: string) => void,
+    /** Returning `false` abandons the session: the prompt is not sent. */
+    onCreated?: (slot: string) => boolean | void,
   ): Promise<string>;
   /** The slot rows `GET /api/chat/slots` returns (for an app: its own slots). */
   listSlots(): Promise<Record<string, unknown>[]>;
@@ -379,7 +380,7 @@ export function createGateway(api: ApiClient): Gateway {
     async startSession(name, agent, prompt, onCreated) {
       const created = await api.post(GATEWAY_PATHS.slots, { name, agent });
       const slot = slotKeyOf(created, name);
-      onCreated?.(slot);
+      if (onCreated?.(slot) === false) return slot;
       try {
         await api.post(GATEWAY_PATHS.send, { slot, message: prompt, agent });
       } catch (e) {

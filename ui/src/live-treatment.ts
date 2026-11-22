@@ -951,6 +951,8 @@ export function createLiveTreatment(
     for (const fn of subs) fn();
   };
   const phaseNow = (): LiveState["phase"] => state.phase;
+  /** Bumped by every start and every discard, so a late `onCreated` can tell it was abandoned. */
+  let startGen = 0;
   /** Keys of decisions read back from the saved record (not sent from this page instance). */
   let restored = new Set<string>();
   const persist = () => {
@@ -1095,7 +1097,10 @@ export function createLiveTreatment(
         reattachSource: "saved",
       });
     };
-    if (saved && (listed.has(saved.slot) || candidates.length === 0)) {
+    // A saved slot the Gateway no longer lists is dead: binding it would only
+    // make every poll fail, so it is never bound (the list was read: connect()
+    // reached here only after a successful listSlots()).
+    if (saved && listed.has(saved.slot)) {
       bindSaved(saved);
       return;
     }
@@ -1118,7 +1123,7 @@ export function createLiveTreatment(
       persist();
       return;
     }
-    if (saved) bindSaved(saved);
+    // Nothing to pick up: the panel stays unbound.
   };
 
   return {
@@ -1154,6 +1159,9 @@ export function createLiveTreatment(
       }
       restored = new Set();
       set({ ...SESSION_RESET, phase: "starting", config: c });
+      const gen = ++startGen;
+      /** This start is still the panel's current one (no Discard, no newer start). */
+      const current = () => gen === startGen && phaseNow() === "starting";
       const at = now();
       try {
         await gateway.startSession(
@@ -1161,16 +1169,25 @@ export function createLiveTreatment(
           DIAGNOSTICIAN_AGENT,
           buildPrompt(c),
           (slot) => {
-            // discarded while the slot was being created: keep nothing
-            if (state.phase !== "starting") return;
+            if (!current()) {
+              // Discarded while the slot was being created: send nothing,
+              // keep no record, and never pick this slot up again.
+              store.dismiss(slot);
+              return false;
+            }
             // Bound before the prompt is sent, so the panel follows the
             // session (status, approvals, saved record) from its first row.
             set({ phase: "active", slot, startedAt: at.toISOString() });
             persist();
+            return true;
           },
         );
       } catch (e) {
         const slot = e instanceof SendError ? e.slot : undefined;
+        // A send that failed after the panel left this session: it is not
+        // followed, so it must not be picked up later either.
+        if (slot !== undefined && state.slot !== slot && gen !== startGen)
+          store.dismiss(slot);
         if (slot === undefined || state.slot !== slot) {
           // (read through a call: `set` changed the phase since the guard above)
           if (phaseNow() === "starting")
@@ -1203,6 +1220,8 @@ export function createLiveTreatment(
     reject: (key) => decide(key, "rejected"),
     discard() {
       restored = new Set();
+      // A start still creating its slot is abandoned (see `current` in start).
+      startGen++;
       if (state.slot) store.dismiss(state.slot);
       store.clear();
       set({ ...SESSION_RESET, pending: [], proposals: [], decisions: [] });

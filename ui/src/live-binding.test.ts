@@ -91,7 +91,13 @@ interface Slot {
 }
 
 /** A fake Crew host: the scoped client plus the chat-side controls an operator has. */
-function crewHost(opts: { refuseSend?: boolean } = {}) {
+function crewHost(
+  opts: {
+    refuseSend?: boolean;
+    /** The slot create answers only once this resolves. */
+    holdCreate?: Promise<void>;
+  } = {},
+) {
   const slots = new Map<string, Slot>();
   const calls: { method: string; path: string; body?: unknown }[] = [];
   let reqN = 0;
@@ -186,6 +192,7 @@ function crewHost(opts: { refuseSend?: boolean } = {}) {
       const b = (body ?? {}) as Record<string, unknown>;
       const u = new URL(path, "http://localhost");
       if (u.pathname === "/api/chat/slots") {
+        await opts.holdCreate;
         const key = String(b.name);
         slots.set(key, { key, agent: String(b.agent), title: "", rows: [] });
         return { key, agent: b.agent } as T;
@@ -495,4 +502,99 @@ test("the form draft survives a remount through Web Storage and degrades to noth
   });
   blocked.save(CFG);
   assert.equal(blocked.load(), null);
+});
+
+const sends = (host: ReturnType<typeof crewHost>) =>
+  host.calls.filter((c) => new URL(c.path, "http://x").pathname === "/api/chat")
+    .length;
+
+test("discard while the slot is being created sends no prompt, saves nothing, and a remount does not pick the slot up", async () => {
+  let release!: () => void;
+  const host = crewHost({ holdCreate: new Promise((r) => (release = r)) });
+  const store = memorySessionStore();
+  const live = mount(host, store);
+  await live.connect();
+  const starting = live.start(CFG);
+  assert.equal(live.getState().phase, "starting");
+  live.discard();
+  release();
+  await starting;
+  assert.equal(host.creates(), 1, "the create was already under way");
+  const slot = [...host.slots.keys()][0]!;
+  assert.equal(sends(host), 0, "the abandoned session gets no prompt");
+  assert.equal(store.load(), null, "no record saved");
+  assert.ok(store.dismissed().includes(slot));
+  const s = live.getState();
+  assert.equal(s.slot, undefined);
+  assert.equal(panelStatus(s), "no-session");
+
+  // remount with the same store, and with storage blocked
+  for (const st of [store, storageSessionStore(null)]) {
+    const again = mount(host, st);
+    await again.connect();
+    assert.equal(again.getState().slot, undefined);
+    assert.equal(panelStatus(again.getState()), "no-session");
+  }
+  assert.equal(store.load(), null);
+});
+
+test("a start abandoned by discard does not bind over the next start", async () => {
+  let release!: () => void;
+  const hold = new Promise<void>((r) => (release = r));
+  const host = crewHost({ holdCreate: hold });
+  let tick = Date.parse("2026-11-22T06:00:00.000Z");
+  const live = createLiveTreatment(
+    createGateway(host.api),
+    () => new Date(tick++),
+    memorySessionStore(),
+  );
+  await live.connect();
+  const first = live.start(CFG);
+  live.discard();
+  const second = live.start(CFG);
+  assert.equal(live.getState().phase, "starting");
+  release();
+  await Promise.all([first, second]);
+  const s = live.getState();
+  assert.equal(host.creates(), 2);
+  assert.equal(sends(host), 1, "only the current start sends its prompt");
+  assert.ok(s.slot);
+  const sent = host.slots.get(s.slot!)!;
+  assert.ok(
+    sent.rows.some((r) => r.role === "user"),
+    "bound to the sent one",
+  );
+});
+
+test("a saved record whose slot the Gateway no longer lists is never bound", async () => {
+  const gone = {
+    v: 1 as const,
+    slot: `${LIVE_SLOT_PREFIX}1000`,
+    config: CFG,
+    startedAt: "2026-11-21T00:00:00.000Z",
+    decisions: [],
+  };
+  // candidates exist but none validates
+  const host = crewHost();
+  host.addForeign(`${LIVE_SLOT_PREFIX}2000`, "diagnostician", "hello");
+  const store = memorySessionStore();
+  store.save(gone);
+  const live = mount(host, store);
+  await live.connect();
+  assert.equal(live.getState().connection, "connected");
+  assert.equal(live.getState().slot, undefined);
+  assert.equal(panelStatus(live.getState()), "no-session");
+  assert.equal(
+    host.calls.filter((c) => c.path.includes(encodeURIComponent(gone.slot)))
+      .length,
+    0,
+    "the dead slot is never read",
+  );
+
+  // no candidates at all
+  const empty = crewHost();
+  const live2 = mount(empty, store);
+  await live2.connect();
+  assert.equal(live2.getState().slot, undefined);
+  assert.equal(live2.getState().error, undefined);
 });
