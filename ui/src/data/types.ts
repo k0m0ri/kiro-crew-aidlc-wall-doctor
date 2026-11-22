@@ -95,10 +95,41 @@ export interface RecordedBarriers {
   };
 }
 
+/** Must match core/treat-cli.ts ADOPTION_RESULT_SCHEMA (drift-guarded in view.test.ts). */
+export const ADOPTION_RESULT_SCHEMA = "wall-doctor/treatment-adoption@1";
+
+/** The adoption verdict of one side of a treat run (core/treat-cli.ts AdoptionVerdictJson). */
+export interface AdoptionVerdictSide {
+  verdictKey: AdoptionVerdictKey;
+  /** Engine label (Japanese). */
+  verdict: string;
+  /** The evaluation's own reasons, verbatim. */
+  reasons: string[];
+  counts: AdoptionData["counts"];
+}
+
+/**
+ * The `adoption` block of a treat run's WALL_DOCTOR_RESULT line, recorded
+ * with where it was measured. Both sides come from the same run as the
+ * barriers: the pristine scratch copy (before) and the treated copy (after),
+ * each evaluated by the code path `npm run evaluate` uses.
+ */
+export interface RecordedAdoptionVerdicts {
+  schema: typeof ADOPTION_RESULT_SCHEMA;
+  baseline: { version: string; harness: string };
+  /** Always true: a static evaluation, AI-DLC was not run. */
+  provisional: true;
+  before: AdoptionVerdictSide;
+  after: AdoptionVerdictSide;
+  measured: RecordedBarriers["measured"];
+}
+
 export interface Treatment {
   proposals: Proposal[];
   /** Adoption barriers re-measured on the treated copy (absent in older records). */
   barriers?: RecordedBarriers;
+  /** Adoption verdict re-evaluated on the treated copy (absent in older records). */
+  adoption?: RecordedAdoptionVerdicts;
   after: {
     /** Only the axes actually re-measured After. */
     scores: Partial<Scores>;

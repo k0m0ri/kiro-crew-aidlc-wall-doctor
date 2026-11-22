@@ -10,7 +10,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-memo-cli",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "586f781",
+      engineCommit: "0b5d0c3",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -1033,8 +1033,54 @@ export const DATASETS: Dataset[] = [
           },
         },
         measured: {
-          at: "2026-11-22T02:27:40.739Z",
-          engineCommit: "9d07bbceacf4771cf4b4300a3f0002b03d61d8ae",
+          at: "2026-11-22T09:24:56.745Z",
+          engineCommit: "0b5d0c365517c68d3a7dd87ed16b6d2d98a93ccc",
+          targetCommit: "b59c49a035acf6b1fc0ef7bcc036e64c989dc8cb",
+          applied: ["t1", "t2"],
+        },
+      },
+      adoption: {
+        schema: "wall-doctor/treatment-adoption@1",
+        baseline: {
+          version: "2.11.4",
+          harness: "kiro",
+        },
+        provisional: true,
+        before: {
+          verdictKey: "conditional",
+          verdict: "条件付き可能",
+          reasons: [
+            "導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 1 件。いずれも下記の作業・確認項目として列挙できる",
+            "ツール側の未確認 2 件は全リポジトリ共通の注記であり、判定には使わない",
+            "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない",
+          ],
+          counts: {
+            total: 4,
+            auto: 3,
+            human: 1,
+            unconfirmedTarget: 1,
+            unconfirmedTool: 2,
+          },
+        },
+        after: {
+          verdictKey: "conditional",
+          verdict: "条件付き可能",
+          reasons: [
+            "導入を止める障壁 0 件（自動 0 / 人判断 0）、対象固有の未確認 1 件。いずれも下記の作業・確認項目として列挙できる",
+            "ツール側の未確認 2 件は全リポジトリ共通の注記であり、判定には使わない",
+            "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない",
+          ],
+          counts: {
+            total: 0,
+            auto: 0,
+            human: 0,
+            unconfirmedTarget: 1,
+            unconfirmedTool: 2,
+          },
+        },
+        measured: {
+          at: "2026-11-22T09:24:56.745Z",
+          engineCommit: "0b5d0c365517c68d3a7dd87ed16b6d2d98a93ccc",
           targetCommit: "b59c49a035acf6b1fc0ef7bcc036e64c989dc8cb",
           applied: ["t1", "t2"],
         },
@@ -10767,7 +10813,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-link-cli",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "586f781",
+      engineCommit: "0b5d0c3",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -11472,8 +11518,52 @@ export const DATASETS: Dataset[] = [
           },
         },
         measured: {
-          at: "2026-11-22T02:27:46.248Z",
-          engineCommit: "9d07bbceacf4771cf4b4300a3f0002b03d61d8ae",
+          at: "2026-11-22T09:24:40.543Z",
+          engineCommit: "0b5d0c365517c68d3a7dd87ed16b6d2d98a93ccc",
+          targetCommit: "12b0933968dc0d609415aad532336215501ffb5b",
+          applied: ["t1", "t2"],
+        },
+      },
+      adoption: {
+        schema: "wall-doctor/treatment-adoption@1",
+        baseline: {
+          version: "2.11.4",
+          harness: "kiro",
+        },
+        provisional: true,
+        before: {
+          verdictKey: "conditional",
+          verdict: "条件付き可能",
+          reasons: [
+            "導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 0 件。いずれも下記の作業・確認項目として列挙できる",
+            "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない",
+          ],
+          counts: {
+            total: 4,
+            auto: 3,
+            human: 1,
+            unconfirmedTarget: 0,
+            unconfirmedTool: 0,
+          },
+        },
+        after: {
+          verdictKey: "adoptable",
+          verdict: "導入可能",
+          reasons: [
+            "導入を止める障壁が 0 件、対象固有の未確認が 0 件",
+            "暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない",
+          ],
+          counts: {
+            total: 0,
+            auto: 0,
+            human: 0,
+            unconfirmedTarget: 0,
+            unconfirmedTool: 0,
+          },
+        },
+        measured: {
+          at: "2026-11-22T09:24:40.543Z",
+          engineCommit: "0b5d0c365517c68d3a7dd87ed16b6d2d98a93ccc",
           targetCommit: "12b0933968dc0d609415aad532336215501ffb5b",
           applied: ["t1", "t2"],
         },

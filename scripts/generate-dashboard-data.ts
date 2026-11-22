@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format } from "prettier";
-import { datasetFromSnapshot } from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
+import { datasetOf, treatmentRecordProblems } from "./treatment-record.ts";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const SNAPSHOT_DIR = join(ROOT, "ui", "src", "data", "snapshots");
@@ -32,11 +32,19 @@ const HEADER = `// GENERATED — do not edit.
 // file differs from what the generator produces.
 `;
 
-/** Pure: snapshots in, formatted file text out. */
+/**
+ * Pure: snapshots in, formatted file text out. Throws when a recorded
+ * post-treatment adoption block is malformed (so `--verify` fails too).
+ */
 export async function renderDashboardData(
   snapshots: Snapshot[],
 ): Promise<string> {
-  const datasets = snapshots.map(datasetFromSnapshot);
+  const problems = treatmentRecordProblems(snapshots);
+  if (problems.length > 0)
+    throw new Error(
+      `treatment record check failed:\n${problems.map((x) => `- ${x}`).join("\n")}`,
+    );
+  const datasets = snapshots.map(datasetOf);
   const src = `${HEADER}
 import type { Dataset } from "./types";
 

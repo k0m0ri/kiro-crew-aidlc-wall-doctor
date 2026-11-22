@@ -8,6 +8,7 @@ import type {
   DisplayClassKey,
   FindingDetail,
   FindingEvidence,
+  RecordedAdoptionVerdicts,
   RecordedBarriers,
   Score,
   Verdict,
@@ -278,7 +279,8 @@ export function numericDelta(before: unknown, after: unknown): string {
   return d > 0 ? `+${d}` : `−${Math.abs(d)}`;
 }
 
-export type DeltaGroup = "live" | "relayed" | "record" | "barriers" | "legacy";
+export type DeltaGroup =
+  "live" | "relayed" | "record" | "adoption" | "barriers" | "legacy";
 
 /**
  * Source shown on a Results row: one of the three trust badges, or
@@ -306,6 +308,11 @@ export interface DeltaRow {
   delta: string;
   /** Where the values come from (snapshot date and target commit, or the live run), on the same row. */
   provenance: string;
+  /**
+   * The evaluation's own reasons for each side, verbatim (adoption verdict
+   * rows only). Shown under the row, also when the verdict did not change.
+   */
+  reasons?: { before: string[]; after: string[] };
 }
 
 /** Display order of the groups (dashboard table and Markdown export). */
@@ -313,6 +320,7 @@ export const DELTA_GROUP_ORDER: readonly DeltaGroup[] = [
   "live",
   "relayed",
   "record",
+  "adoption",
   "barriers",
   "legacy",
 ];
@@ -321,6 +329,8 @@ export const DELTA_GROUP_TITLE: Record<DeltaGroup, string> = {
   live: "Live run on this page: pristine copy → treated copy",
   relayed: "Agent reply only: not measured",
   record: "Treatment record: recorded before → recorded after",
+  adoption:
+    "Treatment record: adoption verdict, evaluation re-run on the treated copy (static, provisional)",
   barriers:
     "Treatment record: adoption barriers, diagnosis re-run on the treated copy (static, provisional)",
   legacy: "Legacy comparison (reference): current diagnosis → recorded outcome",
@@ -398,6 +408,7 @@ export function deltaRows(
   rows.push(
     exitRow("record", "recorded", "test", a.test.before, a.test.after, p),
   );
+  rows.push(...adoptionVerdictRows(t.adoption));
   rows.push(...barrierRows(t.barriers));
   rows.push({
     key: "legacy-death",
@@ -469,6 +480,64 @@ export function barrierRows(b: RecordedBarriers | undefined): DeltaRow[] {
     ).map((k) =>
       row(k, `${k} barriers`, b.before.byKind[k], b.after.byKind[k]),
     ),
+  ];
+}
+
+/**
+ * Display order of the adoption verdicts, for the direction arrow only (the
+ * verdict itself comes from the engine). Undeterminable is not on the scale.
+ */
+const ADOPTION_VERDICT_RANK: Partial<Record<AdoptionVerdictKey, number>> = {
+  "not-feasible": 0,
+  conditional: 1,
+  adoptable: 2,
+};
+
+export function adoptionVerdictDirection(
+  before: AdoptionVerdictKey,
+  after: AdoptionVerdictKey,
+): Direction {
+  if (before === after) return "unchanged";
+  const b = ADOPTION_VERDICT_RANK[before];
+  const a = ADOPTION_VERDICT_RANK[after];
+  if (b === undefined || a === undefined) return "changed";
+  return a > b ? "improved" : "worse";
+}
+
+/** "Conditional (条件付き可能)": the dashboard word and the engine label. */
+export function adoptionVerdictText(
+  key: AdoptionVerdictKey,
+  label: string,
+): string {
+  return `${ADOPTION_VERDICT_VIEW[key].label} (${label})`;
+}
+
+/**
+ * The adoption verdict row of the treatment record: the pristine scratch copy
+ * → the treated copy, both evaluated in the same treat run. It is shown also
+ * when the verdict did not change, with the evaluation's reasons.
+ */
+export function adoptionVerdictRows(
+  a: RecordedAdoptionVerdicts | undefined,
+): DeltaRow[] {
+  if (!a) return [];
+  const m = a.measured;
+  return [
+    {
+      key: "adoption-verdict",
+      group: "adoption",
+      metric: "Adoption verdict (provisional)",
+      source: "recorded",
+      before: adoptionVerdictText(a.before.verdictKey, a.before.verdict),
+      after: adoptionVerdictText(a.after.verdictKey, a.after.verdict),
+      direction: adoptionVerdictDirection(
+        a.before.verdictKey,
+        a.after.verdictKey,
+      ),
+      delta: "",
+      provenance: `treat run ${m.at} · applied ${m.applied.join(", ") || "none"} · engine ${m.engineCommit.slice(0, 7)} · target ${m.targetCommit.slice(0, 7)} · static evaluation, provisional · baseline AI-DLC ${a.baseline.version}, harness ${a.baseline.harness}`,
+      reasons: { before: [...a.before.reasons], after: [...a.after.reasons] },
+    },
   ];
 }
 

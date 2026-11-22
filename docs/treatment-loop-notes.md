@@ -45,3 +45,13 @@ The report has three sections:
 - ダッシュボードは記録済み treatment の `barriers` ブロック（スナップショット `treatment.barriers`、実際の treat 実行の結果行 + `measured` = 実行時刻・engine/target commit・applied）から、表の "barriers" グループに Recorded 行を出す。合計行 + どちらかが非 0 の種別だけ。静的・暫定、AI-DLC 2.11.4 / harness kiro と明記。
 - live パネル（`ui/src/live-treatment.ts`）はまだ `barriers` を読まない。追従は別 PR。
 - 既知の限界: t2 が tech.md を作り直すと、同じファイルの C3（人判断）も消えることがある。行が消えたので障壁が消えた、という静的な結果であり、人の判断が済んだという意味ではない。
+
+## Post-treatment adoption verdict
+
+- `--approve` の実行では、障壁に加えて **導入判定（adoption verdict）も再評価**する。`measureAdoptionVerdict` は `npm run evaluate` と同じ `runAdoptionEvaluation(dir, now).adoption.verdict` をそのまま読むだけで、判定ロジックは複製しない。Before は pristine scratch copy、After は treated copy。障壁と同じく install 前に評価する。
+- `WALL_DOCTOR_RESULT` の行に `adoption` ブロックを追加（`ADOPTION_RESULT_SCHEMA = "wall-doctor/treatment-adoption@1"`, `baseline`, `provisional: true`, `before` / `after` = `verdictKey`, `verdict`（エンジンのラベル）, `reasons`（エンジンの理由文そのまま）, `counts`）。外側の `RESULT_SCHEMA` は `@1` のまま（追加のみ）。失敗しても警告だけで、build/test と barriers は出る。Markdown レポートの Before/After にも判定と理由が出る。
+- スナップショットでは `treatment.adoption` に実際の treat 実行の結果ブロック + `measured`（barriers と同じ実行なので同一値）を記録する。
+- スキーマの検査と dashboard への受け渡しは `scripts/treatment-record.ts` に置く。`scripts/snapshot.ts` は ENGINE_PATHS に入っていて、触ると全スナップショットが stale になり全件の再計測が要るため。記録値であって計測ロジックではないので engine には含めない。検査: schema / provisional / baseline、各側の verdictKey とラベルの一致・理由が空でない、Before が未治療の `adoption`（verdictKey と counts）と一致、`measured` が barriers と同じ実行、障壁の合計が barriers と一致。壊れていると `generate:dashboard-data` と `verify:snapshot` が失敗する。
+- ダッシュボードの Before/After/Δ 表に "adoption" グループ（判定 1 行）を出す。変化がなくても行は出し、評価の理由（After / Before）を行の下に表示する。矢印は表示順（not-feasible < conditional < adoptable、undeterminable は順序なし）だけで、判定そのものはエンジンの値。
+- 記録した値（engine 0b5d0c3 の実行）: dead-link-cli は conditional → adoptable（障壁 4 → 0、対象固有の未確認 0。R2 の death は残るが R2 は障壁ではなく補助表示なので判定に入らない）。dead-memo-cli は conditional → conditional（障壁 4 → 0 だが対象固有の未確認 1 件: MCP server memo-index の command がリポジトリ内に無い）。
+- live パネルはまだ `adoption` を読まない。
