@@ -201,6 +201,8 @@ const BAR_FILL: Record<"green" | "yellow" | "red" | "gray", string> = {
 
 const CSS = `
 .wd-root{color:${TEXT};display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;}
+.wd-root .wd-header{display:flex;flex-direction:column;flex:none;}
+.wd-root .wd-picker-row{padding:0 24px 12px;}
 .wd-card{background:${SURFACE};border:1px solid ${BORDER};border-radius:10px;padding:18px;
   box-shadow:var(--shadow-sm);}
 .wd-num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
@@ -4061,39 +4063,43 @@ export default function WallDoctor() {
   return (
     <div className="wd-root">
       <style>{CSS}</style>
-      <PageHeader
-        title="AI-DLC Wall Doctor"
-        subtitle={
-          sel.kind === "live"
-            ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
-            : sel.kind === "import"
-              ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
-              : sel.kind === "checkin"
-                ? `Bot check-in for ${sel.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.`
-                : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
-        }
-        actions={
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              flexWrap: "wrap",
-              alignItems: "center",
-            }}
-            role="group"
-            aria-label="Dataset"
-          >
-            <RecordedPulldown
-              options={recordedOptions(DATASETS, lt.state, ledger)}
-              value={pulldownValue(sel)}
-              onSelect={setId}
-            />
-            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
-              {liveView.tabLabel}
-            </Btn>
-          </div>
-        }
-      />
+      {/* Header: the title block on the first row and the dataset picker row
+          always on its own row under it, at every width (never beside the
+          title, so the SDK header's actions slot is not used). */}
+      <div className="wd-header">
+        <PageHeader
+          title="AI-DLC Wall Doctor"
+          subtitle={
+            sel.kind === "live"
+              ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
+              : sel.kind === "import"
+                ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
+                : sel.kind === "checkin"
+                  ? `Bot check-in for ${sel.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.`
+                  : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
+          }
+        />
+        <div
+          className="wd-picker-row"
+          style={{
+            display: "flex",
+            gap: 8,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+          role="group"
+          aria-label="Dataset"
+        >
+          <RecordedPulldown
+            options={recordedOptions(DATASETS, lt.state, ledger)}
+            value={pulldownValue(sel)}
+            onSelect={setId}
+          />
+          <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
+            {liveView.tabLabel}
+          </Btn>
+        </div>
+      </div>
       <div
         className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
         style={{ maxWidth: 1100 }}

@@ -278,7 +278,7 @@ test("App.tsx renders one recorded-result pulldown fed by recordedOptions, and t
   // The Live session is its own button, outside the pulldown.
   const header = t.slice(
     t.indexOf('aria-label="Dataset"'),
-    t.indexOf("/>\n      <div"),
+    t.indexOf("</div>", t.indexOf('aria-label="Dataset"')),
   );
   assert.match(
     header,
@@ -604,4 +604,40 @@ test("App.tsx never wires record-checkin or watch remove", () => {
   const src = app();
   assert.doesNotMatch(src, /record-checkin|recordCheckin/);
   assert.doesNotMatch(src, /"watch-remove"|watch -- remove <|kind: "remove"/);
+});
+
+// --- Header layout: the picker row is always under the title --------------------
+
+test("App.tsx header: title block first, the dataset picker row always on its own row under it", () => {
+  const src = app();
+  const t = top();
+  // The SDK header's actions slot (beside the title) is not used anywhere.
+  assert.doesNotMatch(src, /\bactions=\{/);
+  // One header column: PageHeader, then the picker row, as siblings in that order.
+  const start = t.indexOf('<div className="wd-header">');
+  assert.ok(start >= 0, "header wrapper present");
+  const header = t.slice(start, t.indexOf('className="px-6 pb-8', start));
+  const ph = header.indexOf("<PageHeader");
+  const phEnd = header.indexOf("/>", header.indexOf("subtitle={", ph));
+  const row = header.indexOf('className="wd-picker-row"');
+  assert.ok(
+    ph > 0 && phEnd > ph && row > phEnd,
+    "PageHeader closes before the picker row",
+  );
+  assert.doesNotMatch(
+    header.slice(ph, phEnd),
+    /RecordedPulldown|LIVE_ENTRY_ID/,
+  );
+  // The wrapper stacks its rows vertically and never wraps them side by side.
+  const css = /\.wd-root \.wd-header\{([^}]*)\}/.exec(src);
+  assert.ok(css, "wd-header style present");
+  assert.match(css[1]!, /display:flex;flex-direction:column;/);
+  assert.doesNotMatch(css[1]!, /flex-direction:row|flex-wrap|wrap/);
+  // The picker row keeps its contents, order and its own internal wrapping.
+  const picker = header.slice(row);
+  assert.match(
+    picker,
+    /flexWrap: "wrap",[\s\S]*role="group"\s+aria-label="Dataset"\s*>\s*<RecordedPulldown[\s\S]*?\/>\s*<Btn onClick=\{\(\) => setId\(LIVE_ENTRY_ID\)\} disabled=\{onLive\}>/,
+  );
+  assert.equal(src.split('aria-label="Dataset"').length - 1, 1);
 });

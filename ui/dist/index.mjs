@@ -15029,6 +15029,8 @@ var po = "no material (excluded)", mo = "var(--card)", H = "var(--border)", U = 
 	gray: "var(--muted)"
 }, vo = `
 .wd-root{color:${U};display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;}
+.wd-root .wd-header{display:flex;flex-direction:column;flex:none;}
+.wd-root .wd-picker-row{padding:0 24px 12px;}
 .wd-card{background:${mo};border:1px solid ${H};border-radius:10px;padding:18px;
   box-shadow:var(--shadow-sm);}
 .wd-num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
@@ -18608,10 +18610,13 @@ function Bs() {
 		className: "wd-root",
 		children: [
 			/* @__PURE__ */ u("style", { children: vo }),
-			/* @__PURE__ */ u(s, {
-				title: "AI-DLC Wall Doctor",
-				subtitle: h.kind === "live" ? `Live session${m.targetName ? ` on ${m.targetName}` : ""}: barriers, approvals, treatment.` : h.kind === "import" ? `Recorded result for ${h.entry.name}: barriers from its Live session diagnosis.` : h.kind === "checkin" ? `Bot check-in for ${h.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.` : `Can ${_.targetName} adopt AI-DLC? Barriers, assets, treatment.`,
-				actions: /* @__PURE__ */ d("div", {
+			/* @__PURE__ */ d("div", {
+				className: "wd-header",
+				children: [/* @__PURE__ */ u(s, {
+					title: "AI-DLC Wall Doctor",
+					subtitle: h.kind === "live" ? `Live session${m.targetName ? ` on ${m.targetName}` : ""}: barriers, approvals, treatment.` : h.kind === "import" ? `Recorded result for ${h.entry.name}: barriers from its Live session diagnosis.` : h.kind === "checkin" ? `Bot check-in for ${h.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.` : `Can ${_.targetName} adopt AI-DLC? Barriers, assets, treatment.`
+				}), /* @__PURE__ */ d("div", {
+					className: "wd-picker-row",
 					style: {
 						display: "flex",
 						gap: 8,
@@ -18629,7 +18634,7 @@ function Bs() {
 						disabled: g,
 						children: m.tabLabel
 					})]
-				})
+				})]
 			}),
 			/* @__PURE__ */ d("div", {
 				className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0",
