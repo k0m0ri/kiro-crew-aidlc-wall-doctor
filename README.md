@@ -6,6 +6,8 @@
 
 A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). What gets resurrected is not the project but its outdated development harness: evolving it onto AI-DLC v2 ([awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)) is how it comes back to life. A Japanese companion version is available in [README.ja.md](./README.ja.md).
 
+The diagnosis is not Kiro-only: it reads whatever harness a project already has — Kiro steering and specs, a root CLAUDE.md or AGENTS.md, custom agents — and it inventories and classifies Claude Code assets as well. AI-DLC v2 is the adoption target the verdict is measured against.
+
 <!-- Demo GIF / video: insert here after filming. -->
 
 ## Try it in one minute
@@ -39,7 +41,7 @@ All verdicts are **provisional**: static evaluation against AI-DLC 2.11.4, targe
 
 ## Datasets
 
-Five recorded datasets. The verdicts are not all the same: the healthy fixture is adoptable as it stands; the decayed samples and the real repositories are conditional, each with named barriers; one treatment is verified end-to-end and the other honestly is not.
+Five datasets: four recorded runs, plus the bundled healthy fixture. The verdicts are not all the same: the healthy fixture is adoptable as it stands; the decayed samples and the real repositories are conditional, each with named barriers; one treatment is verified end-to-end and the other honestly is not.
 
 | Dataset                          | Kind                                  | Verdict (provisional) | Barriers   | Treatment record              |
 | -------------------------------- | ------------------------------------- | --------------------- | ---------- | ----------------------------- |
@@ -88,7 +90,7 @@ Dependency policy:
 - There is no LLM-based semantic diagnosis, no automatic spec regeneration, and no patrol bot. These were cut from the MVP.
 - Panel approvals are limited to two pinned treat commands, and that restriction is enforced by this dashboard's UI: the Gateway grant itself (`permissions.sessionApproval`, enabled by the owner) covers the app's own sessions as a whole. What "live" means on the page, and the binding/rediscovery design, are documented in [docs/live-session-notes.md](./docs/live-session-notes.md).
 - Severity thresholds are initial values and may produce false positives or negatives on repositories unlike those tested. Validation so far covers the fixtures and sample projects above.
-- This repository's own diagnosis is not clean (no spec documents; R1 fires). That is reported, not hidden.
+- This repository has no spec documents, so R1 fires in its own diagnosis. R1 is reported as a finding, not as an adoption barrier, which is why the self-diagnosis verdict is adoptable with 0 barriers. The finding is reported, not hidden.
 
 ## License
 
