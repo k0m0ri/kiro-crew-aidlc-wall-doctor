@@ -1,6 +1,10 @@
+import { basename } from "node:path";
 import type { CliIO } from "./cli.ts";
+import { removeCheckins } from "./checkin.ts";
 import {
   NONCE,
+  assertImportPath,
+  defaultImportsDir,
   discardImport,
   importFailedLine,
   importListFailedLine,
@@ -8,8 +12,13 @@ import {
   importRepository,
   importResultLine,
   listImports,
+  removeImport,
+  removeImportFailedLine,
+  removeImportLine,
+  verifyArea,
 } from "./import.ts";
 import type { ImportOptions } from "./import.ts";
+import { removeWatch } from "./watch.ts";
 
 export const USAGE =
   "Usage: npm run import-repo -- <https-repo-url> [--nonce <hex>] | npm run import-repo -- --discard <importPath>";
@@ -129,6 +138,106 @@ export function listMain(
     const error = msg(e);
     io.out(importListFailedLine(error, nonce));
     io.err(`error: ${error}`);
+    return 1;
+  }
+}
+
+export const REMOVE_USAGE =
+  "Usage: npm run remove-import -- <importPath> [--nonce <hex>]";
+
+/**
+ * Delete an imported project (Issue #113): drop its watch registry entry,
+ * remove its check-in records, then remove its directory from the imports
+ * area. The path must be an import directory directly in the verified area,
+ * checked before anything is removed.
+ *
+ * - The watch step never blocks the delete: when the registry cannot be read
+ *   or written (corrupt, oversized, a symlink, an unsafe home), the delete
+ *   goes on and the result line carries `watchError`. The registry itself is
+ *   left as it is (it is never repaired or overwritten).
+ * - The check-in step fails closed: an unsafe inbox (a symlink, wrong owner
+ *   or mode) stops the command before the directory is removed.
+ * - The directory goes last. If removing it fails, the project stays on disk
+ *   but is already unwatched and without its check-in records; re-running the
+ *   command after fixing the cause completes the delete (each step is a no-op
+ *   once done).
+ *
+ * Exit code: 0 = removed (also when parts were already gone or only the watch
+ * step failed), 2 = usage or not an import directory, 1 = IO error.
+ */
+export function removeMain(
+  argv: string[],
+  io: CliIO,
+  deps: { importsDir?: string; home?: string; now?: () => Date } = {},
+): number {
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+    io.out(REMOVE_USAGE);
+    return 0;
+  }
+  const [p, flag, nonceArg, ...extra] = argv;
+  const shapeOk =
+    p !== undefined &&
+    !p.startsWith("-") &&
+    extra.length === 0 &&
+    (flag === undefined || (flag === "--nonce" && nonceArg !== undefined));
+  if (!shapeOk) {
+    io.err(
+      `error: expected one import path and an optional --nonce\n${REMOVE_USAGE}`,
+    );
+    return 2;
+  }
+  const nonce = nonceArg ?? "";
+  if (nonce !== "" && !NONCE.test(nonce)) {
+    io.err(
+      `error: --nonce must be 16-64 lowercase hex characters\n${REMOVE_USAGE}`,
+    );
+    return 2;
+  }
+  let safe: string;
+  try {
+    const area = verifyArea(deps.importsDir ?? defaultImportsDir());
+    safe = assertImportPath(area, p);
+  } catch (e) {
+    io.out(removeImportFailedLine(msg(e), nonce));
+    io.err(`error: ${msg(e)}`);
+    return 2;
+  }
+  try {
+    const name = basename(safe);
+    let watchEntry = false;
+    let watchError: string | null = null;
+    try {
+      watchEntry = removeWatch(name, {
+        home: deps.home,
+        now: deps.now ?? io.now,
+      }).changed;
+    } catch (e) {
+      watchError = msg(e);
+    }
+    const checkins = removeCheckins(name, { home: deps.home });
+    const r = removeImport(safe, { importsDir: deps.importsDir });
+    const summary = {
+      ...r,
+      projectKey: r.name,
+      watchEntry,
+      watchError,
+      checkins,
+    };
+    io.out(
+      [
+        `Wall Doctor - removed imported project ${r.name}`,
+        `  directory: ${r.removed ? "removed" : "already absent"} (${r.path})`,
+        watchError === null
+          ? `  watch registry entry: ${watchEntry ? "removed" : "none"}`
+          : `  watch registry entry: NOT dropped, the registry could not be updated: ${watchError}`,
+        `  check-in records removed: ${checkins}`,
+        removeImportLine(summary, nonce),
+      ].join("\n"),
+    );
+    return 0;
+  } catch (e) {
+    io.out(removeImportFailedLine(msg(e), nonce));
+    io.err(`error: ${msg(e)}`);
     return 1;
   }
 }
