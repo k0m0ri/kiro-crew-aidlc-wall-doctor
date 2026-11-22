@@ -916,7 +916,7 @@ export function liveDeleteBlock(
   if (s.pending.length > 0 || s.deciding !== undefined)
     return "The Live session on this project is waiting for an approval.";
   if (!s.diagnosis)
-    return "The Live session on this project is still diagnosing it.";
+    return "The Live session on this project is still diagnosing it: wait for its diagnosis, or Discard the live result first.";
   if (
     !s.live &&
     s.decisions.some((d) => d.kind === "apply" && d.decision === "approved")
