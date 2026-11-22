@@ -22,6 +22,7 @@ import {
   createBotWatch,
   deleteConfirmation,
   importProjectKey,
+  liveDeleteBlock,
   pinnedFromPrompt,
   registrationOffer,
   removalMessage,
@@ -805,4 +806,51 @@ test("the page's runs never request record-checkin or watch remove", () => {
       assert.doesNotMatch(p, /record-checkin|watch -- remove/);
     }
   assert.equal(checkinEntryId(KEY, DIAG), `checkin:${KEY}:${DIAG}`);
+});
+
+test("Delete is held back while the live session works on that project, and offered once it is diagnosed or treated", () => {
+  const base = {
+    phase: "active",
+    config: { target: IMPORT },
+    pending: [] as unknown[],
+    decisions: [] as { kind: string; decision: string }[],
+  };
+  const dx = { diagnosis: {} };
+  assert.match(
+    liveDeleteBlock({ ...base, phase: "starting" }, IMPORT)!,
+    /starting/,
+  );
+  assert.match(liveDeleteBlock(base, IMPORT)!, /still diagnosing/);
+  assert.match(
+    liveDeleteBlock({ ...base, ...dx, pending: [{}] }, IMPORT)!,
+    /waiting for an approval/,
+  );
+  assert.match(
+    liveDeleteBlock(
+      {
+        ...base,
+        ...dx,
+        decisions: [{ kind: "apply", decision: "approved" }],
+      },
+      IMPORT,
+    )!,
+    /may still be running/,
+  );
+  // Diagnosed, or treated with its result in: Delete is offered.
+  assert.equal(liveDeleteBlock({ ...base, ...dx }, IMPORT), null);
+  assert.equal(
+    liveDeleteBlock(
+      {
+        ...base,
+        ...dx,
+        live: {},
+        decisions: [{ kind: "apply", decision: "approved" }],
+      },
+      `${IMPORT}/`,
+    ),
+    null,
+  );
+  // Another project, or no session: never held back.
+  assert.equal(liveDeleteBlock(base, `${AREA}/keep-0000aaaa`), null);
+  assert.equal(liveDeleteBlock({ ...base, phase: "idle" }, IMPORT), null);
 });

@@ -582,6 +582,9 @@ test("App.tsx: Delete confirms first, then runs remove-import; its result drops 
     row,
     /onConfirm=\{\(\) => void bp\.bot\.remove\(appDir, path\)\}/,
   );
+  // Held back while the live session works on the project.
+  assert.match(row, /const block = liveDeleteBlock\(bp\.live, path\);/);
+  assert.match(row, /block !== null/);
   const runs = fn("BotRunsPanel");
   assert.match(runs, /removalMessage\(r\)/);
   assert.match(runs, /r\.watchError !== null/);

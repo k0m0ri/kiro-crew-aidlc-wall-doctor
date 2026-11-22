@@ -75,6 +75,7 @@ import {
   createBotWatch,
   deleteConfirmation,
   importProjectKey,
+  liveDeleteBlock,
   registrationOffer,
   removalMessage,
   watchStateOf,
@@ -1757,6 +1758,8 @@ interface BotProps {
   state: BotWatchState;
   /** The Wall Doctor checkout the pinned commands run in ("" when unknown). */
   appDir: string;
+  /** The live entry, so Delete is held back while its session works on the project. */
+  live: LiveState;
 }
 
 const NO_CHECKOUT = "Enter the Wall Doctor checkout in the Live session first.";
@@ -1988,6 +1991,7 @@ function ImportWatchRow({
   const checkins = key
     ? bp.state.ledger.filter((e) => e.projectKey === key).length
     : 0;
+  const block = liveDeleteBlock(bp.live, path);
   return (
     <div
       data-testid="import-watch-row"
@@ -2032,11 +2036,12 @@ function ImportWatchRow({
         name={name}
         path={path}
         checkins={checkins}
-        disabled={!appDir || isRunning(bp.state.removeRun)}
+        disabled={!appDir || block !== null || isRunning(bp.state.removeRun)}
         onConfirm={() => void bp.bot.remove(appDir, path)}
       />
       <span style={{ fontSize: 12.5, color: MUTED, flexBasis: "100%" }}>
         {w.label}
+        {block ? ` Delete is held back: ${block}` : ""}
       </span>
     </div>
   );
@@ -4033,6 +4038,7 @@ export default function WallDoctor() {
   const bot: BotProps = {
     ...bw,
     appDir: botAppDir(lt.state, draft.load(), checkout),
+    live: lt.state,
   };
   // A Delete whose result line was adopted: drop the project from the import
   // list and, when the live entry is that project, its recorded import entry.

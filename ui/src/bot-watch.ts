@@ -219,7 +219,11 @@ export function resultMatches(r: PinnedRequest, o: PinnedOutput): boolean {
     case "list-checkins":
       return o.kind === "list-checkins";
     case "remove-import":
-      return o.kind === "remove-import" && o.result.path === norm(r.path);
+      return (
+        o.kind === "remove-import" &&
+        o.result.path === norm(r.path) &&
+        o.result.projectKey === baseName(r.path)
+      );
     case "watch-list":
       return o.kind === "watch" && o.result.action === "list";
     case "watch-set":
@@ -883,6 +887,42 @@ export function afterRemoval<L extends { projects: { path: string }[] }>(
       : {}),
     discardLive: liveTarget !== undefined && gone(liveTarget),
   };
+}
+
+/**
+ * Why Delete is not offered for `path` right now, or null. While the live
+ * entry's session works on that project (starting, still diagnosing, waiting
+ * on an approval, or running an approved treatment whose result has not
+ * landed), deleting the clone could pull it out from under that run. Once the
+ * entry is diagnosed or treated, Delete is offered and discards the entry.
+ */
+export function liveDeleteBlock(
+  s: {
+    phase: string;
+    config?: { target: string };
+    pending: unknown[];
+    deciding?: string;
+    diagnosis?: unknown;
+    live?: unknown;
+    decisions: { kind: string; decision: string }[];
+  },
+  path: string,
+): string | null {
+  const key = importProjectKey(path);
+  if (!key || s.phase === "idle" || !s.config) return null;
+  if (importProjectKey(s.config.target) !== key) return null;
+  if (s.phase === "starting")
+    return "The Live session on this project is starting.";
+  if (s.pending.length > 0 || s.deciding !== undefined)
+    return "The Live session on this project is waiting for an approval.";
+  if (!s.diagnosis)
+    return "The Live session on this project is still diagnosing it.";
+  if (
+    !s.live &&
+    s.decisions.some((d) => d.kind === "apply" && d.decision === "approved")
+  )
+    return "An approved treatment on this project may still be running: wait for its result, or Discard the live result first.";
+  return null;
 }
 
 /** What the page says after a removal line was adopted. */
