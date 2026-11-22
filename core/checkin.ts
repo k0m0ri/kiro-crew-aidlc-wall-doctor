@@ -10,10 +10,14 @@
  *   checkins/<projectKey>/<generatedAt as YYYYMMDDTHHMMSSZ>.json
  *
  * A record is written on every run, also when nothing changed, so the
- * dashboard never depends on the Bot noticing a change.
+ * dashboard never depends on the Bot noticing a change. Since Issue #121 it
+ * also carries the project's rules manifest (core/rules-manifest.ts) as an
+ * optional sixth key, `rules`; records without it stay valid.
  *
  * Reader: `npm run list-checkins -- [--nonce <hex>]` prints the newest records
- * per project on one `WALL_DOCTOR_CHECKIN_LIST` line for the dashboard.
+ * per project on one `WALL_DOCTOR_CHECKIN_LIST` line for the dashboard, plus
+ * one rules observation per project derived from all its manifest-bearing
+ * records (the listed records never carry the manifests).
  *
  * Safety:
  * - The target is only read. The inbox must not lie inside it.
@@ -46,6 +50,15 @@ import {
   diagnosisResultLine,
 } from "./treat-cli.ts";
 import type { DiagnosisResultJson } from "./treat-cli.ts";
+import { openRepo } from "./repo.ts";
+import {
+  MAX_RULES_HISTORY,
+  captureRulesManifest,
+  degradeRulesManifest,
+  deriveRulesObservation,
+  parseRulesManifest,
+} from "./rules-manifest.ts";
+import type { RulesManifest, RulesObservation } from "./rules-manifest.ts";
 import { PROJECT_KEY, WatchInputError, describeProject } from "./watch.ts";
 import type { LocateOptions } from "./watch.ts";
 import {
@@ -91,6 +104,19 @@ export interface CheckinRecord {
   recordedAt: string;
   /** Exactly the JSON of the WALL_DOCTOR_DIAGNOSIS line. */
   diagnosis: DiagnosisResultJson;
+  /** The rules manifest as of recording (Issue #121); absent in older records. */
+  rules?: RulesManifest;
+}
+
+/** A record as the listing carries it: the five keys, never the manifest. */
+export function withoutRules(r: CheckinRecord): CheckinRecord {
+  return {
+    schema: r.schema,
+    source: r.source,
+    projectKey: r.projectKey,
+    recordedAt: r.recordedAt,
+    diagnosis: r.diagnosis,
+  };
 }
 
 /** `2026-11-23T00:00:05.123Z` -> `20261123T000005Z.json`. */
@@ -202,11 +228,19 @@ export function validateDiagnosis(v: unknown): DiagnosisResultJson | null {
   };
 }
 
-/** A check-in record, rebuilt from its known fields, or null unless it matches wall-doctor/checkin@1 exactly. */
+/**
+ * A check-in record, rebuilt from its known fields, or null unless it matches
+ * wall-doctor/checkin@1 exactly: the five keys, or six where the sixth is
+ * `rules` and parseRulesManifest accepts it.
+ */
 export function parseCheckinRecord(v: unknown): CheckinRecord | null {
+  if (!isObj(v)) return null;
+  const n = Object.keys(v).length;
+  const hasRules = Object.hasOwn(v, "rules");
+  if (n !== (hasRules ? 6 : 5)) return null;
+  const rules = hasRules ? parseRulesManifest(v.rules) : undefined;
+  if (rules === null) return null;
   if (
-    !isObj(v) ||
-    Object.keys(v).length !== 5 ||
     v.schema !== CHECKIN_SCHEMA ||
     v.source !== CHECKIN_SOURCE ||
     typeof v.projectKey !== "string" ||
@@ -222,6 +256,7 @@ export function parseCheckinRecord(v: unknown): CheckinRecord | null {
     projectKey: v.projectKey,
     recordedAt: v.recordedAt,
     diagnosis,
+    ...(rules ? { rules } : {}),
   };
 }
 
@@ -234,7 +269,12 @@ export interface RecordOptions extends LocateOptions {
     target: string,
     now: Date,
   ) => { repoName: string; adoption: AdoptionResult };
+  /** The rules manifest capture, read-only on the target (tests inject one). */
+  captureRules?: (target: string) => RulesManifest;
 }
+
+const captureFromTarget = (target: string) =>
+  captureRulesManifest(openRepo(target));
 
 export interface Recorded {
   record: CheckinRecord;
@@ -280,18 +320,41 @@ export function recordCheckin(
   const diagnosis = JSON.parse(
     line.slice(DIAGNOSIS_MARKER.length + 1),
   ) as DiagnosisResultJson;
-  const record: CheckinRecord = {
+  // The rules manifest, right after the evaluation (report-only data: it can
+  // never fail the check-in). A capture that throws leaves the key out, which
+  // reads as "not recorded", never as "no rule files".
+  let rules: RulesManifest | undefined;
+  try {
+    const m = (opts.captureRules ?? captureFromTarget)(target);
+    rules = parseRulesManifest(m) ?? undefined;
+  } catch {
+    rules = undefined;
+  }
+  const recordedAt = clock().toISOString();
+  const build = (r: RulesManifest | undefined): CheckinRecord => ({
     schema: CHECKIN_SCHEMA,
     source: CHECKIN_SOURCE,
     projectKey: info.projectKey,
-    recordedAt: clock().toISOString(),
+    recordedAt,
     diagnosis,
-  };
+    ...(r ? { rules: r } : {}),
+  });
+  const serialise = (r: CheckinRecord) => `${JSON.stringify(r, null, 2)}\n`;
+  let record = build(rules);
+  let text = serialise(record);
+  // Over the cap with its manifest: keep the record, drop the entries.
+  if (
+    rules &&
+    rules.files.length > 0 &&
+    Buffer.byteLength(text, "utf8") > MAX_CHECKIN_BYTES
+  ) {
+    record = build(degradeRulesManifest(rules));
+    text = serialise(record);
+  }
   if (!parseCheckinRecord(record))
     throw new Error("the check-in record does not match its schema");
   // The listing skips anything over the cap, so such a record could never be
   // adopted: refuse it here, before anything is created.
-  const text = `${JSON.stringify(record, null, 2)}\n`;
   const size = Buffer.byteLength(text, "utf8");
   if (size > MAX_CHECKIN_BYTES)
     throw new Error(
@@ -353,11 +416,13 @@ export interface CheckinList {
   /** Real path of the inbox, or the configured path when it does not exist. */
   area: string;
   exists: boolean;
-  /** Valid records: by projectKey, then newest first. */
+  /** Valid records: by projectKey, then newest first; never with their manifest. */
   entries: CheckinRecord[];
   skipped: CheckinSkips;
   /** Records (and projects' records) left out by the caps, not read. */
   omitted: number;
+  /** One rules observation per project with a manifest-bearing record, by projectKey. */
+  rules: RulesObservation[];
 }
 
 /** The verified inbox real path, or undefined when the home or the inbox does not exist. */
@@ -378,12 +443,23 @@ function inboxIfAny(home: string): string | undefined {
  * symlink, within MAX_CHECKIN_BYTES, and must parse strictly, name its own
  * directory's project key and match its file name; anything else is skipped
  * and counted. The newest `maxPerProject` valid records per project are kept.
+ *
+ * The rules observation of each project is derived from its newest
+ * `maxRulesHistory` record files (all of them, usually), in file-name order;
+ * a longer history marks it incomplete. Reading those files for the
+ * observation does not change the counts above: they describe the listed
+ * records only.
  */
 export function listCheckins(
-  opts: { home?: string; maxPerProject?: number } = {},
+  opts: {
+    home?: string;
+    maxPerProject?: number;
+    maxRulesHistory?: number;
+  } = {},
 ): CheckinList {
   const home = opts.home ?? wallDoctorHome();
   const max = opts.maxPerProject ?? MAX_CHECKINS_PER_PROJECT;
+  const maxHistory = opts.maxRulesHistory ?? MAX_RULES_HISTORY;
   const skipped: CheckinSkips = { invalid: 0, symlink: 0, oversized: 0 };
   const inbox = inboxIfAny(home);
   if (!inbox)
@@ -393,8 +469,10 @@ export function listCheckins(
       entries: [],
       skipped,
       omitted: 0,
+      rules: [],
     };
   const entries: CheckinRecord[] = [];
+  const rules: RulesObservation[] = [];
   let omitted = 0;
   let projects = 0;
   const dirs = readdirSync(inbox, { withFileTypes: true }).sort((a, b) =>
@@ -427,38 +505,81 @@ export function listCheckins(
       omitted += records.length;
       continue;
     }
+    // Each file is read at most once; the observation reuses the results.
+    const read = new Map<string, ReadRecord>();
+    const readOnce = (name: string): ReadRecord => {
+      let r = read.get(name);
+      if (!r) {
+        r = readRecord(join(dir, name), name, d.name);
+        read.set(name, r);
+      }
+      return r;
+    };
     let kept = 0;
     for (const name of records) {
       if (kept >= max) {
         omitted++;
         continue;
       }
-      const r = readCapped(join(dir, name), MAX_CHECKIN_BYTES);
+      const r = readOnce(name);
+      // A read that throws fails the listing, as before Issue #121.
+      if (!r.ok && r.thrown !== undefined) throw r.thrown;
       if (!r.ok) {
-        if (r.reason === "symlink") skipped.symlink++;
-        else if (r.reason === "oversized") skipped.oversized++;
-        else skipped.invalid++;
+        skipped[r.reason]++;
         continue;
       }
-      let rec: CheckinRecord | null = null;
-      try {
-        rec = parseCheckinRecord(JSON.parse(r.text));
-      } catch {
-        rec = null;
-      }
-      if (
-        !rec ||
-        rec.projectKey !== d.name ||
-        checkinFileName(rec.diagnosis.generatedAt) !== name
-      ) {
-        skipped.invalid++;
-        continue;
-      }
-      entries.push(rec);
+      entries.push(withoutRules(r.record));
       kept++;
     }
+    const history = records.slice(0, maxHistory).reverse();
+    const chain: CheckinRecord[] = [];
+    for (const name of history) {
+      const r = readOnce(name);
+      if (r.ok) chain.push(r.record);
+    }
+    const o = deriveRulesObservation(chain, {
+      truncated: records.length > history.length,
+    });
+    if (o) rules.push(o);
   }
-  return { area: inbox, exists: true, entries, skipped, omitted };
+  return { area: inbox, exists: true, entries, skipped, omitted, rules };
+}
+
+type ReadRecord =
+  | { ok: true; record: CheckinRecord }
+  | { ok: false; reason: keyof CheckinSkips; thrown?: unknown };
+
+/** One record file, strictly: it must name its own directory's key and match its file name. */
+function readRecord(file: string, name: string, key: string): ReadRecord {
+  let r;
+  try {
+    r = readCapped(file, MAX_CHECKIN_BYTES);
+  } catch (e) {
+    // Only the listed records fail the listing on this; an older record the
+    // observation reads is just left out of it.
+    return { ok: false, reason: "invalid", thrown: e };
+  }
+  if (!r.ok)
+    return {
+      ok: false,
+      reason:
+        r.reason === "symlink" || r.reason === "oversized"
+          ? r.reason
+          : "invalid",
+    };
+  let rec: CheckinRecord | null = null;
+  try {
+    rec = parseCheckinRecord(JSON.parse(r.text));
+  } catch {
+    rec = null;
+  }
+  if (
+    !rec ||
+    rec.projectKey !== key ||
+    checkinFileName(rec.diagnosis.generatedAt) !== name
+  )
+    return { ok: false, reason: "invalid" };
+  return { ok: true, record: rec };
 }
 
 /**

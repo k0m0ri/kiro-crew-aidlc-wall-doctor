@@ -45,6 +45,9 @@ export function recordMain(
         `  adoption verdict (static, provisional): ${d.verdictKey}`,
         `  barriers: total=${d.counts.total} (auto=${d.counts.auto}, human=${d.counts.human}), unconfirmed in target: ${d.counts.unconfirmedTarget}`,
         `  generated: ${d.generatedAt}`,
+        record.rules
+          ? `  rules manifest: ${record.rules.files.length} rule file(s) listed${record.rules.complete ? "" : `, ${record.rules.omitted} not listed (incomplete)`}`
+          : "  rules manifest: not recorded (the capture failed; the check-in itself is complete)",
         `  record: ${file}`,
         "  The target was only read; nothing in it was changed.",
       ].join("\n"),

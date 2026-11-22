@@ -30,7 +30,10 @@ import {
   recordedImports,
   recordedOptions,
   resolveSelection,
+  RULES_LINE_MAX_FILES,
+  rulesSinceLine,
 } from "./recorded-results.ts";
+import type { RulesObservation } from "./rules-manifest.ts";
 import { LIVE_ENTRY_ID } from "./view.ts";
 
 const AREA = "/home/u/.wall-doctor/wall-doctor-imports";
@@ -510,7 +513,10 @@ test("App.tsx: the history lists date + verdict and selects an older check-in re
   assert.match(h, /ADOPTION_VERDICT_VIEW\[e\.diagnosis\.verdictKey\]/);
   assert.match(h, /onClick=\{\(\) => onSelect\(e\.id\)\}/);
   // Reachable from the project's views: the check-in view and the import view.
-  assert.match(fn("RecordedImportView"), /<CheckinHistory history=\{history\}/);
+  assert.match(
+    fn("RecordedImportView"),
+    /<CheckinHistory\s+history=\{history\}/,
+  );
 });
 
 test("App.tsx: the ledger is reattached after the live entry, with no session and no approval", () => {
@@ -688,4 +694,144 @@ test("App.tsx header: title block first, the dataset picker row always on its ow
     /flexWrap: "wrap",[\s\S]*role="group"\s+aria-label="Dataset"\s*>\s*<RecordedPulldown[\s\S]*?\/>\s*<Btn onClick=\{\(\) => setId\(LIVE_ENTRY_ID\)\} disabled=\{onLive\}>/,
   );
   assert.equal(src.split('aria-label="Dataset"').length - 1, 1);
+});
+
+// --- Rules since observation start (Issue #121) -----------------------------------
+
+const RKEY = "other-app-1a2b3c4d";
+const obsOf = (o: Partial<RulesObservation> = {}): RulesObservation => ({
+  projectKey: RKEY,
+  manifestSchema: "wall-doctor/rules-manifest@1",
+  observedSince: "2026-11-22T00:00:05.000Z",
+  lastAt: "2026-12-13T00:00:05.000Z",
+  observations: 4,
+  ruleFiles: 4,
+  events: [],
+  eventsOmitted: 0,
+  incomplete: false,
+  definitionChangedAt: null,
+  ...o,
+});
+const ev = (
+  path: string,
+  change: "added" | "removed" | "changed",
+  seenAt: string,
+) => ({ path, change, seenAt });
+
+test("rulesSinceLine: no events names the observation start and the current count", () => {
+  assert.equal(
+    rulesSinceLine(obsOf()),
+    "Rules since observation start (2026-11-22): no differences between check-ins. Rule files in the 2026-12-13 check-in: 4.",
+  );
+  assert.equal(
+    rulesSinceLine(obsOf({ ruleFiles: 0, lastAt: "2026-11-22T00:00:05.000Z" })),
+    "Rules since observation start (2026-11-22): no differences between check-ins. Rule files in the 2026-11-22 check-in: 0.",
+  );
+});
+
+test("rulesSinceLine: an added file is first seen in a check-in, never given an add date", () => {
+  assert.equal(
+    rulesSinceLine(
+      obsOf({ events: [ev("CLAUDE.md", "added", "2026-11-29T00:00:05.000Z")] }),
+    ),
+    "Rules since observation start (2026-11-22): CLAUDE.md added (first seen in the 2026-11-29 check-in). Rule files in the 2026-12-13 check-in: 4.",
+  );
+});
+
+test("rulesSinceLine: the latest event per file, newest first, at most 3 files then 'and N more'", () => {
+  const o = obsOf({
+    events: [
+      ev("CLAUDE.md", "added", "2026-11-29T00:00:05.000Z"),
+      ev(".kiro/steering/a.md", "changed", "2026-11-29T00:00:05.000Z"),
+      ev("CLAUDE.md", "changed", "2026-12-06T00:00:05.000Z"),
+      ev(".kiro/steering/b.md", "removed", "2026-12-06T00:00:05.000Z"),
+      ev("AGENTS.md", "added", "2026-12-13T00:00:05.000Z"),
+      ev(".kiro/steering/c.md", "added", "2026-12-13T00:00:05.000Z"),
+    ],
+  });
+  assert.equal(
+    rulesSinceLine(o),
+    "Rules since observation start (2026-11-22): .kiro/steering/c.md added (first seen in the 2026-12-13 check-in); AGENTS.md added (first seen in the 2026-12-13 check-in); .kiro/steering/b.md removed (first seen in the 2026-12-06 check-in); and 2 more. Rule files in the 2026-12-13 check-in: 4.",
+  );
+  assert.equal(RULES_LINE_MAX_FILES, 3);
+  // Exactly three files: no "and N more".
+  assert.doesNotMatch(
+    rulesSinceLine(obsOf({ events: o.events.slice(0, 4) })),
+    /more/,
+  );
+});
+
+test("rulesSinceLine: the incomplete suffix, older events left out, and a definition change", () => {
+  assert.equal(
+    rulesSinceLine(obsOf({ incomplete: true })),
+    "Rules since observation start (2026-11-22): no differences between check-ins. Rule files in the 2026-12-13 check-in: 4. Incomplete: some rule files could not be read, were over the cap, or older check-ins were not read, so not every change is shown.",
+  );
+  assert.match(
+    rulesSinceLine(
+      obsOf({
+        events: [ev("CLAUDE.md", "changed", "2026-12-13T00:00:05.000Z")],
+        eventsOmitted: 2,
+      }),
+    ),
+    /check-in: 4\. 2 older change\(s\) not listed\.$/,
+  );
+  assert.match(
+    rulesSinceLine(
+      obsOf({
+        incomplete: true,
+        definitionChangedAt: "2026-12-20T00:00:05.000Z",
+      }),
+    ),
+    /The rule-file definition changed in the 2026-12-20 check-in; later check-ins are not compared\. Incomplete: /,
+  );
+  assert.doesNotMatch(rulesSinceLine(obsOf()), /Incomplete/);
+});
+
+test("rulesSinceLine: facts only, never a hash, never 'unguarded' wording", () => {
+  const o = obsOf({
+    events: [
+      ev("CLAUDE.md", "added", "2026-11-29T00:00:05.000Z"),
+      ev(".kiro/steering/tech.md", "changed", "2026-12-06T00:00:05.000Z"),
+      ev("AGENTS.md", "removed", "2026-12-13T00:00:05.000Z"),
+    ],
+    incomplete: true,
+    eventsOmitted: 1,
+  });
+  for (const line of [rulesSinceLine(o), rulesSinceLine(obsOf())]) {
+    assert.match(
+      line,
+      /^Rules since observation start \(\d{4}-\d{2}-\d{2}\): /,
+    );
+    assert.doesNotMatch(line, /[0-9a-f]{16,}|sha256|hash/i);
+    assert.doesNotMatch(
+      line,
+      /unguarded|unprotected|ungoverned|no rules before|was missing|lacked|healthy|safe|stable|good|bad/i,
+    );
+  }
+});
+
+test("App.tsx: the rules line shows in the Bot check-in view and the import view, from the adopted observation", () => {
+  const h = fn("CheckinHistory");
+  assert.match(h, /rules\?: RulesObservation/);
+  assert.match(h, /\{rulesSinceLine\(rules\)\}/);
+  assert.match(h, /data-testid="rules-since"/);
+  assert.match(
+    fn("CheckinView"),
+    /<CheckinHistory\s+history=\{history\}\s+rules=\{rules\}/,
+  );
+  assert.match(
+    top(),
+    /<CheckinView[\s\S]*?rules=\{rulesOf\(bw\.state\.rules, sel\.entry\.projectKey\)\}/,
+  );
+  assert.match(
+    fn("RecordedImportView"),
+    /<CheckinHistory\s+history=\{history\}\s+rules=\{rulesOf\(bp\.state\.rules, key\)\}/,
+  );
+  // The observations have their own cache, next to the ledger's.
+  assert.match(
+    fn("useBotWatch"),
+    /rules: storageRulesStore\(storageOrNull\(\)\)/,
+  );
+  // The page never derives rules from the ledger's entries.
+  assert.doesNotMatch(app(), /deriveRulesObservation|captureRulesManifest/);
 });

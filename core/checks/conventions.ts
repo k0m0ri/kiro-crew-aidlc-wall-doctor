@@ -25,18 +25,43 @@ export interface ConventionSource {
 }
 
 /**
- * The conventions the C checks read: steering Markdown (sorted), then the
- * root CLAUDE.md and AGENTS.md when they exist and have a non-blank line.
+ * The rule-file set, existence-based: every `.md` entry below
+ * `.kiro/steering` (sorted), then the root CLAUDE.md and AGENTS.md when they
+ * exist, blank or not. This is the one definition of the set: the C checks
+ * (conventionSources) and the check-in rules manifest (rules-manifest.ts,
+ * Issue #121) both build on it.
+ *
+ * By default symlinked directories under `.kiro/steering` are not descended
+ * into (Repo.walkNoFollow), and steering entries of any type are listed (the
+ * manifest records what it cannot read). `followDirectoryLinks` keeps the
+ * diagnosis's own traversal (Repo.walk: follows directory links, regular
+ * files only) so the C checks are unchanged; that traversal is its own issue.
  */
-export function conventionSources(repo: Repo): ConventionSource[] {
-  const out: ConventionSource[] = repo
-    .walk(STEERING_DIR)
+export function ruleFileCandidates(
+  repo: Repo,
+  opts: { followDirectoryLinks?: boolean } = {},
+): ConventionSource[] {
+  const steering = opts.followDirectoryLinks
+    ? repo.walk(STEERING_DIR)
+    : repo.walkNoFollow(STEERING_DIR);
+  const out: ConventionSource[] = steering
     .filter((f) => f.endsWith(".md"))
     .map((file) => ({ file, origin: "steering" }));
   for (const f of ROOT_CONVENTION_FILES)
-    if (repo.isFile(f) && /\S/.test(repo.read(f) ?? ""))
-      out.push({ file: f, origin: f });
+    if (repo.exists(f)) out.push({ file: f, origin: f });
   return out;
+}
+
+/**
+ * The conventions the C checks read: steering Markdown (sorted), then the
+ * root CLAUDE.md and AGENTS.md when they are files with a non-blank line.
+ */
+export function conventionSources(repo: Repo): ConventionSource[] {
+  return ruleFileCandidates(repo, { followDirectoryLinks: true }).filter(
+    (s) =>
+      s.origin === "steering" ||
+      (repo.isFile(s.file) && /\S/.test(repo.read(s.file) ?? "")),
+  );
 }
 
 /**

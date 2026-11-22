@@ -2,7 +2,7 @@
   "provenance": {
     "repository": "k0m0ri/dead-link-cli",
     "measuredOn": "2026-11-22",
-    "engineCommit": "0b5d0c365517c68d3a7dd87ed16b6d2d98a93ccc",
+    "engineCommit": "14dbb02162d210168347d16ae170d2308822a9d7",
     "targetCommit": "12b0933968dc0d609415aad532336215501ffb5b",
     "targetCommitDate": "2026-11-11",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
