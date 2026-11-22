@@ -27,7 +27,7 @@ import {
   statSync,
   unlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 
 /** Prefix of the one-line JSON printed after a successful import (read by the dashboard). */
@@ -39,9 +39,22 @@ export const IMPORT_SCHEMA = "wall-doctor/import-result@1";
 /** Directory name of the default imports area (the panel checks result paths against it). */
 export const IMPORTS_DIR_NAME = "wall-doctor-imports";
 
-/** Default imports area. It is dedicated to imports and holds nothing else. */
-export function defaultImportsDir(): string {
-  return join(tmpdir(), IMPORTS_DIR_NAME);
+/** Environment variable that overrides the default imports area (absolute path). */
+export const IMPORTS_DIR_ENV = "WALL_DOCTOR_IMPORTS_DIR";
+
+/**
+ * Default imports area. It is dedicated to imports and holds nothing else.
+ * `WALL_DOCTOR_IMPORTS_DIR` wins when it is a non-empty absolute path; an empty
+ * or relative value is ignored. Otherwise `~/.wall-doctor/wall-doctor-imports`.
+ * It does not depend on `$TMPDIR`: on the Crew host every session has its own
+ * `$TMPDIR`, so an area under it was invisible to later sessions (Issue #104).
+ */
+export function defaultImportsDir(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const override = env[IMPORTS_DIR_ENV];
+  if (override && isAbsolute(override)) return override;
+  return join(homedir(), ".wall-doctor", IMPORTS_DIR_NAME);
 }
 
 /** Per-import nonce the panel passes with `--nonce` and the CLI echoes in its result line. */

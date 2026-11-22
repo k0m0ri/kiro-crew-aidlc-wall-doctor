@@ -1,6 +1,10 @@
 # Repository import (Issue #75 phase 2)
 
-`npm run import-repo -- <https-url> [--nonce <hex>]` shallow-clones a repository into the managed imports area (`$TMPDIR/wall-doctor-imports`) and prints one line `WALL_DOCTOR_IMPORT {"schema":"wall-doctor/import-result@1","nonce","url","name","area","path"}`. On failure it prints `WALL_DOCTOR_IMPORT_FAILED {...}` and exits 1 (clone) or 2 (input). `npm run import-repo -- --discard <path>` removes a clone.
+`npm run import-repo -- <https-url> [--nonce <hex>]` shallow-clones a repository into the managed imports area and prints one line `WALL_DOCTOR_IMPORT {"schema":"wall-doctor/import-result@1","nonce","url","name","area","path"}`. On failure it prints `WALL_DOCTOR_IMPORT_FAILED {...}` and exits 1 (clone) or 2 (input). `npm run import-repo -- --discard <path>` removes a clone.
+
+## Imports area location
+
+The default imports area is `~/.wall-doctor/wall-doctor-imports`, a stable per-user path. Import, listing and discard all resolve it the same way, so an import made in one Crew session is visible to listings in later sessions (Issue #104: on the Crew host each session has its own `$TMPDIR`, so an area under it was never seen again). Set `WALL_DOCTOR_IMPORTS_DIR` to an absolute path to use a different area. An empty or relative value is ignored and the default is used. The panel accepts only results whose area ends in `wall-doctor-imports`, so an override should keep that basename.
 
 ## Safety
 
