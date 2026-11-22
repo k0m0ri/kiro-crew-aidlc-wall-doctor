@@ -58,6 +58,29 @@ test("picking an import switches to the Live entry and requests that patient", (
   });
 });
 
+test("any listed project can be picked, not only the first", () => {
+  const s = listed(["first", "second", "third"]);
+  for (const name of ["second", "third", "first"]) {
+    const pick = pickFromSelector(s, `${AREA}/${name}`, 3);
+    assert.equal(pick?.id, LIVE_ENTRY_ID);
+    assert.equal(pick?.request.path, `${AREA}/${name}`);
+  }
+});
+
+test("the pulldown does not depend on the current selection: it always targets the Live entry", () => {
+  // Neither function takes the current dataset selection.
+  assert.equal(selectorImports.length, 1);
+  assert.equal(pickFromSelector.length, 3);
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  const top = src.slice(src.indexOf("export default function WallDoctor"));
+  const at = top.indexOf("<SelectorImports");
+  assert.ok(at > 0);
+  // Rendered in the selector group next to the built-in dataset buttons, not gated on the Live entry.
+  const before = top.slice(top.indexOf('aria-label="Dataset"'), at);
+  assert.match(before, /DATASETS\.map/);
+  assert.doesNotMatch(before.slice(before.lastIndexOf("</Btn>")), /onLive/);
+});
+
 test("the request sets the Live panel's patient field and keeps the other paths", () => {
   const cfg = { appDir: "/w/app", target: "/old/patient", copyDir: "/tmp/c" };
   const pick = pickFromSelector(listed(["x"]), `${AREA}/x`, 1);
