@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useAppApi, useAppEvents, type AppApiClient } from "@kirocrew/app-sdk";
 import { Btn, PageHeader, StatCard } from "@kirocrew/app-sdk/ui";
-import { DATASETS } from "./data/dashboard-data";
+import { DATASETS, EXPERIMENTS } from "./data/dashboard-data";
 import {
   markdownFileName,
   renderDiagnosisMarkdown,
@@ -51,6 +51,7 @@ import {
   type AdoptionBarrier,
   type Dataset,
   type DisplayClassKey,
+  type ExperimentRecord,
   type FindingEvidence,
   type Score,
 } from "./data/types";
@@ -73,6 +74,7 @@ import {
   evidenceLocation,
   liveAdoptionView,
   liveEntryView,
+  observationView,
   outOfScopeCount,
   scoreBarLabel,
   scoreTone,
@@ -386,6 +388,8 @@ const ICONS = {
   try: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",
   result: "M5 12l5 5 9-10",
   ref: "M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6",
+  observe:
+    "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
 };
 
 function Section({
@@ -2717,6 +2721,178 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
   );
 }
 
+// --- Harness observation (issue 100; no "#": the color-literal test) -------
+
+/** One recorded rule-effect experiment, shown exactly as recorded. */
+function ObservationRecord({ e }: { e: ExperimentRecord }) {
+  // Formatting only: the verdict and every number come from the record.
+  const v = observationView(e);
+  return (
+    <Panel style={{ marginBottom: 14 }}>
+      <div
+        data-testid="observation-experiment"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          alignItems: "center",
+          marginBottom: 12,
+        }}
+      >
+        <TrustBadge trust="recorded" />
+        <code style={{ fontFamily: MONO, fontSize: 12.5 }}>
+          {v.experimentId}
+        </code>
+        <span
+          data-testid="observation-small-n"
+          style={{
+            fontSize: 12,
+            padding: "2px 9px",
+            borderRadius: 999,
+            border: `1px dashed ${TONES.yellow.border}`,
+            color: TONES.yellow.fg,
+            fontWeight: 600,
+          }}
+        >
+          Small-n demonstration of the mechanism: one rule, one toy project
+        </span>
+      </div>
+      <table className="wd-table wd-delta" data-testid="observation-record">
+        <tbody>
+          <tr>
+            <th scope="row">Rule</th>
+            <td colSpan={4}>
+              <div style={{ fontSize: 13.5, lineHeight: 1.5 }}>
+                {v.rule.text}
+              </div>
+              <Muted style={{ margin: "4px 0 0" }}>
+                Placed in: {v.rule.placedIn} · checker{" "}
+                <code style={{ fontFamily: MONO }}>{v.rule.checkerId}</code>
+              </Muted>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Frozen</th>
+            <td colSpan={4}>
+              <code style={{ fontFamily: MONO }}>{v.frozenAt}</code> · harness
+              hash{" "}
+              <code style={{ fontFamily: MONO }} title={v.harnessHash}>
+                {v.harnessHashShort}
+              </code>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Measurement</th>
+            <th className="wd-n">Opportunities</th>
+            <th className="wd-n">Violations</th>
+            <th className="wd-n">Compliance rate</th>
+            <th>Measured retrospectively</th>
+          </tr>
+          {v.rows.map((r) => (
+            <tr key={r.key} data-testid={`observation-${r.key}`}>
+              <th scope="row">{r.label}</th>
+              <td className="wd-n">{r.opportunities}</td>
+              <td className="wd-n">{r.violations}</td>
+              <td className="wd-n">{r.complianceRate}</td>
+              <td>{r.measuredRetrospectively}</td>
+            </tr>
+          ))}
+          <tr>
+            <th scope="row">Verdict</th>
+            <td colSpan={4} data-testid="observation-verdict">
+              <Pill tone={v.verdict.tone} symbol={v.verdict.symbol} big>
+                {v.verdict.label}
+              </Pill>
+              <p
+                data-testid="observation-reason"
+                style={{ fontSize: 13.5, lineHeight: 1.55, margin: "10px 0 0" }}
+              >
+                {v.verdict.reason}
+              </p>
+              <Muted style={{ margin: "4px 0 0" }}>
+                Recorded verdict <code>{v.verdict.value}</code>, computed{" "}
+                {v.verdict.computedAt}. Shown as recorded, not recomputed here.
+              </Muted>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div
+        className="wd-grid"
+        style={{ marginTop: 14 }}
+        data-testid="observation-per-file"
+      >
+        {v.rows.map((r) => (
+          <div key={r.key}>
+            <Label>{r.label}: per file</Label>
+            <table className="wd-table wd-delta">
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th className="wd-n">Opportunities</th>
+                  <th className="wd-n">Violations</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.perFile.map((f) => (
+                  <tr key={f.path}>
+                    <td>
+                      <code style={{ fontFamily: MONO }}>{f.path}</code>
+                    </td>
+                    <td className="wd-n">{f.opportunities}</td>
+                    <td className="wd-n">{f.violations}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 14 }} data-testid="observation-honesty">
+        <Label>Honesty note (as recorded)</Label>
+        <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: 0 }}>
+          {v.honestyNote}
+        </p>
+      </div>
+      <p
+        data-testid="observation-provenance"
+        style={{
+          fontSize: 12.5,
+          color: MUTED,
+          margin: "12px 0 0",
+          fontFamily: MONO,
+        }}
+      >
+        {v.provenance}
+      </p>
+    </Panel>
+  );
+}
+
+function HarnessObservationSection({
+  experiments,
+}: {
+  experiments: ExperimentRecord[];
+}) {
+  return (
+    <Section
+      n={6}
+      icon="observe"
+      title="Harness observation (recorded experiment)"
+      hint="A rule frozen into a project's harness, the code generated afterwards measured against it by a deterministic checker, and the recorded outcome. Static: recorded outside the app, not run here, and the same for every dataset."
+    >
+      {experiments.map((e) => (
+        <ObservationRecord key={e.experimentId} e={e} />
+      ))}
+      <Muted>
+        Future work, not in this slice: repeated observation of the rule over
+        time, probe tasks that exercise the rule on purpose, and sampled agent
+        evaluation. This section shows one recorded experiment; it runs nothing.
+      </Muted>
+    </Section>
+  );
+}
+
 // --- Export as Markdown (Issue #80) ----------------------------------------
 
 /** "Copy as Markdown" / "Download .md": the core renderer, fed the data shown on this view. */
@@ -2844,6 +3020,7 @@ export default function WallDoctor() {
               <ResultSection d={d} />
               <ReferenceSection d={d} />
             </div>
+            <HarnessObservationSection experiments={EXPERIMENTS} />
           </>
         )}
       </div>
