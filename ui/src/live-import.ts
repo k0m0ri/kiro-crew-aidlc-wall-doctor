@@ -1,16 +1,23 @@
 // Repository import through the Kiro Crew Gateway: start a diagnostician
 // session that runs the pinned import command (`npm run import-repo -- URL`),
 // let the human approve it, and read the imported path from the command's own
-// output. The path then becomes the patient repo of the live treatment flow.
+// output in that session. The path then becomes the patient repo of the live
+// treatment flow. The session is bound as soon as its slot exists and picked
+// up again on mount; the wait always ends (Issue #105, same pattern as the
+// listing flow in ./live-imports-list.ts).
 // No React here (tested in node); every Gateway call goes through ./gateway.ts.
 import {
   DIAGNOSTICIAN_AGENT,
+  SendError,
+  historyStats,
   isToolOutputRow,
   pendingApprovals,
+  permissionCommand,
   rowTexts,
   type Decision,
   type Gateway,
   type HistoryRow,
+  type HistoryStats,
   type PendingApproval,
 } from "./gateway.ts";
 import { IMPORTS_DIR_NAME, NONCE, randomNonce } from "./imports-area.ts";
@@ -274,6 +281,295 @@ export function parseImportLine(line: string): ImportLine | null {
   return null;
 }
 
+// --- Finding the import session again ----------------------------------------
+
+/** Slot name prefix of an import session (`wall-doctor-import-<ms>`). */
+export const IMPORT_SLOT_PREFIX = "wall-doctor-import-";
+
+const isImportSlot = (s: string) =>
+  s.startsWith(IMPORT_SLOT_PREFIX) &&
+  /^[0-9]+$/.test(s.slice(IMPORT_SLOT_PREFIX.length));
+
+/**
+ * The checkout, URL and nonce of an import prompt this panel sent
+ * (buildImportPrompt), or null for any other text: the whole text must be
+ * exactly that prompt.
+ */
+export function importFromPrompt(
+  text: string,
+): { appDir: string; url: string; nonce: string } | null {
+  const m =
+    /^\s*npm --prefix (\S+) run import-repo -- (\S+) --nonce (\S+)\s*$/m.exec(
+      text,
+    );
+  if (!m) return null;
+  const appDir = m[1]!;
+  const url = m[2]!;
+  const nonce = m[3]!;
+  const u = checkImportUrl(url);
+  if (
+    !SAFE_PATH.test(appDir) ||
+    appDir.split("/").includes("..") ||
+    !u.ok ||
+    u.url !== url ||
+    !NONCE.test(nonce)
+  )
+    return null;
+  return text.trim() === buildImportPrompt(appDir, url, nonce).trim()
+    ? { appDir: norm(appDir), url, nonce }
+    : null;
+}
+
+/** The import prompt among a slot's `user` rows (the panel wrote it; the agent never supplies the nonce). */
+export function importFromRows(
+  rows: HistoryRow[],
+): { appDir: string; url: string; nonce: string } | null {
+  for (const r of rows) {
+    if (r.role !== "user") continue;
+    const p = importFromPrompt(r.content);
+    if (p) return p;
+  }
+  return null;
+}
+
+/**
+ * What a remount needs to pick its import session up again. The checkout,
+ * URL and nonce are not stored: they are read back from the session's prompt.
+ */
+export interface SavedImport {
+  v: 1;
+  slot: string;
+  /** The pinned command was approved from this panel. */
+  approved: boolean;
+}
+
+export interface ImportStore {
+  load(): SavedImport | null;
+  save(s: SavedImport): void;
+  clear(): void;
+  /** Import slots that reached a terminal state or were superseded: never picked up again. */
+  dismissed(): string[];
+  dismiss(slot: string): void;
+}
+
+export const IMPORT_STORE_KEY = "kiro-crew-aidlc-wall-doctor.import.v1";
+export const IMPORT_DISMISSED_KEY =
+  "kiro-crew-aidlc-wall-doctor.import-dismissed.v1";
+/** How many dismissed import slots are kept (oldest dropped first). */
+const DISMISSED_MAX = 50;
+
+const strOf = (v: unknown): string => (typeof v === "string" ? v : "");
+const withDismissed = (list: string[], slot: string) =>
+  [...list.filter((s) => s !== slot), slot].slice(-DISMISSED_MAX);
+
+/** Validate a stored record; anything else is ignored (and never acted on). */
+export function parseSavedImport(raw: unknown): SavedImport | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown> | null;
+    if (
+      !o ||
+      o.v !== 1 ||
+      typeof o.slot !== "string" ||
+      !isImportSlot(o.slot) ||
+      typeof o.approved !== "boolean"
+    )
+      return null;
+    return { v: 1, slot: o.slot, approved: o.approved };
+  } catch {
+    return null;
+  }
+}
+
+function parseDismissedImports(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const j: unknown = JSON.parse(raw);
+    return Array.isArray(j)
+      ? j.filter((s): s is string => typeof s === "string" && isImportSlot(s))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A store over a Web Storage object; every failure degrades to "nothing kept". */
+export function storageImportStore(
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null,
+): ImportStore {
+  const attempt = <T>(fn: (s: NonNullable<typeof storage>) => T, or: T): T => {
+    try {
+      return storage ? fn(storage) : or;
+    } catch {
+      return or;
+    }
+  };
+  return {
+    load: () =>
+      attempt((s) => parseSavedImport(s.getItem(IMPORT_STORE_KEY)), null),
+    save: (v) =>
+      attempt((s) => s.setItem(IMPORT_STORE_KEY, JSON.stringify(v)), undefined),
+    clear: () => attempt((s) => s.removeItem(IMPORT_STORE_KEY), undefined),
+    dismissed: () =>
+      attempt(
+        (s) => parseDismissedImports(s.getItem(IMPORT_DISMISSED_KEY)),
+        [],
+      ),
+    dismiss: (slot) =>
+      attempt((s) => {
+        const list = parseDismissedImports(s.getItem(IMPORT_DISMISSED_KEY));
+        s.setItem(
+          IMPORT_DISMISSED_KEY,
+          JSON.stringify(withDismissed(list, slot)),
+        );
+      }, undefined),
+  };
+}
+
+export const memoryImportStore = (): ImportStore => {
+  let v: SavedImport | null = null;
+  let gone: string[] = [];
+  return {
+    load: () => v,
+    save: (x) => {
+      v = { ...x };
+    },
+    clear: () => {
+      v = null;
+    },
+    dismissed: () => [...gone],
+    dismiss: (slot) => {
+      gone = withDismissed(gone, slot);
+    },
+  };
+};
+
+/**
+ * Import sessions in the slot list, newest first: a `wall-doctor-import-<ms>`
+ * key, the diagnostician (when the row names an agent), not dismissed here.
+ * Each one is still checked against its own prompt (importFromRows) before the
+ * panel binds to it.
+ */
+export function importCandidates(
+  slots: Record<string, unknown>[],
+  dismissed: ReadonlySet<string> = new Set(),
+): { slot: string; ms: number }[] {
+  const out: { slot: string; ms: number }[] = [];
+  for (const r of slots) {
+    const slot = strOf(r.key) || strOf(r.slot);
+    if (!isImportSlot(slot) || dismissed.has(slot)) continue;
+    const agent = strOf(r.agent);
+    if (agent && !agent.includes(DIAGNOSTICIAN_AGENT)) continue;
+    out.push({ slot, ms: Number(slot.slice(IMPORT_SLOT_PREFIX.length)) });
+  }
+  return out.sort((a, b) => b.ms - a.ms);
+}
+
+// --- Reading the import session ----------------------------------------------
+
+/**
+ * With no approval card shown and nothing landed for this long, the wait ends
+ * (the import CLI gives git clone 5 minutes; one more for the agent).
+ */
+export const IMPORT_TIMEOUT_MS = 360_000;
+/** The reply buildImportPrompt asks the agent for after a rejection. */
+export const IMPORT_REJECTED_REPLY = "Import rejected; nothing was cloned.";
+const REJECTED_DECISION = /reject|deny|denied|cancel/i;
+
+/**
+ * What the permission rows of an import session say. `approved`: a resolved,
+ * not-rejected row is the pinned import command. `foreign`: ANY row that is
+ * not the pinned import command, pending or resolved, in any state (a command
+ * other than the import may print a forged line with this nonce). A row the
+ * history read no longer shows cannot be counted here.
+ */
+export function importPermissions(
+  rows: HistoryRow[],
+  appDir: string,
+  url: string,
+  nonce: string,
+): { approved: boolean; foreign: boolean } {
+  let approved = false;
+  let foreign = false;
+  for (const r of rows) {
+    if (r.role !== "permission") continue;
+    const { tool, input } = permissionCommand(r);
+    if (!classifyImportCommand(tool, input, appDir, url, nonce).approvable) {
+      foreign = true;
+      continue;
+    }
+    const res = r.meta.resolved;
+    if (res && !(typeof res === "string" && REJECTED_DECISION.test(res)))
+      approved = true;
+  }
+  return { approved, foreign };
+}
+
+/**
+ * The import result in the session's tool-output rows that carry `nonce` (and,
+ * for a success, `url`). Two different successes are a conflict and neither
+ * is returned. Lines in other rows (the agent's reply) are only `relayed`.
+ */
+export function resultFromRows(
+  rows: HistoryRow[],
+  url: string,
+  nonce: string,
+): {
+  imported?: Imported;
+  failure?: string;
+  conflict?: boolean;
+  relayed?: Imported;
+} {
+  const results = new Map<string, Imported>();
+  let failure: string | undefined;
+  let relayed: Imported | undefined;
+  for (const r of rows) {
+    if (r.role === "user" || r.role === "permission") continue;
+    for (const text of rowTexts(r))
+      for (const line of text.split(/\r?\n/)) {
+        const p = parseImportLine(line);
+        if (!p || p.nonce !== nonce) continue;
+        if (p.ok && p.imported.url !== url) continue;
+        if (!isToolOutputRow(r)) {
+          if (p.ok) relayed = p.imported;
+          continue;
+        }
+        if (p.ok) results.set(p.imported.path, p.imported);
+        else failure ??= p.error;
+      }
+  }
+  if (results.size > 1) return { conflict: true, relayed };
+  const only = [...results.values()][0];
+  if (only) return { imported: only, relayed };
+  if (failure !== undefined) return { failure, relayed };
+  return relayed ? { relayed } : {};
+}
+
+/**
+ * The agent's closing reply, if any. "done": an agent row carries a result
+ * line with this nonce (buildImportPrompt asks it to copy the line). "rejected":
+ * an agent row whose whole trimmed text is the rejection reply (a row that only
+ * quotes the phrase does not count). Used only to stop waiting: it never
+ * supplies a result.
+ */
+export function importClosingReply(
+  rows: HistoryRow[],
+  nonce: string,
+): "done" | "rejected" | undefined {
+  let out: "done" | "rejected" | undefined;
+  for (const r of rows) {
+    if (r.role === "user" || r.role === "permission" || isToolOutputRow(r))
+      continue;
+    if (r.content.trim() === IMPORT_REJECTED_REPLY) {
+      out = "rejected";
+      continue;
+    }
+    for (const line of r.content.split(/\r?\n/))
+      if (parseImportLine(line)?.nonce === nonce) out = "done";
+  }
+  return out;
+}
+
 // --- Controller --------------------------------------------------------------
 
 export interface PendingImport {
@@ -284,10 +580,18 @@ export interface PendingImport {
 }
 
 export interface ImportState {
-  phase: "idle" | "starting" | "waiting" | "imported" | "failed";
+  /**
+   * Terminal: "imported" (result adopted), "failed" (the import-failed line,
+   * a rejection, or a result that could not be used), "ended" (the session
+   * finished or the wait ran out without a result line).
+   */
+  phase: "idle" | "starting" | "waiting" | "imported" | "failed" | "ended";
   appDir?: string;
   url?: string;
+  /** The import session (its own session, bound as soon as its slot exists). */
   slot?: string;
+  /** The import session was picked up again on mount. */
+  rediscovered?: boolean;
   pending: PendingImport[];
   /** Read from the approved command's own tool output. */
   imported?: Imported;
@@ -295,6 +599,8 @@ export interface ImportState {
   relayed?: Imported;
   /** The imports area as the approved import command listed it after cloning (feeds the picker). */
   list?: ImportList;
+  /** What the last read of the import session held. */
+  stats?: HistoryStats;
   deciding?: string;
   error?: string;
 }
@@ -302,6 +608,8 @@ export interface ImportState {
 export interface LiveImport {
   getState(): ImportState;
   subscribe(fn: () => void): () => void;
+  /** On mount: pick up the import session this panel started earlier (never creates one). */
+  connect(): Promise<void>;
   start(appDir: string, url: string): Promise<void>;
   refresh(): Promise<void>;
   approve(key: string): Promise<void>;
@@ -310,105 +618,161 @@ export interface LiveImport {
 
 const keyOf = (a: { id: string; mid: string }) => `${a.id}#${a.mid}`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const NOT_IMPORTED = "Import result not adopted:";
+const TERMINAL = new Set<ImportState["phase"]>(["imported", "failed", "ended"]);
 
 export function createLiveImport(
   gateway: Gateway | null,
   now: () => Date = () => new Date(),
   makeNonce: () => string = randomNonce,
+  store: ImportStore = memoryImportStore(),
 ): LiveImport {
   let state: ImportState = { phase: "idle", pending: [] };
-  /** The permission row approved here, with the URL and nonce it was for. */
-  let approved: { mid: string; url: string; nonce: string } | undefined;
   let nonce = "";
+  /** The pinned command was approved from this panel (this mount, or the saved record). */
+  let approvedHere = false;
+  /** When the current wait began: start, pick-up, approval, or the last read that showed an approval card. */
+  let waitingSince = 0;
+  /** Reads in a row that showed the closing reply with nothing adopted. */
+  let finishedReads = 0;
+  /**
+   * A permission row for another command was seen in any read of this
+   * session (kept, so a row the Gateway drops once resolved still counts).
+   */
+  let foreignSeen = false;
+  /** Bumped by every start, so a late `onCreated` can tell it was abandoned. */
+  let generation = 0;
   const decided = new Set<string>();
   const subs = new Set<() => void>();
   const set = (patch: Partial<ImportState>) => {
     state = { ...state, ...patch };
     for (const fn of subs) fn();
   };
+  const phaseNow = (): ImportState["phase"] => state.phase;
+  const persist = () => {
+    if (state.slot)
+      store.save({ v: 1, slot: state.slot, approved: approvedHere });
+  };
+  /**
+   * The import is over. Its session is not picked up again on a remount: an
+   * adopted result would otherwise overwrite the Patient repo field each time.
+   */
+  const settle = (patch: Partial<ImportState>) => {
+    if (state.slot) {
+      store.dismiss(state.slot);
+      store.clear();
+    }
+    set({ pending: [], ...patch });
+  };
+  const timedOut = () => now().getTime() - waitingSince >= IMPORT_TIMEOUT_MS;
+  const timeoutOutcome = (slot: string): Partial<ImportState> => ({
+    phase: "ended",
+    error: `${NOT_IMPORTED} no ${IMPORT_MARKER} line from the import command appeared in session ${slot} within ${IMPORT_TIMEOUT_MS / 60_000} minutes.`,
+  });
 
   /**
-   * Bind a result to the approved import command's own tool result:
-   * - the approved permission row must be in the history read (otherwise nothing binds);
-   * - only tool-output rows after it and before the next permission row are candidates;
-   * - a line counts only when it starts with the marker, carries this import's
-   *   nonce (unknown to any file in the clone, which predates it) and the
-   *   requested URL, and names a path directly inside the reported imports area.
-   * Two different qualifying results are a conflict and neither is used.
-   * Lines relayed by the agent are shown only, never used.
+   * The outcome of one read of the import session, or null to keep waiting.
+   * The result is taken only from tool-output rows of the import session that
+   * carry this import's nonce, and only when the pinned command was approved
+   * (here, or as a resolved pinned permission row) and no other command was
+   * seen. It does not depend on the approved permission row staying in the
+   * history: on Crew 0.13.0 resolved permission rows are dropped from reads.
    */
-  const readResult = (rows: HistoryRow[]): Partial<ImportState> => {
-    if (!approved) return {};
-    const a = approved;
-    const at = rows.find(
-      (r) => r.role === "permission" && r.meta.mid === a.mid,
-    );
-    if (!at) return {};
-    const next = rows.find(
-      (r) => r.index > at.index && r.role === "permission",
-    );
-    const end = next ? next.index : Infinity;
-    const results = new Map<string, Imported>();
-    let failure: string | undefined;
-    let relayed: Imported | undefined;
-    for (const r of rows) {
-      if (r.index <= at.index || r.index >= end) continue;
-      for (const text of rowTexts(r))
-        for (const line of text.split(/\r?\n/)) {
-          const p = parseImportLine(line);
-          if (!p || p.nonce !== a.nonce) continue;
-          if (p.ok && p.imported.url !== a.url) continue;
-          if (!isToolOutputRow(r)) {
-            if (p.ok) relayed = p.imported;
-            continue;
-          }
-          if (p.ok) results.set(p.imported.path, p.imported);
-          else failure ??= p.error;
-        }
-    }
-    if (results.size > 1)
+  const outcome = (
+    rows: HistoryRow[],
+    pending: number,
+  ): Partial<ImportState> | null => {
+    const appDir = state.appDir!;
+    const url = state.url!;
+    const slot = state.slot!;
+    const r = resultFromRows(rows, url, nonce);
+    const perms = importPermissions(rows, appDir, url, nonce);
+    if (perms.foreign) foreignSeen = true;
+    const approved = approvedHere || perms.approved;
+    const landed = r.conflict || r.imported || r.failure !== undefined;
+    if (landed && foreignSeen)
       return {
         phase: "failed",
-        error:
-          "Conflicting import results in the session; none was used as the patient repo.",
+        error: `${NOT_IMPORTED} the import session also holds a permission request (pending or decided) for a command other than the pinned import, so its output was not used.`,
       };
-    const only = [...results.values()][0];
-    if (only)
-      return {
-        phase: "imported",
-        imported: only,
-        list: listFromRows(rows, at.index, end, a.nonce).list,
-        error: undefined,
-      };
-    if (failure !== undefined)
-      return { phase: "failed", error: `Import failed: ${failure}`, relayed };
-    return relayed ? { relayed } : {};
+    if (landed && approved) {
+      if (r.conflict)
+        return {
+          phase: "failed",
+          error:
+            "Conflicting import results in the session; none was used as the patient repo.",
+        };
+      if (r.imported)
+        return {
+          phase: "imported",
+          imported: r.imported,
+          list: listFromRows(rows, -1, Infinity, nonce).list,
+          error: undefined,
+        };
+      return { phase: "failed", error: `Import failed: ${r.failure}` };
+    }
+    if (pending > 0) {
+      waitingSince = now().getTime();
+      finishedReads = 0;
+      return null;
+    }
+    const reply = importClosingReply(rows, nonce);
+    if (reply === "rejected")
+      return { phase: "failed", error: IMPORT_REJECTED_REPLY };
+    if (reply === "done") {
+      // Seen on two reads in a row, so a tool row stored just after the reply still counts.
+      if (++finishedReads >= 2)
+        return landed
+          ? {
+              phase: "failed",
+              error: `${NOT_IMPORTED} the import in session ${slot} was not approved from this page (and no approved import request is shown in the session), so its result was not used.`,
+            }
+          : {
+              phase: "ended",
+              error: `${NOT_IMPORTED} session ${slot} finished, but no ${IMPORT_MARKER} line from the import command was found in its history.`,
+            };
+      return null;
+    }
+    finishedReads = 0;
+    return timedOut() ? timeoutOutcome(slot) : null;
   };
 
   const refresh = async () => {
     if (!gateway || !state.slot || !state.appDir || !state.url) return;
-    if (state.phase === "imported") return;
+    if (state.phase !== "waiting") return;
+    const slot = state.slot;
+    const appDir = state.appDir;
+    const url = state.url;
+    const current = () => state.phase === "waiting" && state.slot === slot;
+    let rows: HistoryRow[];
     try {
-      const rows = await gateway.readHistory(state.slot);
-      const appDir = state.appDir;
-      const url = state.url;
-      const pending = pendingApprovals(rows, state.slot)
-        .filter((a) => !decided.has(keyOf(a)))
-        .map((approval) => ({
-          key: keyOf(approval),
-          approval,
-          ...classifyImportCommand(
-            approval.tool,
-            approval.input,
-            appDir,
-            url,
-            nonce,
-          ),
-        }));
-      set({ pending, ...readResult(rows) });
+      rows = await gateway.readHistory(slot);
     } catch (e) {
-      set({ error: `Could not read the import session: ${message(e)}` });
+      if (!current()) return;
+      if (timedOut()) settle(timeoutOutcome(slot));
+      else set({ error: `Could not read the import session: ${message(e)}` });
+      return;
     }
+    // another import started while reading
+    if (!current()) return;
+    const pending = pendingApprovals(rows, slot)
+      .filter((a) => !decided.has(keyOf(a)))
+      .map((approval) => ({
+        key: keyOf(approval),
+        approval,
+        ...classifyImportCommand(
+          approval.tool,
+          approval.input,
+          appDir,
+          url,
+          nonce,
+        ),
+      }));
+    const stats = historyStats(rows);
+    const relayed = resultFromRows(rows, url, nonce).relayed;
+    const done = outcome(rows, pending.length);
+    if (done) settle({ stats, relayed, ...done });
+    else set({ pending, stats, relayed });
   };
 
   const decide = async (key: string, decision: Decision) => {
@@ -430,19 +794,28 @@ export function createLiveImport(
       return;
     }
     decided.add(key);
-    if (decision === "approved")
-      approved = { mid: p.approval.mid, url: state.url!, nonce };
     set({
       deciding: undefined,
       pending: state.pending.filter((x) => x.key !== key),
-      ...(decision === "rejected"
-        ? {
-            phase: "failed" as const,
-            error: "Import rejected; nothing was cloned.",
-          }
-        : {}),
     });
-    if (decision === "approved") await refresh();
+    if (decision === "rejected") {
+      settle({ phase: "failed", error: IMPORT_REJECTED_REPLY });
+      return;
+    }
+    approvedHere = true;
+    waitingSince = now().getTime();
+    finishedReads = 0;
+    persist();
+    await refresh();
+  };
+
+  /** Follow `slot` as the current import (start or pick-up). */
+  const bind = (slot: string, patch: Partial<ImportState> = {}) => {
+    waitingSince = now().getTime();
+    finishedReads = 0;
+    foreignSeen = false;
+    set({ phase: "waiting", slot, ...patch });
+    persist();
   };
 
   return {
@@ -450,6 +823,55 @@ export function createLiveImport(
     subscribe(fn) {
       subs.add(fn);
       return () => subs.delete(fn);
+    },
+    async connect() {
+      if (!gateway || state.phase !== "idle") return;
+      let slots: Record<string, unknown>[];
+      try {
+        slots = await gateway.listSlots();
+      } catch {
+        // no slot list: nothing to pick up (Import still starts a new session)
+        return;
+      }
+      const saved = store.load();
+      const dismissed = new Set(store.dismissed());
+      const listed = new Set(slots.map((r) => strOf(r.key) || strOf(r.slot)));
+      // A saved slot the Gateway no longer lists is gone.
+      if (saved && !listed.has(saved.slot)) store.clear();
+      // The saved slot first, then the newest other import sessions.
+      const first =
+        saved && listed.has(saved.slot) && !dismissed.has(saved.slot)
+          ? [saved.slot]
+          : [];
+      const order = [
+        ...first,
+        ...importCandidates(slots, dismissed)
+          .map((c) => c.slot)
+          .filter((s) => !first.includes(s)),
+      ];
+      for (const slot of order.slice(0, 3)) {
+        const rows = await gateway.readHistory(slot).catch(() => null);
+        const found = rows ? importFromRows(rows) : null;
+        if (!found) continue;
+        // an import was started meanwhile
+        if (state.phase !== "idle") return;
+        nonce = found.nonce;
+        approvedHere = saved?.slot === slot && saved.approved;
+        decided.clear();
+        bind(slot, {
+          appDir: found.appDir,
+          url: found.url,
+          rediscovered: true,
+          pending: [],
+          imported: undefined,
+          relayed: undefined,
+          list: undefined,
+          stats: undefined,
+          error: undefined,
+        });
+        await refresh();
+        return;
+      }
     },
     async start(appDir, input) {
       if (!gateway) return;
@@ -464,38 +886,77 @@ export function createLiveImport(
         });
         return;
       }
-      approved = undefined;
+      // An import still waiting is superseded: never picked up again.
+      if (state.slot && !TERMINAL.has(state.phase)) store.dismiss(state.slot);
+      approvedHere = false;
+      finishedReads = 0;
+      foreignSeen = false;
       decided.clear();
       nonce = makeNonce();
       if (!NONCE.test(nonce)) {
         set({ phase: "failed", error: "Could not create an import nonce" });
         return;
       }
+      store.clear();
+      const gen = ++generation;
       set({
         phase: "starting",
         appDir: norm(appDir),
         url: u.url,
         slot: undefined,
+        rediscovered: false,
         pending: [],
         imported: undefined,
         relayed: undefined,
         list: undefined,
+        stats: undefined,
         error: undefined,
       });
+      let slot: string;
       try {
-        const slot = await gateway.startSession(
-          `wall-doctor-import-${now().getTime()}`,
+        // Bound as soon as the slot exists, so the panel reads this session
+        // (and a remount finds it) even when the send receipt is late.
+        slot = await gateway.startSession(
+          `${IMPORT_SLOT_PREFIX}${now().getTime()}`,
           DIAGNOSTICIAN_AGENT,
           buildImportPrompt(appDir, u.url, nonce),
+          (created) => {
+            if (gen !== generation || phaseNow() !== "starting") return false;
+            bind(created);
+            return true;
+          },
         );
-        set({ phase: "waiting", slot });
       } catch (e) {
+        if (gen !== generation) return;
+        const failedSlot = e instanceof SendError ? e.slot : undefined;
+        if (failedSlot === undefined || state.slot !== failedSlot) {
+          const phase = phaseNow();
+          if (phase === "starting" || phase === "waiting")
+            set({
+              phase: "failed",
+              error: `Import session not started: ${message(e)}`,
+            });
+          return;
+        }
+        if (e instanceof SendError && e.status !== undefined) {
+          // The Gateway refused the prompt: the session holds nothing to read.
+          settle({
+            phase: "failed",
+            error: `Import session not started: ${message(e)}`,
+          });
+          return;
+        }
+        // No readable answer: the prompt may have been delivered. Keep
+        // following the session; the reads below (and the timeout) tell.
         set({
-          phase: "failed",
-          error: `Import session not started: ${message(e)}`,
+          error: `The import prompt's receipt could not be read (${message(e)}); following the session.`,
         });
+        await refresh();
         return;
       }
+      if (gen !== generation) return;
+      // A Gateway that did not call onCreated: bind now.
+      if (phaseNow() === "starting") bind(slot);
       await refresh();
     },
     refresh,
