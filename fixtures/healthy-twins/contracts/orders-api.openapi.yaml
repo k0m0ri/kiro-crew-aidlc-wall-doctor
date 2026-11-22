@@ -28,8 +28,9 @@ paths:
                 $ref: "#/components/schemas/OrderTotal"
         "422":
           description: >
-            Invalid input (discountPercent outside 0..100, a non-positive or
-            non-integer quantity, or a negative or non-integer unitPrice).
+            Invalid input (discountPercent not a number in 0..100, a missing
+            or non-string sku, a non-positive or non-integer quantity, or a
+            negative or non-integer unitPrice).
           content:
             application/json:
               schema:

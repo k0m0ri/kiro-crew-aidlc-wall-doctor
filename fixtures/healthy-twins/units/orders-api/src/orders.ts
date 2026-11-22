@@ -24,10 +24,14 @@ const log = createLogger({ unit: "orders-api" });
  * in minor currency units; the discount is rounded down.
  */
 export function calculateOrderTotal(lines: OrderLine[], discountPercent = 0): OrderTotal {
-  if (discountPercent < 0 || discountPercent > 100) {
+  // Written as a positive range check so that NaN is rejected too.
+  if (!(discountPercent >= 0 && discountPercent <= 100)) {
     throw new ValidationError("discountPercent must be between 0 and 100", { discountPercent });
   }
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    if (typeof line.sku !== "string") {
+      throw new ValidationError("sku must be a string", { index });
+    }
     if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
       throw new ValidationError("quantity must be a positive integer", { sku: line.sku });
     }
