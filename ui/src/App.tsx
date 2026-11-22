@@ -29,6 +29,7 @@ import {
 import {
   checkImportUrl,
   createLiveImport,
+  storageImportStore,
   type ImportState,
   type LiveImport,
 } from "./live-import";
@@ -1191,7 +1192,12 @@ interface ImportProps {
 function useLiveImport(): ImportProps {
   const api = useApiOrNull();
   const [live] = useState(() =>
-    createLiveImport(api ? createGateway(api) : null),
+    createLiveImport(
+      api ? createGateway(api) : null,
+      undefined,
+      undefined,
+      storageImportStore(storageOrNull()),
+    ),
   );
   const [picker] = useState(() =>
     createImportsList(
@@ -1217,7 +1223,10 @@ function useLiveImport(): ImportProps {
   }, [live, picker]);
   useAppEvents("approval", refresh);
   useAppEvents("slots", refresh);
-  // A remount picks up the listing session it started (and reads its output).
+  // A remount picks up the import and listing sessions it started (and reads their output).
+  useEffect(() => {
+    void live.connect();
+  }, [live]);
   useEffect(() => {
     void picker.connect();
   }, [picker]);
@@ -1594,6 +1603,18 @@ function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
           output, so it was not used. Check it and enter it as the patient repo
           yourself.
         </Note>
+      )}
+      {s.slot && s.phase !== "starting" && (
+        <Muted>
+          Import session: {s.slot}
+          {s.rediscovered ? " (picked up again)" : ""}
+          {s.phase === "imported" ? " · result adopted" : ""}
+          {s.phase === "failed" ? " · import failed" : ""}
+          {s.phase === "ended" ? " · ended without a result" : ""}
+          {s.stats
+            ? ` · last read: ${s.stats.rows} rows, ${s.stats.permissionRows} approval rows (${s.stats.pendingRows} open)`
+            : " · not read yet"}
+        </Muted>
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
     </div>

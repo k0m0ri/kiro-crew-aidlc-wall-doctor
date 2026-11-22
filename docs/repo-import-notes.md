@@ -28,6 +28,15 @@ There is an "Import from URL" field next to the patient repo field. It starts it
 
 Two different qualifying results are a conflict and neither is used. The clone predates the nonce, so a lookalike line in its files (read or grepped into the history) cannot bind. That result fills the patient repo field, and the existing treatment flow runs from there. A path the agent only relays is shown but not used. Discard is CLI-only.
 
+### Reading the result back (Issue #105)
+
+On Crew 0.13.0 a panel-approved import completed (result line printed, clone on disk) but the panel stayed on "Waiting for the import command…": the result was anchored to the approved permission row, and the history read drops resolved permission rows. The import now follows the listing flow's pattern (below):
+
+- The panel binds to the import session as soon as its slot is created (`wall-doctor-import-<ms>`, before the `?ws=1` send), saves the slot and whether the pinned command was approved here, and on mount picks it up again: the saved slot first, else the newest import session whose prompt is exactly this panel's import prompt. The checkout, URL and nonce are read back from that prompt.
+- The result is read from any tool-output row of the import session (not from a position relative to the permission row). The earlier conditions still hold: marker at line start, this import's nonce and URL, a path directly inside the imports area, conflicts fail closed, relayed lines are only shown. It is used only when the pinned command was approved from the panel (this mount or the saved record) or a resolved pinned permission row is in the history, and no read of the session has shown a permission row for any other command, pending or resolved, in any state. The residual limit described for the listing guard below applies here too.
+- The wait always ends, in one of three terminal states with a status line (session slot, rows read, approval rows): result adopted; failed (the `WALL_DOCTOR_IMPORT_FAILED` line, a rejection, a conflict, a foreign command, or a result not approved from this page); ended without a result (the agent's reply copying a result line seen on two reads in a row with no result in the command's own output, or 6 minutes with no approval card and no result; the CLI gives git clone 5 minutes). A session that reached a terminal state is not picked up again, so a remount never re-applies an old import to the Patient repo field.
+- The pinned import command and the prompt are unchanged.
+
 ## Tests
 
 `core/import.test.ts` covers the clone against a local fixture repo. The injectable `GitRunner` checks the exact restricted arguments, then clones the fixture over `file://`. `ui/src/live-import.test.ts` covers the panel state.
