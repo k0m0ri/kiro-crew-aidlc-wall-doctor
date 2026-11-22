@@ -230,6 +230,43 @@ test("record-checkin: refuses a missing target, an inbox inside the target and a
   }
 });
 
+test("record-checkin: a record over MAX_CHECKIN_BYTES fails loudly and writes nothing", () => {
+  const s = setup();
+  try {
+    const ev = runAdoptionEvaluation(FIXTURE);
+    const huge: RecordOptions["evaluate"] = () => ({
+      ...ev,
+      adoption: {
+        ...ev.adoption,
+        verdict: {
+          ...ev.adoption.verdict,
+          reasons: ["x".repeat(MAX_CHECKIN_BYTES)],
+        },
+      },
+    });
+    const opts = { home: s.home, importsDir: s.importsDir, evaluate: huge };
+    assert.throws(
+      () => recordCheckin(FIXTURE, { ...opts, now: at(T0) }),
+      new RegExp(
+        `is \\d+ bytes, over the ${MAX_CHECKIN_BYTES}-byte cap the listing accepts; nothing was written`,
+      ),
+    );
+    const c = io(T0);
+    assert.equal(recordMain([FIXTURE], c.io, opts), 1);
+    assert.equal(c.o.length, 0);
+    assert.equal(c.e.length, 1);
+    assert.equal(c.e[0]!.split("\n").length, 1);
+    assert.match(c.e[0]!, /^error: .* \d+ bytes, over the \d+-byte cap/);
+    // Nothing was created: no home, no inbox, no record.
+    assert.throws(() => statSync(s.home));
+    // A normal-sized record is still written.
+    const ok: RecordOptions["evaluate"] = () => ev;
+    assert.ok(recordCheckin(FIXTURE, { ...opts, evaluate: ok, now: at(T0) }));
+  } finally {
+    s.cleanup();
+  }
+});
+
 // ----------------------------------------------------------------- list
 
 test("list-checkins: strict validation skips and counts invalid, symlinked and oversized files and caps per project", () => {

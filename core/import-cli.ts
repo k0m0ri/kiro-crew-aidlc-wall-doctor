@@ -149,10 +149,21 @@ export const REMOVE_USAGE =
  * Delete an imported project (Issue #113): drop its watch registry entry,
  * remove its check-in records, then remove its directory from the imports
  * area. The path must be an import directory directly in the verified area,
- * checked before anything is removed. The directory goes last, so a failure
- * on the way leaves the project in place and the command can be repeated
- * (each step is a no-op once done). Exit code: 0 = removed (also when parts
- * were already gone), 2 = usage or not an import directory, 1 = IO error.
+ * checked before anything is removed.
+ *
+ * - The watch step never blocks the delete: when the registry cannot be read
+ *   or written (corrupt, oversized, a symlink, an unsafe home), the delete
+ *   goes on and the result line carries `watchError`. The registry itself is
+ *   left as it is (it is never repaired or overwritten).
+ * - The check-in step fails closed: an unsafe inbox (a symlink, wrong owner
+ *   or mode) stops the command before the directory is removed.
+ * - The directory goes last. If removing it fails, the project stays on disk
+ *   but is already unwatched and without its check-in records; re-running the
+ *   command after fixing the cause completes the delete (each step is a no-op
+ *   once done).
+ *
+ * Exit code: 0 = removed (also when parts were already gone or only the watch
+ * step failed), 2 = usage or not an import directory, 1 = IO error.
  */
 export function removeMain(
   argv: string[],
@@ -193,23 +204,32 @@ export function removeMain(
   }
   try {
     const name = basename(safe);
-    const watch = removeWatch(name, {
-      home: deps.home,
-      now: deps.now ?? io.now,
-    });
+    let watchEntry = false;
+    let watchError: string | null = null;
+    try {
+      watchEntry = removeWatch(name, {
+        home: deps.home,
+        now: deps.now ?? io.now,
+      }).changed;
+    } catch (e) {
+      watchError = msg(e);
+    }
     const checkins = removeCheckins(name, { home: deps.home });
     const r = removeImport(safe, { importsDir: deps.importsDir });
     const summary = {
       ...r,
       projectKey: r.name,
-      watchEntry: watch.changed,
+      watchEntry,
+      watchError,
       checkins,
     };
     io.out(
       [
         `Wall Doctor - removed imported project ${r.name}`,
         `  directory: ${r.removed ? "removed" : "already absent"} (${r.path})`,
-        `  watch registry entry: ${watch.changed ? "removed" : "none"}`,
+        watchError === null
+          ? `  watch registry entry: ${watchEntry ? "removed" : "none"}`
+          : `  watch registry entry: NOT dropped, the registry could not be updated: ${watchError}`,
         `  check-in records removed: ${checkins}`,
         removeImportLine(summary, nonce),
       ].join("\n"),

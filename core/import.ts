@@ -477,8 +477,13 @@ export const REMOVE_IMPORT_SCHEMA = "wall-doctor/remove-import@1";
 export interface RemoveImportSummary extends RemovedImport {
   /** The project key (the import's directory name). */
   projectKey: string;
-  /** Was a watch registry entry dropped? */
+  /** Was a watch registry entry dropped? (false when the registry could not be read or written) */
   watchEntry: boolean;
+  /**
+   * Why the watch step failed (an unreadable, corrupt or unsafe registry), or
+   * null when it succeeded. The delete goes on without it.
+   */
+  watchError: string | null;
   /** How many check-in records were removed. */
   checkins: number;
 }
@@ -496,6 +501,8 @@ export function removeImportLine(r: RemoveImportSummary, nonce = ""): string {
       watchEntry: r.watchEntry,
       checkins: r.checkins,
     },
+    watchError:
+      r.watchError === null ? null : r.watchError.replace(/\s+/g, " ").trim(),
   })}`;
 }
 

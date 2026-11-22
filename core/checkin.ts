@@ -289,6 +289,14 @@ export function recordCheckin(
   };
   if (!parseCheckinRecord(record))
     throw new Error("the check-in record does not match its schema");
+  // The listing skips anything over the cap, so such a record could never be
+  // adopted: refuse it here, before anything is created.
+  const text = `${JSON.stringify(record, null, 2)}\n`;
+  const size = Buffer.byteLength(text, "utf8");
+  if (size > MAX_CHECKIN_BYTES)
+    throw new Error(
+      `the check-in record for ${info.projectKey} is ${size} bytes, over the ${MAX_CHECKIN_BYTES}-byte cap the listing accepts; nothing was written`,
+    );
 
   const homeReal = ensureHome(home);
   const inbox = ensureChildDir(
@@ -320,7 +328,7 @@ export function recordCheckin(
   }
   try {
     try {
-      writeSync(fd, `${JSON.stringify(record, null, 2)}\n`);
+      writeSync(fd, text);
       fsyncSync(fd);
     } finally {
       closeSync(fd);

@@ -1106,6 +1106,7 @@ test("remove-import CLI also clears the watch entry and the project's check-in r
       path: r.path,
       projectKey: "patient-0123abcd",
       removed: { importDir: true, watchEntry: true, checkins: 1 },
+      watchError: null,
     });
     assert.equal(existsSync(r.path), false);
     assert.deepEqual(
@@ -1122,6 +1123,7 @@ test("remove-import CLI also clears the watch entry and the project's check-in r
     // Repeating it is harmless.
     const again = cliIO();
     assert.equal(removeMain([r.path], again.io, opts), 0);
+    assert.equal(markerJson(again.o, REMOVE_IMPORT_MARKER).watchError, null);
     assert.deepEqual(markerJson(again.o, REMOVE_IMPORT_MARKER).removed, {
       importDir: false,
       watchEntry: false,
@@ -1163,11 +1165,84 @@ test("remove-import CLI refuses anything that is not an import directory before 
     }
     assert.ok(existsSync(r.path));
     assert.equal(readRegistry({ home: s.home }).registry!.projects.length, 1);
+  } finally {
+    s.cleanup();
+  }
+});
 
-    // A watch registry that cannot be read stops the delete before the directory goes.
-    writeFileSync(join(s.home, "watch.json"), "{");
+test("remove-import CLI: a corrupt watch registry does not block the delete; the line carries the watch failure", () => {
+  const s = setupWithHome();
+  try {
+    const r = importRepository(URL, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    const opts = { home: s.home, importsDir: s.area };
+    addWatch(r.path, opts);
+    recordCheckin(r.path, opts);
+    const file = join(s.home, "watch.json");
+    writeFileSync(file, "{");
+
     const c = cliIO();
-    assert.equal(removeMain([r.path], c.io, opts), 1);
+    assert.equal(
+      removeMain([r.path, "--nonce", REMOVE_NONCE], c.io, opts),
+      0,
+      c.e.join("\n"),
+    );
+    const line = markerJson(c.o, REMOVE_IMPORT_MARKER);
+    assert.deepEqual(line.removed, {
+      importDir: true,
+      watchEntry: false,
+      checkins: 1,
+    });
+    assert.match(line.watchError, /watch registry is not valid JSON/);
+    assert.match(c.o.join("\n"), /watch registry entry: NOT dropped/);
+    assert.equal(existsSync(r.path), false);
+    assert.equal(
+      existsSync(join(s.home, "checkins", "patient-0123abcd")),
+      false,
+    );
+    // The registry is left as it was: never repaired or overwritten.
+    assert.equal(readFileSync(file, "utf8"), "{");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("remove-import CLI: an unsafe check-in inbox still fails closed before the directory is removed", () => {
+  const s = setupWithHome();
+  try {
+    const r = importRepository(URL, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    const opts = { home: s.home, importsDir: s.area };
+    const elsewhere = join(s.base, "elsewhere");
+    mkdirSync(join(elsewhere, "patient-0123abcd"), {
+      recursive: true,
+      mode: 0o700,
+    });
+    writeFileSync(join(elsewhere, "patient-0123abcd", "keep.json"), "{}");
+    symlinkSync(elsewhere, join(s.home, "checkins"), "dir");
+
+    const c = cliIO();
+    assert.equal(removeMain([r.path, "--nonce", REMOVE_NONCE], c.io, opts), 1);
+    assert.match(
+      markerJson(c.o, REMOVE_IMPORT_FAILED_MARKER).error,
+      /check-in inbox must be a real directory/,
+    );
+    assert.ok(existsSync(r.path));
+    assert.ok(existsSync(join(elsewhere, "patient-0123abcd", "keep.json")));
+
+    // A group-writable inbox is refused the same way.
+    rmSync(join(s.home, "checkins"));
+    mkdirSync(join(s.home, "checkins"), { mode: 0o700 });
+    chmodSync(join(s.home, "checkins"), 0o777);
+    const w = cliIO();
+    assert.equal(removeMain([r.path], w.io, opts), 1);
+    assert.match(w.e.join("\n"), /writable/);
     assert.ok(existsSync(r.path));
   } finally {
     s.cleanup();

@@ -494,6 +494,7 @@ test("watch: parseRemoveImportLine reads core's own lines and refuses anything e
     removed: true,
     projectKey: "patient-0123abcd",
     watchEntry: true,
+    watchError: null,
     checkins: 3,
   };
   const line = removeImportLine(ok, NONCE);
@@ -502,12 +503,48 @@ test("watch: parseRemoveImportLine reads core's own lines and refuses anything e
     path: IMPORT,
     projectKey: "patient-0123abcd",
     removed: { importDir: true, watchEntry: true, checkins: 3 },
+    watchError: null,
   };
   assert.deepEqual(parseRemoveImportLine(line), {
     ok: true,
     nonce: NONCE,
     result: want,
   });
+  // The watch step failed: the directory and check-ins went, the line says why
+  // the entry is still there.
+  const partial = removeImportLine(
+    {
+      ...ok,
+      watchEntry: false,
+      watchError: "watch registry is not valid JSON",
+    },
+    NONCE,
+  );
+  assert.deepEqual(parseRemoveImportLine(partial), {
+    ok: true,
+    nonce: NONCE,
+    result: {
+      ...want,
+      removed: { ...want.removed, watchEntry: false },
+      watchError: "watch registry is not valid JSON",
+    },
+  });
+  // watchError must be present, null or a non-empty string, and a string only
+  // when the entry was not dropped (watchEntry false).
+  const raw = JSON.parse(line.slice(REMOVE_IMPORT_MARKER.length + 1));
+  const missing = { ...raw };
+  delete missing.watchError;
+  for (const bad of [
+    missing,
+    { ...raw, watchError: "" },
+    { ...raw, watchError: 1 },
+    { ...raw, watchError: "unreadable" }, // watchEntry is still true
+  ])
+    assert.equal(
+      parseRemoveImportLine(`${REMOVE_IMPORT_MARKER} ${JSON.stringify(bad)}`),
+      null,
+      JSON.stringify(bad),
+    );
   assert.deepEqual(
     parseRemoveImportLine(removeImportFailedLine("nope", NONCE)),
     {

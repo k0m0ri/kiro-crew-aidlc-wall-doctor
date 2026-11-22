@@ -32,7 +32,7 @@ The registry and the inbox share one key per project (`describeProject` in `core
 
 - An **import** (a real directory directly in the verified imports area named `<name>-<8 hex>`) is keyed by its directory name, which is already unique.
 - Any other directory is **manual**, keyed by a slug of its absolute real path plus 8 hex characters of the path's SHA-256 (for example `users-k0m0ri-src-dead-memo-cli-1a2b3c4d`), so two paths that slug alike still differ. `targetName` alone is not unique and is not used.
-- Paths inside Wall Doctor's own home or imports area that are not an import directory are refused, as are paths with `..` and paths with characters outside `A-Za-z0-9._/-` (the panel's patient path rule).
+- Paths inside Wall Doctor's own home or imports area that are not an import directory are refused, as are paths with `..` and paths with characters outside `A-Za-z0-9._/-` (the panel's patient path rule). A project under a path with spaces or non-ASCII characters, such as `/Users/Jane Doe/...`, therefore cannot be watched or checked in; this is a known limit.
 
 Key pattern: `^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`.
 
@@ -73,7 +73,8 @@ File schema `wall-doctor/watch@1`:
 - `list` is read-only and never creates the home or the file.
 - Parsing is strict: exactly these fields, typed, `toISOString()`-shaped timestamps, unique keys, at most 200 projects, at most 256 KiB. A file that does not parse is refused and never overwritten.
 - Writes are atomic: exclusive-create a temp file next to `watch.json` (mode 0600), write, fsync, rename over the file. On failure the temp file is removed and the old file is untouched.
-- Concurrent writers are not locked against each other. The page is the only writer and runs one command at a time.
+- Concurrent writers are not locked against each other. The rename prevents torn files, not lost updates: two `add` or `set` runs at the same time (two panel tabs, or a panel and a CLI run) can lose one update. The page is the only intended writer, and every write needs a panel approval.
+- A crash between creating the temp file and the rename leaves a `.watch.json.<pid>-<random>.tmp` file in the home. Nothing cleans it up; it is never read.
 
 Every run prints one line `WALL_DOCTOR_WATCH {"schema":"wall-doctor/watch-result@1","nonce","action","file","exists","changed","projectKey","registry"}` (`registry` is null when no file exists yet). A failure prints `WALL_DOCTOR_WATCH_FAILED {"schema","nonce","action","error"}`. Exit codes: 0 done (also when nothing changed), 2 usage or rejected input (bad path, unknown key, bad timestamp), 1 the registry cannot be read or written safely.
 
@@ -94,7 +95,8 @@ Run by the Bot's worker in the Wall Doctor checkout, once per watched project pe
   ```
 
 - A record is written on every run, including "no changes". The dashboard can compare consecutive records itself; the Bot's own baseline comparison stays in its thread.
-- Exclusive create (`wx`): a second run in the same second fails and overwrites nothing.
+- Exclusive create (`wx`): a second run in the same second fails and overwrites nothing. This is checked after the evaluation, so a retry within the same second repeats the evaluation work before it fails.
+- Size cap: a record whose serialised JSON is larger than 256 KiB (`MAX_CHECKIN_BYTES`, the cap the listing accepts) is refused before anything is created. The command exits 1 with one line naming the record's size and the cap, and nothing is written, so the Bot sees the failure instead of a record the dashboard could never adopt.
 - It writes nothing to the target. An inbox that would lie inside the target is refused. A test hashes the fixture before and after.
 - It prints a short human summary (verdict, barrier counts, record path), no marker line. Exit codes: 0 recorded, 2 usage or a path that cannot be a patient, 1 evaluation or write failure.
 
@@ -125,9 +127,12 @@ npm run remove-import -- <importPath> [--nonce <hex>]
 ```
 
 - The path must be an import directory directly in the verified imports area, checked before anything is removed (`assertImportPath`).
-- Then, in this order: drop the `watch.json` entry, remove `checkins/<projectKey>/`, remove the import directory (`removeImport()` in `core/import.ts`, built on `removeInside`).
-- The directory goes last, so a failure on the way leaves the project in place. Each step is a no-op once done, so the command can be repeated.
-- It prints `WALL_DOCTOR_REMOVE_IMPORT {"schema":"wall-doctor/remove-import@1","nonce","area","path","projectKey","removed":{"importDir","watchEntry","checkins"}}`, or `WALL_DOCTOR_REMOVE_IMPORT_FAILED {"schema","nonce","error"}`. Exit codes: 0 removed (also when parts were already gone), 2 usage or not an import directory, 1 IO error.
+- Then, in this order:
+  1. Drop the `watch.json` entry. **This step never blocks the delete.** If the registry cannot be read or written (corrupt JSON, a schema error, oversized, a symlink, an unsafe home), the entry stays, the registry file is left exactly as it was, and the delete goes on. The result line then has `watchEntry: false` and `watchError` set to the reason, so the page can say "directory removed; the watch entry could not be dropped because the registry is unreadable". The stale entry must be removed by hand (or with `npm run watch -- remove <projectKey>`) once the registry is fixed. Until then the Bot sees an entry whose path no longer exists.
+  2. Remove `checkins/<projectKey>/`. **This step fails closed.** An unsafe inbox (a symlink, another owner, group- or world-writable) stops the command with exit 1 before the directory is touched, because that is a safety stop rather than a data problem.
+  3. Remove the import directory (`removeImport()` in `core/import.ts`, built on `removeInside`).
+- What a part-way failure leaves: the directory goes last. If removing it fails after steps 1 and 2 succeeded (for example a permission error on a file inside the clone), the project stays on disk but is already unwatched and its check-in history is gone. Re-running the same command after fixing the cause completes the delete, because each step is a no-op once done. If step 2 fails, the watch entry may already be dropped while the records and the directory stay; re-running after fixing the inbox completes it the same way.
+- It prints `WALL_DOCTOR_REMOVE_IMPORT {"schema":"wall-doctor/remove-import@1","nonce","area","path","projectKey","removed":{"importDir","watchEntry","checkins"},"watchError"}` (`watchError` is null when the watch step succeeded), or `WALL_DOCTOR_REMOVE_IMPORT_FAILED {"schema","nonce","error"}`. Exit codes: 0 removed (also when parts were already gone, or when only the watch step failed), 2 usage or not an import directory, 1 IO error (including an unsafe inbox or a failed directory removal).
 - `import-repo -- --discard` is unchanged.
 
 ## UI logic modules (not wired)

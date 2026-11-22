@@ -243,6 +243,11 @@ export interface RemoveImportResult {
   path: string;
   projectKey: string;
   removed: { importDir: boolean; watchEntry: boolean; checkins: number };
+  /**
+   * Why the watch entry could not be dropped (the registry was unreadable or
+   * unsafe), or null. The directory and check-ins were still removed.
+   */
+  watchError: string | null;
 }
 
 export type ResultLine<T> =
@@ -412,7 +417,11 @@ export function parseRemoveImportLine(
     !sameKeys(removed, ["importDir", "watchEntry", "checkins"]) ||
     typeof removed.importDir !== "boolean" ||
     typeof removed.watchEntry !== "boolean" ||
-    !isCount(removed.checkins)
+    !isCount(removed.checkins) ||
+    (j.watchError !== null &&
+      (typeof j.watchError !== "string" ||
+        j.watchError === "" ||
+        removed.watchEntry))
   )
     return null;
   return {
@@ -427,6 +436,7 @@ export function parseRemoveImportLine(
         watchEntry: removed.watchEntry,
         checkins: removed.checkins,
       },
+      watchError: j.watchError as string | null,
     },
   };
 }
