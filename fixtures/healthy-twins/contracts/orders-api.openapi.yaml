@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: orders-api
+  version: 0.1.0
+  description: >
+    Contract for the orders surface that billing-api uses. orders-api
+    implements it (units/orders-api/src/orders.ts, calculateOrderTotal);
+    billing-api consumes it. Change this file first, then both units
+    (docs/adr/0001-shared-platform-and-stack.md, decision 3).
+    All amounts are integers in minor currency units (e.g. cents).
+paths:
+  /orders/total:
+    post:
+      operationId: calculateOrderTotal
+      summary: Sum order lines and apply a percentage discount (rounded down).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderTotalRequest"
+      responses:
+        "200":
+          description: The computed totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderTotal"
+        "422":
+          description: >
+            Invalid input (discountPercent outside 0..100, a non-positive or
+            non-integer quantity, or a negative or non-integer unitPrice).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+components:
+  schemas:
+    OrderLine:
+      type: object
+      required: [sku, quantity, unitPrice]
+      additionalProperties: false
+      properties:
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        unitPrice:
+          type: integer
+          minimum: 0
+          description: Unit price in minor currency units.
+    OrderTotalRequest:
+      type: object
+      required: [lines]
+      additionalProperties: false
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderLine"
+        discountPercent:
+          type: number
+          minimum: 0
+          maximum: 100
+          default: 0
+    OrderTotal:
+      type: object
+      required: [subtotal, discount, total]
+      additionalProperties: false
+      properties:
+        subtotal:
+          type: integer
+        discount:
+          type: integer
+        total:
+          type: integer
+    ErrorEnvelope:
+      description: The platform AppError envelope shared by every unit.
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_FAILED, NOT_FOUND, INTERNAL]
+            message:
+              type: string
+            details:
+              type: object
