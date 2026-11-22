@@ -570,8 +570,9 @@ export function checkRecordedBarriers(
       p.push(`${at}.${side} is not a barrier count`);
       continue;
     }
-    const keys = Object.keys(c.byKind);
-    if (keys.join() !== BARRIER_KINDS.join())
+    // Same set of kinds; key order is not significant in JSON.
+    const keys = Object.keys(c.byKind).sort();
+    if (keys.join() !== [...BARRIER_KINDS].sort().join())
       p.push(`${at}.${side}.byKind keys must be ${BARRIER_KINDS.join(", ")}`);
     const sum = BARRIER_KINDS.reduce((n, k) => n + (c.byKind[k] ?? 0), 0);
     if (sum !== c.total) p.push(`${at}.${side}: byKind does not sum to total`);

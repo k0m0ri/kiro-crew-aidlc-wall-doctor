@@ -124,10 +124,10 @@ export interface ReportInput {
   generatedAt: string;
   diagnosis: DiagnosisResult;
   evaluation: EvaluationResult;
-  /** Barriers of the pristine scratch copy (before any treatment). */
-  beforeBarriers: BarrierCounts;
-  /** Barriers of the treated copy (diagnosis re-run after treatment). */
-  afterBarriers: BarrierCounts;
+  /** Barriers of the pristine scratch copy (before any treatment); absent when not measured. */
+  beforeBarriers?: BarrierCounts;
+  /** Barriers of the treated copy (diagnosis re-run after treatment); absent when not measured. */
+  afterBarriers?: BarrierCounts;
   beforeSteps: StepResult[];
   applied: Treatment[];
   notApplied: Treatment[];
@@ -166,7 +166,9 @@ function summary(d: DiagnosisResult, e: EvaluationResult): string[] {
   ];
 }
 
-function barrierLine(c: BarrierCounts): string {
+function barrierLine(c: BarrierCounts | undefined): string {
+  if (c === undefined)
+    return "- Adoption barriers: not measured (the barrier measurement failed; see the warning on stderr)";
   const kinds = BARRIER_KINDS.map((k) => `${k}=${c.byKind[k]}`).join(", ");
   return `- Adoption barriers (static probes, provisional; baseline AI-DLC ${AIDLC_BASELINE_VERSION}, harness ${TARGET_HARNESS}): total=${c.total} (auto=${c.auto}, human=${c.human}; ${kinds})`;
 }
@@ -308,7 +310,8 @@ export interface TreatmentResultJson {
   before: { build: number; test: number };
   /** Exit codes measured inside the treated copy. */
   after: { build: number; test: number };
-  barriers: TreatmentBarriersJson;
+  /** Omitted when the barrier measurement failed (the run still reports build/test). */
+  barriers?: TreatmentBarriersJson;
   revivalVerified: boolean;
   generatedAt: string;
 }
@@ -325,8 +328,8 @@ export function treatmentResultLine(r: {
   notApplied: Treatment[];
   beforeSteps: StepResult[];
   afterSteps: StepResult[];
-  beforeBarriers: BarrierCounts;
-  afterBarriers: BarrierCounts;
+  /** Both present, or the barriers block is omitted. */
+  barriers?: { before: BarrierCounts; after: BarrierCounts };
   generatedAt: string;
 }): string {
   const after = {
@@ -344,13 +347,20 @@ export function treatmentResultLine(r: {
       test: exitOf(r.beforeSteps, "test"),
     },
     after,
-    barriers: {
-      schema: BARRIER_RESULT_SCHEMA,
-      baseline: { version: AIDLC_BASELINE_VERSION, harness: TARGET_HARNESS },
-      provisional: true,
-      before: r.beforeBarriers,
-      after: r.afterBarriers,
-    },
+    ...(r.barriers
+      ? {
+          barriers: {
+            schema: BARRIER_RESULT_SCHEMA,
+            baseline: {
+              version: AIDLC_BASELINE_VERSION,
+              harness: TARGET_HARNESS,
+            },
+            provisional: true as const,
+            before: r.barriers.before,
+            after: r.barriers.after,
+          },
+        }
+      : {}),
     revivalVerified: after.build === 0 && after.test === 0,
     generatedAt: r.generatedAt,
   };
@@ -467,6 +477,8 @@ export interface TreatDeps {
   plan?: PlanOptions;
   /** Adoption evaluation behind the diagnosis line (tests inject a failing one). */
   adoption?: (target: string, now: Date) => AdoptionResult;
+  /** Barrier measurement of a copy (tests inject a failing one). */
+  barriers?: (dir: string, now: Date) => BarrierCounts;
 }
 
 /** Exit code: 0 = ok (dry-run or applied), 2 = usage error, 1 = IO/other error. */
@@ -570,14 +582,27 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
     scratch = makeScratchCopy(target);
     // Both sides are diagnosed on a copy made by the same copyRepo, before
     // any install, so only the approved edits differ between them.
-    const beforeBarriers = measureBarriers(scratch, now);
-    const afterBarriers = measureBarriers(result.copyDir, now);
+    // Reporting only: the treatment is already applied, so a failure here must
+    // not lose the build/test result. Both sides or neither.
+    let barriers: { before: BarrierCounts; after: BarrierCounts } | undefined;
+    try {
+      const measure = deps.barriers ?? measureBarriers;
+      barriers = {
+        before: measure(scratch, now),
+        after: measure(result.copyDir, now),
+      };
+    } catch (e) {
+      io.err(
+        `warning: barrier measurement skipped; the result line has no barriers block (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
     const beforeSteps = runBuildSteps(scratch, run);
     const afterSteps = verifyCopy(result.copyDir, run);
     for (const s of afterSteps) io.out(`  after: ${s.name} exit ${s.exitCode}`);
-    io.out(
-      `  barriers (static, provisional): before ${beforeBarriers.total} -> after ${afterBarriers.total}`,
-    );
+    if (barriers)
+      io.out(
+        `  barriers (static, provisional): before ${barriers.before.total} -> after ${barriers.after.total}`,
+      );
     io.out(
       treatmentResultLine({
         target,
@@ -586,8 +611,7 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         notApplied: result.notApplied,
         beforeSteps,
         afterSteps,
-        beforeBarriers,
-        afterBarriers,
+        barriers,
         generatedAt: now.toISOString(),
       }),
     );
@@ -598,8 +622,8 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         generatedAt: now.toISOString(),
         diagnosis,
         evaluation,
-        beforeBarriers,
-        afterBarriers,
+        beforeBarriers: barriers?.before,
+        afterBarriers: barriers?.after,
         beforeSteps,
         applied: result.applied,
         notApplied: result.notApplied,

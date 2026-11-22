@@ -501,7 +501,9 @@ describe("CLI", () => {
     dir: string,
     copy: string,
     approve: string,
-  ): TreatmentResultJson => {
+  ): TreatmentResultJson & {
+    barriers: NonNullable<TreatmentResultJson["barriers"]>;
+  } => {
     const c = io();
     const code = main([dir, "--copy-to", copy, "--approve", approve], c.io, {
       plan: failing,
@@ -510,7 +512,11 @@ describe("CLI", () => {
     assert.equal(code, 0, c.e.join("\n"));
     const line = c.o.find((l) => l.startsWith(`${RESULT_MARKER} `));
     assert.ok(line);
-    return JSON.parse(line.slice(RESULT_MARKER.length + 1));
+    const r: TreatmentResultJson = JSON.parse(
+      line.slice(RESULT_MARKER.length + 1),
+    );
+    assert.ok(r.barriers, "barriers block present");
+    return { ...r, barriers: r.barriers };
   };
   const zeroKinds = { C2: 0, C3: 0, R3: 0, H4: 0, A2: 0 };
 
@@ -560,6 +566,50 @@ describe("CLI", () => {
       const t1 = approvedRun(dir, join(tmp, "t1"), "t1");
       assert.deepEqual(t1.barriers.after, t1.barriers.before);
       assert.equal(t1.barriers.after.byKind.C2, 3);
+    });
+  });
+
+  test("a failing barrier measurement degrades to a warning: result line and report still written", () => {
+    withFixture(FILES, (dir, tmp) => {
+      const c = io();
+      const copy = join(tmp, "copy");
+      const out = join(tmp, "r", "report.md");
+      const code = main(
+        [dir, "--copy-to", copy, "--approve", "t1", "--out", out],
+        c.io,
+        {
+          plan: failing,
+          run: (cwd, cmd, args) => ({
+            exitCode:
+              args[0] === "run" && args[1] === "build" && cwd !== copy ? 2 : 0,
+            output: "",
+          }),
+          barriers: () => {
+            throw new Error("probe exploded");
+          },
+        },
+      );
+      assert.equal(code, 0, c.e.join("\n"));
+      assert.match(
+        c.e.join("\n"),
+        /^warning: barrier measurement skipped; the result line has no barriers block \(probe exploded\)$/m,
+      );
+      const lines = c.o.filter((l) => l.startsWith(`${RESULT_MARKER} `));
+      assert.equal(lines.length, 1);
+      const r = JSON.parse(lines[0]!.slice(RESULT_MARKER.length + 1));
+      assert.equal(r.schema, "wall-doctor/treatment-result@1");
+      assert.ok(!("barriers" in r), "barriers block omitted");
+      assert.deepEqual(r.before, { build: 2, test: 0 });
+      assert.deepEqual(r.after, { build: 0, test: 0 });
+      assert.equal(r.revivalVerified, true);
+      assert.doesNotMatch(c.o.join("\n"), /barriers \(static, provisional\)/);
+      const report = readFileSync(out, "utf8");
+      assert.match(report, /Revival verified/);
+      assert.equal(
+        (report.match(/Adoption barriers: not measured/g) ?? []).length,
+        2,
+      );
+      assert.doesNotMatch(report, /total=/);
     });
   });
 

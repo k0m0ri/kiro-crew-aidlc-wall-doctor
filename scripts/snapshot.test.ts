@@ -113,6 +113,24 @@ describe("snapshots", () => {
       "k0m0ri/dead-memo-cli",
     ]);
     for (const x of withBarriers) assert.deepEqual(checkSnapshot("ok", x), []);
+    // Key order of byKind is not significant: a re-serialized block passes.
+    const reordered = structuredClone(withBarriers[0] as Snapshot);
+    const rb = reordered.treatment!.barriers!;
+    for (const side of [rb.before, rb.after])
+      side.byKind = Object.fromEntries(
+        Object.entries(side.byKind).reverse(),
+      ) as typeof side.byKind;
+    assert.notEqual(Object.keys(rb.before.byKind)[0], "C2");
+    assert.deepEqual(checkSnapshot("reordered", reordered), []);
+    // A missing or extra kind still fails.
+    const missing = structuredClone(withBarriers[0] as Snapshot);
+    delete (missing.treatment!.barriers!.after.byKind as Record<string, number>)
+      .A2;
+    (missing.treatment!.barriers!.before.byKind as Record<string, number>).Z9 =
+      0;
+    const mp = checkSnapshot("missing", missing);
+    assert.ok(mp.some((m) => m.includes("after.byKind keys must be")));
+    assert.ok(mp.some((m) => m.includes("before.byKind keys must be")));
     const s = structuredClone(withBarriers[0] as Snapshot);
     const b = s.treatment!.barriers!;
     b.schema = "wall-doctor/treatment-barriers@0" as typeof b.schema;
