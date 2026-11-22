@@ -46,8 +46,10 @@ export const EXPORT_LABELS = {
     "Provisional: static evaluation only. Nothing in the target was built, tested or run.",
   legacyCaveat:
     "This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation.",
+  legacyCaveatWithAdoption:
+    "The build/test values and the legacy rows were measured under the earlier (legacy axis-score) premise. The adoption verdict row re-runs the same static evaluation on the treated copy: it is provisional too, and the verdict above stays the one for the untreated target.",
   recordFootnote:
-    "Inside the treatment record, the build and test exit codes and, when shown, the adoption barrier counts are pairs from the same run (pristine copy → treated copy). Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.",
+    "Inside the treatment record, the build and test exit codes and, when shown, the adoption verdict and barrier counts are pairs from the same run (pristine copy → treated copy). The adoption verdict comes from the same evaluation as npm run evaluate, re-run on each copy; it is shown even when it did not change, with the reasons the evaluation gives. Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.",
   toolUnknowns: "Unknown for every repository, so not used in the verdict.",
   noAidlc: "No AI-DLC install found in the target.",
   noDrivers: "No blocking barriers and nothing target-specific unconfirmed.",
@@ -379,7 +381,7 @@ function resultLines(d: Dataset, l: LiveEntries): string[] {
       "",
       mdPara(t.revival.note),
       "",
-      `> ${EXPORT_LABELS.legacyCaveat}`,
+      `> ${t.adoption ? EXPORT_LABELS.legacyCaveatWithAdoption : EXPORT_LABELS.legacyCaveat}`,
       "",
     );
   }
@@ -405,6 +407,20 @@ function resultLines(d: Dataset, l: LiveEntries): string[] {
       ),
       "",
     );
+    for (const r of rs) {
+      if (!r.reasons) continue;
+      out.push(
+        r.direction === "unchanged"
+          ? `${mdText(r.metric)}: unchanged by the treatment: ${mdText(r.after)}. Reasons the evaluation gives:`
+          : `${mdText(r.metric)}: reasons the evaluation gives:`,
+        "",
+        ...r.reasons.after.map((x) => `- After (treated copy): ${mdText(x)}`),
+        ...r.reasons.before.map(
+          (x) => `- Before (pristine copy): ${mdText(x)}`,
+        ),
+        "",
+      );
+    }
   }
   if (t) out.push(EXPORT_LABELS.recordFootnote, "");
   return out;

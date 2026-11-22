@@ -10,6 +10,8 @@ import {
   REFERENCE_SOURCE,
   TRUST_KEYS,
   TRUST_VIEW,
+  adoptionVerdictDirection,
+  adoptionVerdictRows,
   barrierRows,
   classCounts,
   countDirection,
@@ -26,6 +28,7 @@ import {
   verdictSummary,
 } from "./view.ts";
 import {
+  ADOPTION_RESULT_SCHEMA,
   ADOPTION_VERDICT_KEYS,
   BARRIER_KINDS,
   BARRIER_RESULT_SCHEMA,
@@ -37,7 +40,10 @@ import {
   BARRIER_KINDS as CORE_BARRIER_KINDS,
   TARGET_HARNESS,
 } from "../../core/adoption.ts";
-import { BARRIER_RESULT_SCHEMA as CORE_BARRIER_SCHEMA } from "../../core/treat-cli.ts";
+import {
+  ADOPTION_RESULT_SCHEMA as CORE_ADOPTION_SCHEMA,
+  BARRIER_RESULT_SCHEMA as CORE_BARRIER_SCHEMA,
+} from "../../core/treat-cli.ts";
 
 test("verdict view covers all four keys with distinct tones", () => {
   assert.deepEqual(
@@ -344,6 +350,90 @@ test("delta rows: recorded barrier rows come from the snapshot's treatment run",
   }
   // No treatment record: no barrier rows, and live data never carries any.
   assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
+});
+
+test("the dashboard reads the same adoption-verdict schema the treat CLI prints", () => {
+  assert.equal(ADOPTION_RESULT_SCHEMA, CORE_ADOPTION_SCHEMA);
+  assert.equal(ADOPTION_RESULT_SCHEMA, "wall-doctor/treatment-adoption@1");
+});
+
+test("adoption verdict direction follows the display order; undeterminable has none", () => {
+  assert.equal(
+    adoptionVerdictDirection("conditional", "adoptable"),
+    "improved",
+  );
+  assert.equal(
+    adoptionVerdictDirection("conditional", "conditional"),
+    "unchanged",
+  );
+  assert.equal(adoptionVerdictDirection("adoptable", "conditional"), "worse");
+  assert.equal(
+    adoptionVerdictDirection("not-feasible", "conditional"),
+    "improved",
+  );
+  assert.equal(
+    adoptionVerdictDirection("undeterminable", "adoptable"),
+    "changed",
+  );
+  assert.deepEqual(adoptionVerdictRows(undefined), []);
+});
+
+test("delta rows: the recorded post-treatment adoption verdict of both treated datasets", () => {
+  const expected = {
+    "dead-link-cli": [
+      "Conditional (条件付き可能)",
+      "Adoptable (導入可能)",
+      "improved",
+    ],
+    "dead-memo-cli": [
+      "Conditional (条件付き可能)",
+      "Conditional (条件付き可能)",
+      "unchanged",
+    ],
+  } as const;
+  for (const [id, [before, after, direction]] of Object.entries(expected)) {
+    const d = byId(id);
+    const a = d.treatment?.adoption;
+    assert.ok(a, `${id} has a recorded post-treatment adoption verdict`);
+    assert.equal(a.schema, ADOPTION_RESULT_SCHEMA);
+    assert.equal(a.provisional, true);
+    const rows = deltaRows(d).filter((r) => r.group === "adoption");
+    assert.deepEqual(rows, adoptionVerdictRows(a));
+    assert.equal(rows.length, 1);
+    const r = rows[0]!;
+    assert.deepEqual(
+      [r.before, r.after, r.direction, r.source],
+      [before, after, direction, "recorded"],
+    );
+    // Before is the untreated target: it agrees with the adoption block.
+    assert.equal(a.before.verdictKey, d.adoption.verdictKey);
+    // The evaluation's reasons are carried verbatim, also when unchanged.
+    assert.deepEqual(r.reasons, {
+      before: a.before.reasons,
+      after: a.after.reasons,
+    });
+    assert.ok(r.reasons!.after.length > 0);
+    // Same treat run as the barrier rows.
+    assert.deepEqual(a.measured, d.treatment?.barriers?.measured);
+    assert.match(r.provenance, /static evaluation, provisional/);
+    assert.match(r.provenance, /baseline AI-DLC 2\.11\.4, harness kiro/);
+    // Shown in the table next to the barrier and build/test rows.
+    const groups = deltaRows(d).map((x) => x.group);
+    assert.ok(groups.includes("record") && groups.includes("barriers"));
+  }
+  // dead-memo-cli stays conditional on its target-specific unconfirmed item.
+  const memo = byId("dead-memo-cli").treatment!.adoption!.after;
+  assert.equal(memo.counts.total, 0);
+  assert.equal(memo.counts.unconfirmedTarget, 1);
+  // No treatment record: no verdict row.
+  assert.equal(byId("kiro-mobile-bridge").treatment, undefined);
+});
+
+test("App.tsx renders the verdict reasons under the adoption verdict row", () => {
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  assert.match(src, /r\.reasons\s*\?/);
+  assert.match(src, /<VerdictReasons row=\{r\} reasons=\{r\.reasons\} \/>/);
+  assert.match(src, /Verdict unchanged by the treatment: /);
 });
 
 test("delta rows: legacy rows are Reference, not Recorded, and name both sides", () => {

@@ -11,7 +11,7 @@ Adoptable once the listed barriers are removed and confirmed.
 
 ## Provenance
 
-- Snapshot: measured 2026-11-22 · engine commit `586f781` · target commit `b59c49a`
+- Snapshot: measured 2026-11-22 · engine commit `0b5d0c3` · target commit `b59c49a`
 - Dataset: `dead-memo-cli` · Demo fixture · Diagnosis: untreated · 1 spec · Last commit: 2026-11-10 · Diagnosed read-only on 2026-11-22
 
 ## Why this verdict
@@ -122,7 +122,7 @@ Unknown for every repository, so not used in the verdict.
 
 Revival requires build AND test exit 0. The test still fails (exit 1), so revival is NOT verified. Remaining death causes are R2/R5 (requirements axis), out of treatment scope.
 
-> This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation.
+> The build/test values and the legacy rows were measured under the earlier (legacy axis-score) premise. The adoption verdict row re-runs the same static evaluation on the treated copy: it is provisional too, and the verdict above stays the one for the untreated target.
 
 ### Sources
 
@@ -136,13 +136,28 @@ Revival requires build AND test exit 0. The test still fails (exit 1), so reviva
 | Build exit code | Recorded | 2 | 0 | ▲ −2 improved | snapshot 2026-11-22 · target b59c49a |
 | Test exit code | Recorded | 1 | 1 | = ±0 unchanged | snapshot 2026-11-22 · target b59c49a |
 
+#### Treatment record: adoption verdict, evaluation re-run on the treated copy (static, provisional)
+
+| Metric | Source | Before | After | Δ | Where the values come from |
+| --- | --- | ---: | ---: | ---: | --- |
+| Adoption verdict (provisional) | Recorded | Conditional (条件付き可能) | Conditional (条件付き可能) | = unchanged | treat run 2026-11-22T09:24:56.745Z · applied t1, t2 · engine 0b5d0c3 · target b59c49a · static evaluation, provisional · baseline AI-DLC 2.11.4, harness kiro |
+
+Adoption verdict (provisional): unchanged by the treatment: Conditional (条件付き可能). Reasons the evaluation gives:
+
+- After (treated copy): 導入を止める障壁 0 件（自動 0 / 人判断 0）、対象固有の未確認 1 件。いずれも下記の作業・確認項目として列挙できる
+- After (treated copy): ツール側の未確認 2 件は全リポジトリ共通の注記であり、判定には使わない
+- After (treated copy): 暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない
+- Before (pristine copy): 導入を止める障壁 4 件（自動 3 / 人判断 1）、対象固有の未確認 1 件。いずれも下記の作業・確認項目として列挙できる
+- Before (pristine copy): ツール側の未確認 2 件は全リポジトリ共通の注記であり、判定には使わない
+- Before (pristine copy): 暫定（未実測）: 静的プローブのみの判定。対象のコード・build・test は実行しておらず、AI-DLC 自体も走らせていない
+
 #### Treatment record: adoption barriers, diagnosis re-run on the treated copy (static, provisional)
 
 | Metric | Source | Before | After | Δ | Where the values come from |
 | --- | --- | ---: | ---: | ---: | --- |
-| Adoption barriers (provisional) | Recorded | 4 | 0 | ▲ −4 improved | treat run 2026-11-22T02:27:40.739Z · applied t1, t2 · engine 9d07bbc · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
-| C2 barriers | Recorded | 3 | 0 | ▲ −3 improved | treat run 2026-11-22T02:27:40.739Z · applied t1, t2 · engine 9d07bbc · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
-| C3 barriers | Recorded | 1 | 0 | ▲ −1 improved | treat run 2026-11-22T02:27:40.739Z · applied t1, t2 · engine 9d07bbc · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
+| Adoption barriers (provisional) | Recorded | 4 | 0 | ▲ −4 improved | treat run 2026-11-22T09:24:56.745Z · applied t1, t2 · engine 0b5d0c3 · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
+| C2 barriers | Recorded | 3 | 0 | ▲ −3 improved | treat run 2026-11-22T09:24:56.745Z · applied t1, t2 · engine 0b5d0c3 · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
+| C3 barriers | Recorded | 1 | 0 | ▲ −1 improved | treat run 2026-11-22T09:24:56.745Z · applied t1, t2 · engine 0b5d0c3 · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
 
 #### Legacy comparison (reference): current diagnosis → recorded outcome
 
@@ -152,7 +167,7 @@ Revival requires build AND test exit 0. The test still fails (exit 1), so reviva
 | Legacy verdict | Reference | too early | partial adoption | ▲ improved | current diagnosis → treatment record · snapshot 2026-11-22 · target b59c49a |
 | Conventions score (legacy) | Reference | 0 | 70 | ▲ +70 improved | current diagnosis → treatment record · snapshot 2026-11-22 · target b59c49a |
 
-Inside the treatment record, the build and test exit codes and, when shown, the adoption barrier counts are pairs from the same run (pristine copy → treated copy). Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.
+Inside the treatment record, the build and test exit codes and, when shown, the adoption verdict and barrier counts are pairs from the same run (pristine copy → treated copy). The adoption verdict comes from the same evaluation as npm run evaluate, re-run on each copy; it is shown even when it did not change, with the reasons the evaluation gives. Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.
 
 ---
 

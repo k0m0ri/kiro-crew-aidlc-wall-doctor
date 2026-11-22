@@ -1962,6 +1962,35 @@ function DeltaCell({ row }: { row: DeltaRow }) {
   );
 }
 
+/** The evaluation's own reasons for an adoption verdict row, both sides, verbatim. */
+function VerdictReasons({
+  row,
+  reasons,
+}: {
+  row: DeltaRow;
+  reasons: NonNullable<DeltaRow["reasons"]>;
+}) {
+  const side = (title: string, lines: string[]) => (
+    <div style={{ marginTop: 4 }}>
+      <span style={{ fontWeight: 600 }}>{title}</span>
+      <ul style={{ margin: "2px 0 0", paddingLeft: 18 }}>
+        {lines.map((x, i) => (
+          <li key={i}>{x}</li>
+        ))}
+      </ul>
+    </div>
+  );
+  return (
+    <div style={{ fontSize: 12.5, color: MUTED }}>
+      {row.direction === "unchanged"
+        ? `Verdict unchanged by the treatment: ${row.after}. Reasons the evaluation gives:`
+        : "Reasons the evaluation gives:"}
+      {side("After (treated copy)", reasons.after)}
+      {side("Before (pristine copy)", reasons.before)}
+    </div>
+  );
+}
+
 function DeltaTable({ rows }: { rows: DeltaRow[] }) {
   return (
     <div className="wd-scroll" style={{ maxHeight: "none" }}>
@@ -1990,7 +2019,7 @@ function DeltaTable({ rows }: { rows: DeltaRow[] }) {
               <tr key={`g-${g}`} className="wd-group">
                 <td colSpan={6}>{DELTA_GROUP_TITLE[g]}</td>
               </tr>,
-              ...rs.map((r) => (
+              ...rs.flatMap((r) => [
                 <tr key={r.key} data-source={r.source}>
                   <th scope="row">{r.metric}</th>
                   <td>
@@ -2008,8 +2037,20 @@ function DeltaTable({ rows }: { rows: DeltaRow[] }) {
                   <td style={{ fontFamily: MONO, fontSize: 12, color: MUTED }}>
                     {r.provenance}
                   </td>
-                </tr>
-              )),
+                </tr>,
+                ...(r.reasons
+                  ? [
+                      <tr
+                        key={`${r.key}-reasons`}
+                        data-testid="verdict-reasons"
+                      >
+                        <td colSpan={6}>
+                          <VerdictReasons row={r} reasons={r.reasons} />
+                        </td>
+                      </tr>,
+                    ]
+                  : []),
+              ]),
             ];
           })}
         </tbody>
@@ -2141,9 +2182,9 @@ function ResultSection({
               color: TONES.slate.fg,
             }}
           >
-            This record was measured under the earlier (legacy axis-score)
-            premise. It does not verify the adoption verdict above, which
-            remains a static, provisional evaluation.
+            {t.adoption
+              ? "The build/test values and the legacy rows were measured under the earlier (legacy axis-score) premise. The adoption verdict row re-runs the same static evaluation on the treated copy: it is provisional too, and the verdict above stays the one for the untreated target."
+              : "This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation."}
           </p>
         </Panel>
       )}
@@ -2151,17 +2192,20 @@ function ResultSection({
       {t && a && (
         <Muted>
           Inside the treatment record, the build and test exit codes and, when
-          shown, the adoption barrier counts are pairs from the same run
-          (pristine copy → treated copy). Barrier counts come from re-running
-          the static diagnosis on the treated copy: they are provisional, and
-          AI-DLC itself was not run. A kind is listed when it is non-zero on
-          either side, and a lower count is better. A barrier that needs a human
-          decision (such as C3) can also drop, because the tech.md rewrite
-          removed the lines it pointed at. That is a static result, not a
-          decision someone made: the treatment report lists the superseded and
-          deleted lines to review. The legacy rows compare the current untreated
-          diagnosis with the recorded outcome. Axes not listed were not
-          re-measured. Exit codes: 0 is success, so a lower code is better.
+          shown, the adoption verdict and barrier counts are pairs from the same
+          run (pristine copy → treated copy). The adoption verdict comes from
+          the same evaluation as npm run evaluate, re-run on each copy; it is
+          shown even when it did not change, with the reasons the evaluation
+          gives. Barrier counts come from re-running the static diagnosis on the
+          treated copy: they are provisional, and AI-DLC itself was not run. A
+          kind is listed when it is non-zero on either side, and a lower count
+          is better. A barrier that needs a human decision (such as C3) can also
+          drop, because the tech.md rewrite removed the lines it pointed at.
+          That is a static result, not a decision someone made: the treatment
+          report lists the superseded and deleted lines to review. The legacy
+          rows compare the current untreated diagnosis with the recorded
+          outcome. Axes not listed were not re-measured. Exit codes: 0 is
+          success, so a lower code is better.
         </Muted>
       )}
     </Section>

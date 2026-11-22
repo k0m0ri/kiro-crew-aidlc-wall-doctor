@@ -118,6 +118,34 @@ export function measureBarriers(
   return countBarriers(runAdoptionEvaluation(dir, now).adoption.barriers);
 }
 
+/** The adoption verdict of one side of a treat run, as `npm run evaluate` reports it. */
+export interface AdoptionVerdictJson {
+  verdictKey: AdoptionVerdictKey;
+  /** Engine label (Japanese), e.g. 条件付き可能. */
+  verdict: string;
+  /** The evaluation's own reasons for the verdict, verbatim. */
+  reasons: string[];
+  counts: AdoptionCounts;
+}
+
+/**
+ * Adoption verdict of a directory: the same runAdoptionEvaluation that
+ * `npm run evaluate` uses, read as is (the verdict rule is not repeated
+ * here). Static probes only, so provisional.
+ */
+export function measureAdoptionVerdict(
+  dir: string,
+  now: Date = new Date(),
+): AdoptionVerdictJson {
+  const a = runAdoptionEvaluation(dir, now).adoption;
+  return {
+    verdictKey: a.verdict.key,
+    verdict: a.verdict.label,
+    reasons: [...a.verdict.reasons],
+    counts: { ...a.counts },
+  };
+}
+
 export interface ReportInput {
   target: string;
   copyDir: string;
@@ -128,6 +156,10 @@ export interface ReportInput {
   beforeBarriers?: BarrierCounts;
   /** Barriers of the treated copy (diagnosis re-run after treatment); absent when not measured. */
   afterBarriers?: BarrierCounts;
+  /** Adoption verdict of the pristine scratch copy; absent when not measured. */
+  beforeAdoption?: AdoptionVerdictJson;
+  /** Adoption verdict re-evaluated on the treated copy; absent when not measured. */
+  afterAdoption?: AdoptionVerdictJson;
   beforeSteps: StepResult[];
   applied: Treatment[];
   notApplied: Treatment[];
@@ -173,6 +205,17 @@ function barrierLine(c: BarrierCounts | undefined): string {
   return `- Adoption barriers (static probes, provisional; baseline AI-DLC ${AIDLC_BASELINE_VERSION}, harness ${TARGET_HARNESS}): total=${c.total} (auto=${c.auto}, human=${c.human}; ${kinds})`;
 }
 
+function adoptionVerdictLines(v: AdoptionVerdictJson | undefined): string[] {
+  if (v === undefined)
+    return [
+      "- Adoption verdict: not measured (the adoption re-evaluation failed; see the warning on stderr)",
+    ];
+  return [
+    `- Adoption verdict (static re-evaluation, provisional): ${v.verdict} (${v.verdictKey})`,
+    ...v.reasons.map((r) => `  - ${r}`),
+  ];
+}
+
 export function renderTreatmentReport(r: ReportInput): string {
   const L: string[] = [
     "# Treatment Report",
@@ -187,6 +230,7 @@ export function renderTreatmentReport(r: ReportInput): string {
     "",
     ...summary(r.diagnosis, r.evaluation),
     barrierLine(r.beforeBarriers),
+    ...adoptionVerdictLines(r.beforeAdoption),
     "",
     ...stepTable(r.beforeSteps),
     ...stepOutput(r.beforeSteps),
@@ -258,6 +302,7 @@ export function renderTreatmentReport(r: ReportInput): string {
     "",
     ...summary(r.afterDiagnosis, r.afterEvaluation),
     barrierLine(r.afterBarriers),
+    ...adoptionVerdictLines(r.afterAdoption),
     "",
     ...stepTable(r.afterSteps),
     ...stepOutput(r.afterSteps),
@@ -300,6 +345,25 @@ export interface TreatmentBarriersJson {
   after: BarrierCounts;
 }
 
+/**
+ * Version of the `adoption` block inside the result, versioned on its own
+ * like BARRIER_RESULT_SCHEMA (additive; the envelope stays @1).
+ */
+export const ADOPTION_RESULT_SCHEMA = "wall-doctor/treatment-adoption@1";
+
+/** Adoption verdict before and after treatment, from the same run. */
+export interface TreatmentAdoptionJson {
+  schema: typeof ADOPTION_RESULT_SCHEMA;
+  /** The reference the verdict is judged against. */
+  baseline: { version: string; harness: string };
+  /** Always true: a static evaluation; AI-DLC was not run. */
+  provisional: true;
+  /** Evaluation of the pristine scratch copy (before any treatment). */
+  before: AdoptionVerdictJson;
+  /** Evaluation re-run on the treated copy. */
+  after: AdoptionVerdictJson;
+}
+
 export interface TreatmentResultJson {
   schema: typeof RESULT_SCHEMA;
   target: string;
@@ -312,6 +376,8 @@ export interface TreatmentResultJson {
   after: { build: number; test: number };
   /** Omitted when the barrier measurement failed (the run still reports build/test). */
   barriers?: TreatmentBarriersJson;
+  /** Omitted when the adoption re-evaluation failed (the run still reports build/test). */
+  adoption?: TreatmentAdoptionJson;
   revivalVerified: boolean;
   generatedAt: string;
 }
@@ -330,6 +396,8 @@ export function treatmentResultLine(r: {
   afterSteps: StepResult[];
   /** Both present, or the barriers block is omitted. */
   barriers?: { before: BarrierCounts; after: BarrierCounts };
+  /** Both present, or the adoption block is omitted. */
+  adoption?: { before: AdoptionVerdictJson; after: AdoptionVerdictJson };
   generatedAt: string;
 }): string {
   const after = {
@@ -358,6 +426,20 @@ export function treatmentResultLine(r: {
             provisional: true as const,
             before: r.barriers.before,
             after: r.barriers.after,
+          },
+        }
+      : {}),
+    ...(r.adoption
+      ? {
+          adoption: {
+            schema: ADOPTION_RESULT_SCHEMA,
+            baseline: {
+              version: AIDLC_BASELINE_VERSION,
+              harness: TARGET_HARNESS,
+            },
+            provisional: true as const,
+            before: r.adoption.before,
+            after: r.adoption.after,
           },
         }
       : {}),
@@ -479,6 +561,8 @@ export interface TreatDeps {
   adoption?: (target: string, now: Date) => AdoptionResult;
   /** Barrier measurement of a copy (tests inject a failing one). */
   barriers?: (dir: string, now: Date) => BarrierCounts;
+  /** Adoption verdict of a copy (tests inject a failing one). */
+  adoptionVerdict?: (dir: string, now: Date) => AdoptionVerdictJson;
 }
 
 /** Exit code: 0 = ok (dry-run or applied), 2 = usage error, 1 = IO/other error. */
@@ -596,12 +680,32 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         `warning: barrier measurement skipped; the result line has no barriers block (${e instanceof Error ? e.message : String(e)})`,
       );
     }
+    // The adoption verdict of the same two copies, at the same point (before
+    // any install), from the evaluation `npm run evaluate` runs. Reporting
+    // only, both sides or neither, like the barriers.
+    let adoption:
+      { before: AdoptionVerdictJson; after: AdoptionVerdictJson } | undefined;
+    try {
+      const evaluate = deps.adoptionVerdict ?? measureAdoptionVerdict;
+      adoption = {
+        before: evaluate(scratch, now),
+        after: evaluate(result.copyDir, now),
+      };
+    } catch (e) {
+      io.err(
+        `warning: adoption re-evaluation skipped; the result line has no adoption block (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
     const beforeSteps = runBuildSteps(scratch, run);
     const afterSteps = verifyCopy(result.copyDir, run);
     for (const s of afterSteps) io.out(`  after: ${s.name} exit ${s.exitCode}`);
     if (barriers)
       io.out(
         `  barriers (static, provisional): before ${barriers.before.total} -> after ${barriers.after.total}`,
+      );
+    if (adoption)
+      io.out(
+        `  adoption verdict (static, provisional): before ${adoption.before.verdictKey} -> after ${adoption.after.verdictKey}`,
       );
     io.out(
       treatmentResultLine({
@@ -612,6 +716,7 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         beforeSteps,
         afterSteps,
         barriers,
+        adoption,
         generatedAt: now.toISOString(),
       }),
     );
@@ -624,6 +729,8 @@ export function main(argv: string[], io: CliIO, deps: TreatDeps = {}): number {
         evaluation,
         beforeBarriers: barriers?.before,
         afterBarriers: barriers?.after,
+        beforeAdoption: adoption?.before,
+        afterAdoption: adoption?.after,
         beforeSteps,
         applied: result.applied,
         notApplied: result.notApplied,

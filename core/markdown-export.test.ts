@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { readSnapshots } from "../scripts/generate-dashboard-data.ts";
-import { datasetFromSnapshot } from "../scripts/snapshot.ts";
+import { datasetOf } from "../scripts/treatment-record.ts";
 import type { Dataset } from "../ui/src/data/types.ts";
 import type { LiveResult, TreatmentResult } from "../ui/src/live-treatment.ts";
 import {
@@ -44,7 +44,7 @@ function matchesSnapshot(name: string, actual: string): void {
 // The same Dataset values as ui/src/data/dashboard-data.ts (a test keeps that
 // file equal to the generator's output); built here because the generated
 // file's extensionless import does not typecheck under core's NodeNext.
-const DATASETS: Dataset[] = readSnapshots().map(datasetFromSnapshot);
+const DATASETS: Dataset[] = readSnapshots().map(datasetOf);
 
 const dataset = (id: string): Dataset => {
   const d = DATASETS.find((x) => x.id === id);
@@ -111,13 +111,15 @@ test("honest labels survive into the export verbatim", () => {
     `Baseline: AI-DLC ${a.baseline.version} / Target harness: ${a.baseline.harness}`,
     "Baseline: AI-DLC 2.11.4 / Target harness: kiro",
     // recorded vs reference provenance
-    EXPORT_LABELS.legacyCaveat,
+    // the record carries a post-treatment adoption verdict
+    EXPORT_LABELS.legacyCaveatWithAdoption,
     EXPORT_LABELS.recordFootnote,
     TRUST_VIEW.recorded.label,
     TRUST_VIEW.recorded.meaning,
     REFERENCE_SOURCE.label,
     REFERENCE_SOURCE.meaning,
     DELTA_GROUP_TITLE.record,
+    DELTA_GROUP_TITLE.adoption,
     DELTA_GROUP_TITLE.barriers,
     DELTA_GROUP_TITLE.legacy,
     EXPORT_LABELS.recordNotVerified,
@@ -141,6 +143,13 @@ test("honest labels survive into the export verbatim", () => {
     if (/exit code/.test(metric)) {
       assert.equal(source, TRUST_VIEW.recorded.label, metric);
       assert.match(where, /^snapshot \d{4}-\d{2}-\d{2} · target [0-9a-f]{7}$/);
+    } else if (/^Adoption verdict/.test(metric)) {
+      // Recorded pair from the same treat run, static evaluation.
+      assert.equal(source, TRUST_VIEW.recorded.label, metric);
+      assert.match(
+        where,
+        /^treat run \S+ · applied t1, t2 · engine [0-9a-f]{7} · target [0-9a-f]{7} · static evaluation, provisional · baseline AI-DLC 2\.11\.4, harness kiro$/,
+      );
     } else if (/barriers/.test(metric)) {
       // Recorded pair from one treat run: names that run, static, baseline.
       assert.equal(source, TRUST_VIEW.recorded.label, metric);
@@ -153,6 +162,36 @@ test("honest labels survive into the export verbatim", () => {
       assert.match(where, /^current diagnosis → treatment record · snapshot /);
     }
   }
+});
+
+test("the post-treatment adoption verdict is exported before → after, with the evaluation's reasons even when unchanged", () => {
+  const md = renderDiagnosisMarkdown(TREATED);
+  const a = TREATED.treatment!.adoption!;
+  const row = tableRows(md).find(
+    (r) => r[0] === "Adoption verdict (provisional)",
+  );
+  assert.ok(row, "adoption verdict row");
+  assert.deepEqual(row.slice(1, 5), [
+    TRUST_VIEW.recorded.label,
+    "Conditional (条件付き可能)",
+    "Conditional (条件付き可能)",
+    "= unchanged",
+  ]);
+  assert.ok(
+    md.includes(
+      "Adoption verdict (provisional): unchanged by the treatment: Conditional (条件付き可能). Reasons the evaluation gives:",
+    ),
+  );
+  for (const x of a.after.reasons)
+    assert.ok(md.includes(`- After (treated copy): ${mdText(x)}`), x);
+  for (const x of a.before.reasons)
+    assert.ok(md.includes(`- Before (pristine copy): ${mdText(x)}`), x);
+  // A record without the block keeps the old caveat and has no verdict row.
+  const old: Dataset = structuredClone(TREATED);
+  delete old.treatment!.adoption;
+  const oldMd = renderDiagnosisMarkdown(old);
+  assert.ok(oldMd.includes(EXPORT_LABELS.legacyCaveat));
+  assert.ok(!oldMd.includes(DELTA_GROUP_TITLE.adoption));
 });
 
 test("a conditional dataset says it has no measurement and keeps its labels", () => {
