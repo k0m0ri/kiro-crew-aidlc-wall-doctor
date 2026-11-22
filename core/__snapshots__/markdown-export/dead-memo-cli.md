@@ -11,8 +11,8 @@ Adoptable once the listed barriers are removed and confirmed.
 
 ## Provenance
 
-- Snapshot: measured 2026-11-21 · engine commit `485c919` · target commit `b59c49a`
-- Dataset: `dead-memo-cli` · Demo fixture · Diagnosis: untreated · 1 spec · Last commit: 2026-11-10 · Diagnosed read-only on 2026-11-21
+- Snapshot: measured 2026-11-22 · engine commit `9d07bbc` · target commit `b59c49a`
+- Dataset: `dead-memo-cli` · Demo fixture · Diagnosis: untreated · 1 spec · Last commit: 2026-11-10 · Diagnosed read-only on 2026-11-22
 
 ## Why this verdict
 
@@ -133,18 +133,26 @@ Revival requires build AND test exit 0. The test still fails (exit 1), so reviva
 
 | Metric | Source | Before | After | Δ | Where the values come from |
 | --- | --- | ---: | ---: | ---: | --- |
-| Build exit code | Recorded | 2 | 0 | ▲ −2 improved | snapshot 2026-11-21 · target b59c49a |
-| Test exit code | Recorded | 1 | 1 | = ±0 unchanged | snapshot 2026-11-21 · target b59c49a |
+| Build exit code | Recorded | 2 | 0 | ▲ −2 improved | snapshot 2026-11-22 · target b59c49a |
+| Test exit code | Recorded | 1 | 1 | = ±0 unchanged | snapshot 2026-11-22 · target b59c49a |
+
+#### Treatment record: adoption barriers, diagnosis re-run on the treated copy (static, provisional)
+
+| Metric | Source | Before | After | Δ | Where the values come from |
+| --- | --- | ---: | ---: | ---: | --- |
+| Adoption barriers (provisional) | Recorded | 4 | 0 | ▲ −4 improved | treat run 2026-11-22T02:27:40.739Z · applied t1, t2 · engine 9d07bbc · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
+| C2 barriers | Recorded | 3 | 0 | ▲ −3 improved | treat run 2026-11-22T02:27:40.739Z · applied t1, t2 · engine 9d07bbc · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
+| C3 barriers | Recorded | 1 | 0 | ▲ −1 improved | treat run 2026-11-22T02:27:40.739Z · applied t1, t2 · engine 9d07bbc · target b59c49a · static probes, provisional · baseline AI-DLC 2.11.4, harness kiro |
 
 #### Legacy comparison (reference): current diagnosis → recorded outcome
 
 | Metric | Source | Before | After | Δ | Where the values come from |
 | --- | --- | ---: | ---: | ---: | --- |
-| Death causes (legacy) | Reference | 5 | 2 | ▲ −3 improved | current diagnosis → treatment record · snapshot 2026-11-21 · target b59c49a |
-| Legacy verdict | Reference | too early | partial adoption | ▲ improved | current diagnosis → treatment record · snapshot 2026-11-21 · target b59c49a |
-| Conventions score (legacy) | Reference | 0 | 70 | ▲ +70 improved | current diagnosis → treatment record · snapshot 2026-11-21 · target b59c49a |
+| Death causes (legacy) | Reference | 5 | 2 | ▲ −3 improved | current diagnosis → treatment record · snapshot 2026-11-22 · target b59c49a |
+| Legacy verdict | Reference | too early | partial adoption | ▲ improved | current diagnosis → treatment record · snapshot 2026-11-22 · target b59c49a |
+| Conventions score (legacy) | Reference | 0 | 70 | ▲ +70 improved | current diagnosis → treatment record · snapshot 2026-11-22 · target b59c49a |
 
-Only the build and test exit codes are a measured pair inside the treatment record. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.
+Inside the treatment record, the build and test exit codes and, when shown, the adoption barrier counts are pairs from the same run (pristine copy → treated copy). Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.
 
 ---
 

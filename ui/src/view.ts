@@ -308,6 +308,15 @@ export interface DeltaRow {
   provenance: string;
 }
 
+/** Display order of the groups (dashboard table and Markdown export). */
+export const DELTA_GROUP_ORDER: readonly DeltaGroup[] = [
+  "live",
+  "relayed",
+  "record",
+  "barriers",
+  "legacy",
+];
+
 export const DELTA_GROUP_TITLE: Record<DeltaGroup, string> = {
   live: "Live run on this page: pristine copy → treated copy",
   relayed: "Agent reply only: not measured",

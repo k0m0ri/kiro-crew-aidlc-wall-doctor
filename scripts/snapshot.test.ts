@@ -106,6 +106,32 @@ describe("snapshots", () => {
     assert.ok(p.some((x) => x.includes("RECORDED")));
   });
 
+  test("recorded barrier blocks are well formed and checkSnapshot flags a broken one", () => {
+    const withBarriers = snaps.filter((x) => x.treatment?.barriers);
+    assert.deepEqual(withBarriers.map((x) => x.provenance.repository).sort(), [
+      "k0m0ri/dead-link-cli",
+      "k0m0ri/dead-memo-cli",
+    ]);
+    for (const x of withBarriers) assert.deepEqual(checkSnapshot("ok", x), []);
+    const s = structuredClone(withBarriers[0] as Snapshot);
+    const b = s.treatment!.barriers!;
+    b.schema = "wall-doctor/treatment-barriers@0" as typeof b.schema;
+    b.after.byKind.C3 = 5;
+    b.before.total = 99;
+    b.measured.targetCommit = A;
+    const p = checkSnapshot("x", s);
+    for (const want of [
+      "schema must be",
+      "after: byKind does not sum",
+      "measured.targetCommit",
+      "adoption.counts.total",
+    ])
+      assert.ok(
+        p.some((m) => m.includes(want)),
+        `${want}: ${p.join(" | ")}`,
+      );
+  });
+
   test("checkSnapshot flags a malformed provenance", () => {
     const s = structuredClone(snaps[0] as Snapshot);
     s.provenance.engineCommit = "abc";

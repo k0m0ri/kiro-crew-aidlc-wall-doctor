@@ -118,6 +118,7 @@ test("honest labels survive into the export verbatim", () => {
     REFERENCE_SOURCE.label,
     REFERENCE_SOURCE.meaning,
     DELTA_GROUP_TITLE.record,
+    DELTA_GROUP_TITLE.barriers,
     DELTA_GROUP_TITLE.legacy,
     EXPORT_LABELS.recordNotVerified,
     // snapshot provenance
@@ -140,6 +141,13 @@ test("honest labels survive into the export verbatim", () => {
     if (/exit code/.test(metric)) {
       assert.equal(source, TRUST_VIEW.recorded.label, metric);
       assert.match(where, /^snapshot \d{4}-\d{2}-\d{2} · target [0-9a-f]{7}$/);
+    } else if (/barriers/.test(metric)) {
+      // Recorded pair from one treat run: names that run, static, baseline.
+      assert.equal(source, TRUST_VIEW.recorded.label, metric);
+      assert.match(
+        where,
+        /^treat run \S+ · applied t1, t2 · engine [0-9a-f]{7} · target [0-9a-f]{7} · static probes, provisional · baseline AI-DLC 2\.11\.4, harness kiro$/,
+      );
     } else {
       assert.equal(source, REFERENCE_SOURCE.label, metric);
       assert.match(where, /^current diagnosis → treatment record · snapshot /);

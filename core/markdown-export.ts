@@ -17,6 +17,7 @@ import {
 import type { LiveResult } from "../ui/src/live-treatment.ts";
 import {
   ADOPTION_VERDICT_VIEW,
+  DELTA_GROUP_ORDER,
   DELTA_GROUP_TITLE,
   DIRECTION_SYMBOL,
   DIRECTION_WORD,
@@ -31,7 +32,6 @@ import {
   outOfScopeCount,
   verdictDrivers,
   verdictSummary,
-  type DeltaGroup,
   type DeltaRow,
   type RowSource,
 } from "../ui/src/view.ts";
@@ -47,7 +47,7 @@ export const EXPORT_LABELS = {
   legacyCaveat:
     "This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation.",
   recordFootnote:
-    "Only the build and test exit codes are a measured pair inside the treatment record. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.",
+    "Inside the treatment record, the build and test exit codes and, when shown, the adoption barrier counts are pairs from the same run (pristine copy → treated copy). Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better.",
   toolUnknowns: "Unknown for every repository, so not used in the verdict.",
   noAidlc: "No AI-DLC install found in the target.",
   noDrivers: "No blocking barriers and nothing target-specific unconfirmed.",
@@ -345,8 +345,6 @@ function deltaText(r: DeltaRow): string {
   return `${DIRECTION_SYMBOL[r.direction]} ${mdText(n)}${DIRECTION_WORD[r.direction]}`;
 }
 
-const GROUP_ORDER: DeltaGroup[] = ["live", "relayed", "record", "legacy"];
-
 function resultLines(d: Dataset, l: LiveEntries): string[] {
   const t = d.treatment;
   const rows = deltaRows(d, l.live, l.relayed);
@@ -393,7 +391,7 @@ function resultLines(d: Dataset, l: LiveEntries): string[] {
       `- **${sourceLabel(s)}**: ${s === "reference" ? REFERENCE_SOURCE.meaning : TRUST_VIEW[s].meaning}`,
     );
   out.push("");
-  for (const g of GROUP_ORDER) {
+  for (const g of DELTA_GROUP_ORDER) {
     const rs = rows.filter((r) => r.group === g);
     if (rs.length === 0) continue;
     out.push(
