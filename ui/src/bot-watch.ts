@@ -873,9 +873,10 @@ export function registrationOffer(
 
 /**
  * What the offer's place on the Live entry and the recorded import view
- * shows: the offer (watch state loaded, project not in the registry), the
- * "not loaded + Load watch state" affordance (watch state unknown in this
- * page, for an import the offer could apply to), or nothing.
+ * shows: nothing for a project dismissed or registered from this page (in
+ * every watch state), the offer (watch state loaded, project not in the
+ * registry), the "not loaded + Load watch state" affordance (watch state
+ * unknown in this page, for an import the offer could apply to), or nothing.
  */
 export type RegistrationSlot =
   | { kind: "offer"; offer: RegistrationOffer }
@@ -886,7 +887,14 @@ export function registrationSlot(
   recorded: { path: string; diagnosis: { generatedAt: string } } | undefined,
 ): RegistrationSlot | null {
   const c = offerCandidate(recorded);
-  if (!c) return null;
+  // Dismissed or registered from this page: nothing in the offer's place,
+  // whatever the watch state.
+  if (
+    !c ||
+    s.dismissedOffers.includes(c.path) ||
+    s.registeredHere.includes(c.path)
+  )
+    return null;
   if (!s.watch.loaded)
     return {
       kind: "load-watch",

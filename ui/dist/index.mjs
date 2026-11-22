@@ -14701,7 +14701,7 @@ function Ua(e, t) {
 }
 function Wa(e, t) {
 	let n = Ha(t);
-	if (!n) return null;
+	if (!n || e.dismissedOffers.includes(n.path) || e.registeredHere.includes(n.path)) return null;
 	if (!e.watch.loaded) return {
 		kind: "load-watch",
 		path: n.path,
@@ -16723,11 +16723,12 @@ function as({ bp: e, name: t, path: n }) {
 		]
 	});
 }
-function os({ bp: e, recorded: t, loadRunCards: n = !1 }) {
+function os({ bp: e, recorded: t, loadWatchHere: n = !1 }) {
 	let r = Wa(e.state, t);
 	if (!r || !t) return null;
 	let i = e.state.watchRun;
 	if (r.kind === "load-watch") {
+		if (!n) return null;
 		let a = ts["not-loaded"];
 		return /* @__PURE__ */ u("div", {
 			"data-testid": "register-offer-not-loaded",
@@ -16772,7 +16773,7 @@ function os({ bp: e, recorded: t, loadRunCards: n = !1 }) {
 					]
 				}),
 				!e.appDir && /* @__PURE__ */ u(X, { children: Zo }),
-				n && i.request?.kind === "watch-list" && /* @__PURE__ */ u($o, {
+				i.request?.kind === "watch-list" && /* @__PURE__ */ u($o, {
 					run: e.bot.runs.watch,
 					s: i,
 					title: "Bot watch"
@@ -18234,7 +18235,7 @@ function Ps({ lt: e }) {
 			e.bot && /* @__PURE__ */ u(os, {
 				bp: e.bot,
 				recorded: vi(n)[0],
-				loadRunCards: !0
+				loadWatchHere: !0
 			}),
 			/* @__PURE__ */ u(Ns, {
 				v: t,

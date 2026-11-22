@@ -2112,24 +2112,26 @@ function ImportBotControls({
  * weekly check-in (one click, one approval card). "Not now" registers
  * nothing and the offer does not come back for that project in this page.
  * Offered only once this page has loaded the watch state and the project is
- * not in the registry; while the state is unknown, the "not loaded + Load
- * watch state" affordance stands in its place. `loadRunCards` shows the
- * listing's run cards here (the Live entry); the recorded import view shows
- * them in its Bot watch and Delete section.
+ * not in the registry. While the state is unknown, `loadWatchHere` (the
+ * Live entry) puts the "not loaded + Load watch state" affordance and the
+ * listing's run cards in its place. The recorded import view leaves it out:
+ * its Bot watch and Delete section already has that affordance and those
+ * cards, so the offer's place stays empty there until the state is loaded.
  */
 function RegisterOffer({
   bp,
   recorded,
-  loadRunCards = false,
+  loadWatchHere = false,
 }: {
   bp: BotProps;
   recorded: RecordedImport | undefined;
-  loadRunCards?: boolean;
+  loadWatchHere?: boolean;
 }) {
   const slot = registrationSlot(bp.state, recorded);
   if (!slot || !recorded) return null;
   const wr = bp.state.watchRun;
   if (slot.kind === "load-watch") {
+    if (!loadWatchHere) return null;
     const pill = WATCH_PILL["not-loaded"];
     return (
       <div data-testid="register-offer-not-loaded" style={{ marginBottom: 16 }}>
@@ -2160,7 +2162,7 @@ function RegisterOffer({
             </span>
           </div>
           {!bp.appDir && <Muted>{NO_CHECKOUT}</Muted>}
-          {loadRunCards && wr.request?.kind === "watch-list" && (
+          {wr.request?.kind === "watch-list" && (
             <PinnedRunCards run={bp.bot.runs.watch} s={wr} title="Bot watch" />
           )}
         </Panel>
@@ -3642,7 +3644,7 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
         <RegisterOffer
           bp={lt.bot}
           recorded={recordedImports(s)[0]}
-          loadRunCards
+          loadWatchHere
         />
       )}
       <LiveDiagnosisHero v={v} lt={lt} />

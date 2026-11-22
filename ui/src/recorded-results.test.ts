@@ -574,7 +574,7 @@ test("App.tsx: the registration offer runs watch add with the diagnosis time, an
   // Offered where the adoption shows: the Live entry and the recorded import.
   assert.match(
     fn("LiveEntry"),
-    /<RegisterOffer\s+bp=\{lt\.bot\}\s+recorded=\{recordedImports\(s\)\[0\]\}\s+loadRunCards\s+\/>/,
+    /<RegisterOffer\s+bp=\{lt\.bot\}\s+recorded=\{recordedImports\(s\)\[0\]\}\s+loadWatchHere\s+\/>/,
   );
   assert.match(
     fn("RecordedImportView"),
@@ -598,6 +598,27 @@ test("App.tsx: while watch state is not loaded the offer's place shows not loade
   );
   // The same affordance as the Bot watch and Delete section's row.
   assert.match(fn("ImportWatchRow"), /Load watch state/);
+});
+
+test("App.tsx: the recorded import view does not repeat Load watch state in the offer's place; the Live entry has it", () => {
+  const o = fn("RegisterOffer");
+  // The load-watch block renders only when asked for, and off by default.
+  assert.match(o, /loadWatchHere = false,/);
+  const i = o.indexOf('if (slot.kind === "load-watch") {');
+  assert.ok(i >= 0, "a load-watch branch");
+  assert.match(
+    o.slice(i, i + 120),
+    /if \(slot\.kind === "load-watch"\) \{\s+if \(!loadWatchHere\) return null;/,
+  );
+  // Only the Live entry asks for it.
+  assert.match(fn("LiveEntry"), /<RegisterOffer[^>]*\bloadWatchHere\b/);
+  const rv = fn("RecordedImportView");
+  assert.doesNotMatch(rv, /loadWatchHere/);
+  assert.match(rv, /<RegisterOffer bp=\{bp\} recorded=\{r\} \/>/);
+  // The recorded view keeps its one affordance, in the Bot watch and Delete section.
+  assert.match(rv, /<ImportBotControls/);
+  assert.match(fn("ImportBotControls"), /<ImportWatchRow/);
+  assert.equal(app().split("<RegisterOffer").length - 1, 2);
 });
 
 test("App.tsx: Delete confirms first, then runs remove-import; its result drops the import list entry and the live entry", () => {

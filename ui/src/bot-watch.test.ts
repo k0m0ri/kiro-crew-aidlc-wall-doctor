@@ -558,6 +558,37 @@ test("watch state not loaded: no offer, the Load watch state affordance stands i
   assert.equal(b.getState().watchRun.phase, "idle");
 });
 
+test("watch state not loaded + dismissed in this page: nothing in the offer's place", () => {
+  const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
+  const s = {
+    watch: { loaded: false } as WatchView,
+    registeredHere: [],
+    dismissedOffers: [IMPORT],
+  };
+  assert.equal(registrationSlot(s, recorded), null);
+  assert.equal(registrationSlot(s, { ...recorded, path: `${IMPORT}/` }), null);
+  assert.equal(registrationOffer(s, recorded), null);
+  // Another import is still in its unloaded state.
+  assert.equal(
+    registrationSlot(s, {
+      path: `${AREA}/another-0000aaaa`,
+      diagnosis: { generatedAt: DIAG },
+    })?.kind,
+    "load-watch",
+  );
+});
+
+test("watch state not loaded + registered from this page: nothing in the offer's place", () => {
+  const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
+  const s = {
+    watch: { loaded: false } as WatchView,
+    registeredHere: [IMPORT],
+    dismissedOffers: [],
+  };
+  assert.equal(registrationSlot(s, recorded), null);
+  assert.equal(registrationOffer(s, recorded), null);
+});
+
 test("watch state loaded and the project not in the registry: the offer is shown", async () => {
   for (const reg of [null, registry(null)]) {
     const { h, b } = bot();
