@@ -25,6 +25,7 @@ import {
   liveDeleteBlock,
   pinnedFromPrompt,
   registrationOffer,
+  registrationSlot,
   removalMessage,
   watchStateOf,
   type BotWatch,
@@ -504,13 +505,97 @@ test("a watch result for another project than requested is not adopted", async (
 
 // --- Registration offer ----------------------------------------------------------
 
-test("the registration offer appears once per adoption and runs watch add with --diagnosed-at", async () => {
+/** Adopt a `watch list` line (one approval card) so the page knows the watch state. */
+async function loadWatchState(
+  h: ReturnType<typeof harness>,
+  b: BotWatch,
+  reg: WatchRegistry | null,
+) {
+  await runThrough(
+    h,
+    b,
+    "watch",
+    () => b.loadWatch(APP),
+    (nonce) =>
+      watchResultLine(
+        {
+          action: "list",
+          file: WATCH_FILE,
+          exists: reg !== null,
+          changed: false,
+          projectKey: "",
+          registry: reg,
+        },
+        nonce,
+      ),
+  );
+}
+
+test("watch state not loaded: no offer, the Load watch state affordance stands in its place", () => {
   const { h, b } = bot();
+  const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
+  assert.equal(registrationOffer(b.getState(), recorded), null);
+  const slot = registrationSlot(b.getState(), recorded);
+  assert.equal(slot?.kind, "load-watch");
+  assert.deepEqual(
+    { ...slot, label: undefined },
+    { kind: "load-watch", path: IMPORT, projectKey: KEY, label: undefined },
+  );
+  assert.match(
+    (slot as { label: string }).label,
+    /Bot watch state not loaded in this page/,
+  );
+  // A trailing slash is the same project.
+  assert.equal(
+    registrationSlot(b.getState(), {
+      path: `${IMPORT}/`,
+      diagnosis: { generatedAt: DIAG },
+    })?.kind,
+    "load-watch",
+  );
+  // Showing it starts nothing.
+  assert.deepEqual(h.posts, []);
+  assert.equal(b.getState().watchRun.phase, "idle");
+});
+
+test("watch state loaded and the project not in the registry: the offer is shown", async () => {
+  for (const reg of [null, registry(null)]) {
+    const { h, b } = bot();
+    await loadWatchState(h, b, reg);
+    const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
+    const offer = { path: IMPORT, projectKey: KEY, diagnosedAt: DIAG };
+    assert.deepEqual(registrationOffer(b.getState(), recorded), offer);
+    assert.deepEqual(registrationSlot(b.getState(), recorded), {
+      kind: "offer",
+      offer,
+    });
+  }
+});
+
+test("watch state loaded and the project watched (or opted out): no offer, the watched line shows", async () => {
+  for (const watched of [true, false]) {
+    const { h, b } = bot();
+    await loadWatchState(h, b, registry(watched));
+    const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
+    assert.equal(registrationOffer(b.getState(), recorded), null);
+    assert.equal(registrationSlot(b.getState(), recorded), null);
+    const w = watchStateOf(b.getState().watch, KEY);
+    if (watched) {
+      assert.equal(w.kind, "watched");
+      assert.equal(w.label, "Watched by the Bot (weekly check-in).");
+    } else assert.equal(w.kind, "opted-out");
+  }
+});
+
+test("the registration offer runs watch add with --diagnosed-at, and is gone once registered", async () => {
+  const { h, b } = bot();
+  await loadWatchState(h, b, null);
+  const posted = h.posts.length;
   const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
   const offer = registrationOffer(b.getState(), recorded);
   assert.deepEqual(offer, { path: IMPORT, projectKey: KEY, diagnosedAt: DIAG });
   // Nothing was started by showing the offer.
-  assert.deepEqual(h.posts, []);
+  assert.equal(h.posts.length, posted);
   await runThrough(
     h,
     b,
@@ -530,14 +615,15 @@ test("the registration offer appears once per adoption and runs watch add with -
       ),
   );
   assert.match(
-    [...h.prompts.values()][0]!,
+    [...h.prompts.values()][1]!,
     new RegExp(`watch -- add ${IMPORT} --diagnosed-at ${DIAG} --nonce`),
   );
-  assert.equal(sessionsStarted(h.posts), 1);
+  assert.equal(sessionsStarted(h.posts.slice(posted)), 1);
   assert.deepEqual(b.getState().registeredHere, [IMPORT]);
   assert.equal(watchStateOf(b.getState().watch, KEY).kind, "watched");
   // Registered: the offer is gone, also for a later adoption of the project.
   assert.equal(registrationOffer(b.getState(), recorded), null);
+  assert.equal(registrationSlot(b.getState(), recorded), null);
   assert.equal(
     registrationOffer(b.getState(), {
       path: IMPORT,
@@ -547,12 +633,15 @@ test("the registration offer appears once per adoption and runs watch add with -
   );
 });
 
-test("dismissing the offer registers nothing and it does not come back for that project in this page", () => {
+test("dismissing the offer registers nothing and it does not come back for that project in this page", async () => {
   const { h, b } = bot();
+  await loadWatchState(h, b, null);
+  const posted = h.posts.length;
   const recorded = { path: IMPORT, diagnosis: { generatedAt: DIAG } };
   assert.ok(registrationOffer(b.getState(), recorded));
   b.dismissOffer(IMPORT);
   assert.equal(registrationOffer(b.getState(), recorded), null);
+  assert.equal(registrationSlot(b.getState(), recorded), null);
   // A newer diagnosis of the same project does not nag again.
   assert.equal(
     registrationOffer(b.getState(), {
@@ -561,8 +650,8 @@ test("dismissing the offer registers nothing and it does not come back for that 
     }),
     null,
   );
-  assert.deepEqual(h.posts, [], "nothing registered");
-  assert.equal(b.getState().watchRun.phase, "idle");
+  assert.equal(h.posts.length, posted, "nothing registered");
+  assert.equal(b.getState().watchRun.request?.kind, "watch-list");
   // Another imported project is still offered.
   assert.ok(
     registrationOffer(b.getState(), {
@@ -572,42 +661,27 @@ test("dismissing the offer registers nothing and it does not come back for that 
   );
 });
 
-test("no offer for a non-import, an unusable diagnosis time, or a project the loaded registry already lists", () => {
-  const base = {
-    watch: { loaded: false } as WatchView,
-    registeredHere: [],
-    dismissedOffers: [],
-  };
-  assert.equal(registrationOffer(base, undefined), null);
-  assert.equal(
-    registrationOffer(base, {
-      path: "/work/patients/dead-memo-cli",
-      diagnosis: { generatedAt: DIAG },
-    }),
-    null,
-  );
-  assert.equal(
-    registrationOffer(base, { path: IMPORT, diagnosis: { generatedAt: "" } }),
-    null,
-  );
-  for (const watched of [true, false])
-    assert.equal(
-      registrationOffer(
-        {
-          ...base,
-          watch: { loaded: true, registry: registry(watched) as never },
-        },
-        { path: IMPORT, diagnosis: { generatedAt: DIAG } },
-      ),
-      null,
-      `listed with watched: ${watched}`,
-    );
-  assert.ok(
-    registrationOffer(
-      { ...base, watch: { loaded: true, registry: null } },
-      { path: IMPORT, diagnosis: { generatedAt: DIAG } },
-    ),
-  );
+test("no offer and no load affordance for a non-import or an unusable diagnosis time", () => {
+  for (const loaded of [false, true]) {
+    const base = {
+      watch: (loaded
+        ? { loaded: true, registry: null }
+        : { loaded: false }) as WatchView,
+      registeredHere: [],
+      dismissedOffers: [],
+    };
+    for (const recorded of [
+      undefined,
+      {
+        path: "/work/patients/dead-memo-cli",
+        diagnosis: { generatedAt: DIAG },
+      },
+      { path: IMPORT, diagnosis: { generatedAt: "" } },
+    ]) {
+      assert.equal(registrationOffer(base, recorded), null);
+      assert.equal(registrationSlot(base, recorded), null);
+    }
+  }
 });
 
 // --- Delete ------------------------------------------------------------------------

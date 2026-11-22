@@ -76,7 +76,7 @@ import {
   deleteConfirmation,
   importProjectKey,
   liveDeleteBlock,
-  registrationOffer,
+  registrationSlot,
   removalMessage,
   watchStateOf,
   type BotWatch,
@@ -2111,17 +2111,63 @@ function ImportBotControls({
  * The post-adoption offer: register the imported project for the Bot's
  * weekly check-in (one click, one approval card). "Not now" registers
  * nothing and the offer does not come back for that project in this page.
+ * Offered only once this page has loaded the watch state and the project is
+ * not in the registry; while the state is unknown, the "not loaded + Load
+ * watch state" affordance stands in its place. `loadRunCards` shows the
+ * listing's run cards here (the Live entry); the recorded import view shows
+ * them in its Bot watch and Delete section.
  */
 function RegisterOffer({
   bp,
   recorded,
+  loadRunCards = false,
 }: {
   bp: BotProps;
   recorded: RecordedImport | undefined;
+  loadRunCards?: boolean;
 }) {
-  const offer = registrationOffer(bp.state, recorded);
-  if (!offer || !recorded) return null;
+  const slot = registrationSlot(bp.state, recorded);
+  if (!slot || !recorded) return null;
   const wr = bp.state.watchRun;
+  if (slot.kind === "load-watch") {
+    const pill = WATCH_PILL["not-loaded"];
+    return (
+      <div data-testid="register-offer-not-loaded" style={{ marginBottom: 16 }}>
+        <Panel>
+          <Label>Bot watch</Label>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <code style={{ fontFamily: MONO, fontSize: 12, color: TEXT }}>
+              {recorded.name}
+            </code>
+            <Pill tone={pill.tone} symbol={pill.symbol} title={slot.label}>
+              {pill.label}
+            </Pill>
+            <Btn
+              onClick={() => void bp.bot.loadWatch(bp.appDir)}
+              disabled={!bp.appDir || isRunning(wr)}
+            >
+              Load watch state
+            </Btn>
+            <span style={{ fontSize: 12.5, color: MUTED, flexBasis: "100%" }}>
+              {slot.label}
+            </span>
+          </div>
+          {!bp.appDir && <Muted>{NO_CHECKOUT}</Muted>}
+          {loadRunCards && wr.request?.kind === "watch-list" && (
+            <PinnedRunCards run={bp.bot.runs.watch} s={wr} title="Bot watch" />
+          )}
+        </Panel>
+      </div>
+    );
+  }
+  const offer = slot.offer;
   const mine =
     wr.request?.kind === "watch-add" && wr.request.path === offer.path;
   return (
@@ -3592,7 +3638,13 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
           </div>
         )}
       </div>
-      {lt.bot && <RegisterOffer bp={lt.bot} recorded={recordedImports(s)[0]} />}
+      {lt.bot && (
+        <RegisterOffer
+          bp={lt.bot}
+          recorded={recordedImports(s)[0]}
+          loadRunCards
+        />
+      )}
       <LiveDiagnosisHero v={v} lt={lt} />
       {!v.diagnosis && v.relayedOnly && (
         <Note tone="gray">
