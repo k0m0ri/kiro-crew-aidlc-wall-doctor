@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -41,6 +42,12 @@ import {
   type ImportsList,
   type ListState,
 } from "./live-imports-list";
+import {
+  applyPatientRequest,
+  pickFromSelector,
+  selectorImports,
+  type PatientRequest,
+} from "./dataset-selector";
 import {
   AXIS_KEYS,
   AXIS_LABELS,
@@ -1629,17 +1636,22 @@ function GatewayPanel({
   state,
   live,
   imp,
+  patient,
 }: {
   state: LiveState;
   live: LiveTreatment;
   imp?: ImportProps;
+  patient?: PatientProps;
 }) {
   // The fields survive a remount through the page's Web Storage where the host
   // allows it; a bound session's own paths win (below).
   const [draft] = useState(() => storageDraftStore(storageOrNull()));
-  const [cfg, setCfg] = useState<LiveConfig>(
-    () =>
+  const request = patient?.request ?? null;
+  const [cfg, setCfg] = useState<LiveConfig>(() =>
+    applyPatientRequest(
       state.config ?? draft.load() ?? { appDir: "", target: "", copyDir: "" },
+      request,
+    ),
   );
   useEffect(() => {
     draft.save(cfg);
@@ -1650,6 +1662,17 @@ function GatewayPanel({
     setSeenConfig(state.config);
     if (state.config) setCfg(state.config);
   }
+  // An imported project picked in the top selector sets the patient repo
+  // field, like the Imported projects pulldown below (issue 108).
+  const [seenRequest, setSeenRequest] = useState(request);
+  if (request !== seenRequest) {
+    setSeenRequest(request);
+    if (request) setCfg((c) => applyPatientRequest(c, request));
+  }
+  const onApplied = patient?.applied;
+  useEffect(() => {
+    if (request) onApplied?.(request);
+  }, [request, onApplied]);
   // A successful import feeds its clone path into the patient repo field and
   // refreshes the picker: from the listing the import command printed, or
   // (an older checkout that prints none) from a new listing session.
@@ -1866,13 +1889,22 @@ function LiveSection({ lt }: { lt: LiveProps }) {
         </Muted>
       </Panel>
     );
-  return <GatewayPanel state={s} live={lt.live} imp={lt.imp} />;
+  return (
+    <GatewayPanel state={s} live={lt.live} imp={lt.imp} patient={lt.patient} />
+  );
+}
+
+/** A patient pick from the top selector, applied once by the Live panel. */
+interface PatientProps {
+  request: PatientRequest | null;
+  applied: (r: PatientRequest) => void;
 }
 
 interface LiveProps {
   live: LiveTreatment;
   state: LiveState;
   imp?: ImportProps;
+  patient?: PatientProps;
 }
 
 function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
@@ -2959,6 +2991,47 @@ function ExportActions({
   );
 }
 
+/**
+ * Imported projects in the top selector (issue 108): the same listing the Live
+ * panel's picker reads. Nothing is rendered until a listing holds projects;
+ * listing diagnostics stay in the Live panel. The select always shows its
+ * placeholder, so picking the same project again still fires.
+ */
+function SelectorImports({
+  list,
+  onPick,
+}: {
+  list: ListState;
+  onPick: (path: string) => void;
+}) {
+  const options = selectorImports(list);
+  if (options.length === 0) return null;
+  return (
+    <select
+      aria-label="Imported projects"
+      data-testid="selector-imports"
+      value=""
+      onChange={(e) => onPick(e.target.value)}
+      style={{
+        maxWidth: 280,
+        padding: "4px 8px",
+        borderRadius: 8,
+        border: `1px solid ${BORDER}`,
+        background: "var(--bg)",
+        color: TEXT,
+        fontSize: 13,
+      }}
+    >
+      <option value="">Imported project…</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export default function WallDoctor() {
   const [id, setId] = useState(DATASETS[0].id);
   // Kept here so the session survives switching datasets.
@@ -2966,7 +3039,16 @@ export default function WallDoctor() {
   const liveView = liveEntryView(lt.state);
   const onLive = id === LIVE_ENTRY_ID;
   const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
+  // One listing for the top selector and the Live panel's picker.
   const imp = useLiveImport();
+  const [patientRequest, setPatientRequest] = useState<PatientRequest | null>(
+    null,
+  );
+  const seq = useRef(0);
+  const patientApplied = useCallback(
+    (r: PatientRequest) => setPatientRequest((cur) => (cur === r ? null : cur)),
+    [],
+  );
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
   return (
@@ -2997,6 +3079,20 @@ export default function WallDoctor() {
             <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
               {liveView.tabLabel}
             </Btn>
+            <SelectorImports
+              list={imp.pickerState}
+              onPick={(value) => {
+                seq.current += 1;
+                const pick = pickFromSelector(
+                  imp.pickerState,
+                  value,
+                  seq.current,
+                );
+                if (!pick) return;
+                setPatientRequest(pick.request);
+                setId(pick.id);
+              }}
+            />
           </div>
         }
       />
@@ -3005,7 +3101,13 @@ export default function WallDoctor() {
         style={{ maxWidth: 1100 }}
       >
         {onLive ? (
-          <LiveEntry lt={{ ...lt, imp }} />
+          <LiveEntry
+            lt={{
+              ...lt,
+              imp,
+              patient: { request: patientRequest, applied: patientApplied },
+            }}
+          />
         ) : (
           <>
             <MiniVerdictBar d={d} visible={pastHero} />
