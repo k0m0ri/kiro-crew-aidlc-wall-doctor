@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -59,12 +58,12 @@ import {
   type PatientCandidate,
 } from "./live-form";
 import {
-  applyPatientRequest,
-  pickFromSelector,
-  requestAfterSelect,
-  selectorImports,
-  type PatientRequest,
-} from "./dataset-selector";
+  pulldownValue,
+  recordedOptions,
+  resolveSelection,
+  type RecordedImport,
+  type RecordedOption,
+} from "./recorded-results";
 import {
   AXIS_KEYS,
   AXIS_LABELS,
@@ -1847,22 +1846,19 @@ function GatewayPanel({
   state,
   live,
   imp,
-  patient,
 }: {
   state: LiveState;
   live: LiveTreatment;
   imp?: ImportProps;
-  patient?: PatientProps;
 }) {
   // The checkout and patient fields survive a remount through the page's Web
   // Storage where the host allows it; a bound session's own paths win (below).
   // The copy directory is not kept: it is generated anew for every run.
   const [draft] = useState(() => storageDraftStore(storageOrNull()));
-  const request = patient?.request ?? null;
   const [cfg, setCfg] = useState<LiveConfig>(() => {
     const base = state.config ??
       draft.load() ?? { appDir: "", target: "", copyDir: "" };
-    return applyPatientRequest({ ...base, copyDir: "" }, request);
+    return { ...base, copyDir: "" };
   });
   useEffect(() => {
     draft.save({ ...cfg, copyDir: "" });
@@ -1893,17 +1889,6 @@ function GatewayPanel({
   }
   const [recentStore] = useState(() => storageRecentStore(storageOrNull()));
   const [recent, setRecent] = useState(() => recentStore.load());
-  // An imported project picked in the top selector sets the patient repo
-  // field, like the patient pulldown below (issue 108).
-  const [seenRequest, setSeenRequest] = useState(request);
-  if (request !== seenRequest) {
-    setSeenRequest(request);
-    if (request) setCfg((c) => applyPatientRequest(c, request));
-  }
-  const onApplied = patient?.applied;
-  useEffect(() => {
-    if (request) onApplied?.(request);
-  }, [request, onApplied]);
   // A successful import feeds its clone path into the patient repo field and
   // refreshes the picker: from the listing the import command printed, or
   // (an older checkout that prints none) from a new listing session.
@@ -2138,22 +2123,13 @@ function LiveSection({ lt }: { lt: LiveProps }) {
         </Muted>
       </Panel>
     );
-  return (
-    <GatewayPanel state={s} live={lt.live} imp={lt.imp} patient={lt.patient} />
-  );
-}
-
-/** A patient pick from the top selector, applied once by the Live panel. */
-interface PatientProps {
-  request: PatientRequest | null;
-  applied: (r: PatientRequest) => void;
+  return <GatewayPanel state={s} live={lt.live} imp={lt.imp} />;
 }
 
 interface LiveProps {
   live: LiveTreatment;
   state: LiveState;
   imp?: ImportProps;
-  patient?: PatientProps;
 }
 
 function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
@@ -2198,9 +2174,8 @@ function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
       )}
       {lt?.state.connection === "connected" && (
         <Muted style={{ marginTop: 10 }}>
-          To run a live session on a patient of your choice, open the Live
-          session entry in the dataset switcher. This built-in example stays as
-          recorded.
+          To run a live session on a patient of your choice, use the Live
+          session button at the top. This built-in example stays as recorded.
         </Muted>
       )}
     </Section>
@@ -3241,28 +3216,37 @@ function ExportActions({
 }
 
 /**
- * Imported projects in the top selector (issue 108): the same listing the Live
- * panel's picker reads. Nothing is rendered until a listing holds projects;
- * listing diagnostics stay in the Live panel. The select always shows its
- * placeholder, so picking the same project again still fires.
+ * The one pulldown of recorded results (issue 111; no "#": the color-literal test): the built-in datasets and
+ * the imported projects with an adopted diagnosis. The Live session is not an
+ * option (it is the separate button); while it is shown, the pulldown shows a
+ * placeholder.
  */
-function SelectorImports({
-  list,
-  onPick,
+function RecordedPulldown({
+  options,
+  value,
+  onSelect,
 }: {
-  list: ListState;
-  onPick: (path: string) => void;
+  options: RecordedOption[];
+  value: string;
+  onSelect: (id: string) => void;
 }) {
-  const options = selectorImports(list);
-  if (options.length === 0) return null;
+  const datasets = options.filter((o) => o.group === "dataset");
+  const imports = options.filter((o) => o.group === "import");
+  const item = (o: RecordedOption) => (
+    <option key={o.value} value={o.value}>
+      {o.label}
+    </option>
+  );
   return (
     <select
-      aria-label="Imported projects"
-      data-testid="selector-imports"
-      value=""
-      onChange={(e) => onPick(e.target.value)}
+      aria-label="Recorded result"
+      data-testid="recorded-pulldown"
+      value={value}
+      onChange={(e) => {
+        if (e.target.value) onSelect(e.target.value);
+      }}
       style={{
-        maxWidth: 280,
+        maxWidth: 320,
         padding: "4px 8px",
         borderRadius: 8,
         border: `1px solid ${BORDER}`,
@@ -3271,13 +3255,36 @@ function SelectorImports({
         fontSize: 13,
       }}
     >
-      <option value="">Imported project…</option>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
+      {value === "" && (
+        <option value="" disabled>
+          Recorded result…
         </option>
-      ))}
+      )}
+      <optgroup label="Built-in datasets">{datasets.map(item)}</optgroup>
+      {imports.length > 0 && (
+        <optgroup label="Imported projects">{imports.map(item)}</optgroup>
+      )}
     </select>
+  );
+}
+
+/** An imported project's recorded result: the adopted live entry, read-only. */
+function RecordedImportView({ r, lt }: { r: RecordedImport; lt: LiveProps }) {
+  const v: LiveEntryView = {
+    ...liveEntryView(lt.state),
+    targetName: r.name,
+    targetPath: r.path,
+    diagnosis: r.diagnosis,
+  };
+  return (
+    <div data-testid="recorded-import">
+      <Muted style={{ margin: "0 0 16px" }}>
+        Recorded result: the adopted Live session diagnosis of the imported
+        project {r.name}. Read-only here. Run a new diagnosis or a treatment
+        from the Live session button; Discard there removes this record.
+      </Muted>
+      <LiveDiagnosisHero v={v} lt={lt} />
+    </div>
   );
 }
 
@@ -3286,23 +3293,11 @@ export default function WallDoctor() {
   // Kept here so the session survives switching datasets.
   const lt = useLiveTreatment();
   const liveView = liveEntryView(lt.state);
-  const onLive = id === LIVE_ENTRY_ID;
-  const d = DATASETS.find((x) => x.id === id) ?? DATASETS[0];
-  // One listing for the top selector and the Live panel's picker.
+  const sel = resolveSelection(id, DATASETS, lt.state);
+  const onLive = sel.kind === "live";
+  const d = sel.kind === "dataset" ? sel.dataset : DATASETS[0];
+  // One listing for the Live panel's picker.
   const imp = useLiveImport();
-  const [patientRequest, setPatientRequest] = useState<PatientRequest | null>(
-    null,
-  );
-  const seq = useRef(0);
-  const patientApplied = useCallback(
-    (r: PatientRequest) => setPatientRequest((cur) => (cur === r ? null : cur)),
-    [],
-  );
-  // Leaving the Live entry drops a pick its panel has not taken yet.
-  const select = (next: string) => {
-    setPatientRequest((r) => requestAfterSelect(r, next));
-    setId(next);
-  };
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
   return (
@@ -3311,42 +3306,31 @@ export default function WallDoctor() {
       <PageHeader
         title="AI-DLC Wall Doctor"
         subtitle={
-          onLive
+          sel.kind === "live"
             ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
-            : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
+            : sel.kind === "import"
+              ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
+              : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
         }
         actions={
           <div
-            style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+            style={{
+              display: "flex",
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "center",
+            }}
             role="group"
             aria-label="Dataset"
           >
-            {DATASETS.map((x) => (
-              <Btn
-                key={x.id}
-                onClick={() => select(x.id)}
-                disabled={x.id === id}
-              >
-                {x.tabLabel}
-              </Btn>
-            ))}
-            <Btn onClick={() => select(LIVE_ENTRY_ID)} disabled={onLive}>
+            <RecordedPulldown
+              options={recordedOptions(DATASETS, lt.state)}
+              value={pulldownValue(sel)}
+              onSelect={setId}
+            />
+            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
               {liveView.tabLabel}
             </Btn>
-            <SelectorImports
-              list={imp.pickerState}
-              onPick={(value) => {
-                seq.current += 1;
-                const pick = pickFromSelector(
-                  imp.pickerState,
-                  value,
-                  seq.current,
-                );
-                if (!pick) return;
-                setPatientRequest(pick.request);
-                setId(pick.id);
-              }}
-            />
           </div>
         }
       />
@@ -3354,14 +3338,10 @@ export default function WallDoctor() {
         className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
         style={{ maxWidth: 1100 }}
       >
-        {onLive ? (
-          <LiveEntry
-            lt={{
-              ...lt,
-              imp,
-              patient: { request: patientRequest, applied: patientApplied },
-            }}
-          />
+        {sel.kind === "live" ? (
+          <LiveEntry lt={{ ...lt, imp }} />
+        ) : sel.kind === "import" ? (
+          <RecordedImportView key={sel.entry.id} r={sel.entry} lt={lt} />
         ) : (
           <>
             <MiniVerdictBar d={d} visible={pastHero} />
