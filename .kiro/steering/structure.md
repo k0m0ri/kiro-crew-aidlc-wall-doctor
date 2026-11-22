@@ -6,8 +6,11 @@
 ├── .npmrc              # npm safety settings (see tech.md)
 ├── agents/             # Agent definitions
 ├── skills/             # Diagnosis skills
-├── core/               # Diagnosis core: static checks + Markdown report (TypeScript, Node)
-├── fixtures/           # Self-check fixtures (healthy-mini must yield zero death-cause findings)
+├── core/               # Engine and CLIs: static checks, adoption evaluation, treatment, import, watch and check-in (TypeScript, Node)
+├── scripts/            # Snapshot measurement and verification, dashboard data generation, treatment and experiment record checkers
+├── fixtures/           # Healthy control fixtures (false-positive checks for the adoption barriers)
+│   ├── healthy-mini/   # Single-unit control: no highest-severity findings, adoptable verdict
+│   └── healthy-twins/  # Multi-unit control for the architecture axis (A1-A4 stay quiet)
 ├── ui/                 # React dashboard (builds to ui/dist, committed)
 ├── docs/               # Internal memos
 └── .kiro/

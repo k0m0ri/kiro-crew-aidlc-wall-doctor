@@ -44,4 +44,8 @@ Developers of Kiro / AI-DLC projects who are considering adopting AI-DLC v2 and 
 
 ## Current state of the dashboard
 
-The data layer (snapshots and `dashboard-data.ts`) already carries the adoption block and the findings detail. The dashboard UI still shows the legacy view (5-axis scores, old verdict) until it is restructured around this premise.
+The dashboard UI is built around the adoption premise. One "Recorded result" pulldown holds the built-in datasets, the imported projects with an adopted Live diagnosis, and the Bot check-ins; the Live session is a separate button.
+
+- A built-in dataset view leads with the adoption verdict (`adoption.verdictKey`) and its barrier counts, then: 1. What blocks adoption? 2. What happens to its assets? 3. What can be tried? 4. Did it work? (the measured Before/After of the recorded treatment). The 5-axis scores and the old verdict appear only in "5. Reference: legacy scores". Section 6 is the "Harness observation (recorded experiment)" record, shown as recorded and never recomputed. The view can be exported with Copy as Markdown / Download .md.
+- The Live session panel runs the diagnostician through the Kiro Crew Gateway: import a repository by URL into Wall Doctor's imports area, diagnose it, and approve or reject each pinned command in the panel. Every shell command waits for a human approval, and only the pinned Wall Doctor commands the page asked for are approvable.
+- Imported projects can be registered for the Bot's weekly read-only check-in, opted out and back in, and deleted (clone, check-in records and watch entry). Bot check-ins are read from the check-in inbox into the dashboard's ledger and shown with their history and the "Rules since observation start" line.
