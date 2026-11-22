@@ -6,6 +6,8 @@
 // the same input always gives the same text. Pure TypeScript with no Node or
 // DOM APIs, so the dashboard, the CLI and the Bot can all call it.
 import type {
+  AdoptionBarrier,
+  AdoptionData,
   AdoptionUnconfirmed,
   Dataset,
   FindingEvidence,
@@ -14,9 +16,16 @@ import {
   DISPLAY_CLASS_KEYS,
   DISPLAY_CLASS_LABELS,
 } from "../ui/src/data/types.ts";
-import type { LiveResult } from "../ui/src/live-treatment.ts";
+import {
+  PANEL_STATUS_VIEW,
+  type LiveResult,
+  type LiveState,
+} from "../ui/src/live-treatment.ts";
 import {
   ADOPTION_VERDICT_VIEW,
+  barrierKindRows,
+  liveAdoptionView,
+  liveEntryView,
   DELTA_GROUP_ORDER,
   DELTA_GROUP_TITLE,
   DIRECTION_SYMBOL,
@@ -60,6 +69,21 @@ export const EXPORT_LABELS = {
   recordNotVerified: "Not verified",
   liveVerified: "Build + test pass in the treated copy",
   liveNotVerified: "Not verified: build or test did not exit 0",
+} as const;
+
+/**
+ * Honest labels the live entry (LiveEntry / LiveDiagnosisHero in App.tsx)
+ * writes inline, repeated word for word; the same test checks App.tsx.
+ */
+export const LIVE_EXPORT_LABELS = {
+  entry: "in a Kiro Crew session",
+  fromTool: "read from the treat command's own output",
+  relayedDiagnosis:
+    "a diagnosis line appears only in the agent's reply, not in the command's own output. Its values are not shown.",
+  waiting: "Waiting for the session's diagnosis line.",
+  ignored:
+    "diagnosis line(s) were ignored: another schema version, a malformed line, or another patient than the one configured.",
+  noEvidence: "The live line carries no finding evidence.",
 } as const;
 
 /** Evidence items and lost assets listed per block; the rest are counted. */
@@ -187,12 +211,12 @@ function verdictLines(d: Dataset): string[] {
   return out;
 }
 
-function whyLines(d: Dataset): string[] {
-  const a = d.adoption;
+/** "### Decided by (n items)" and its numbered list (no trailing blank line). */
+function driverLines(
+  a: Pick<AdoptionData, "barriers" | "unconfirmed" | "counts">,
+): string[] {
   const drivers = verdictDrivers(a);
   const out = [
-    "## Why this verdict",
-    "",
     `### Decided by (${drivers.length} ${drivers.length === 1 ? "item" : "items"})`,
     "",
   ];
@@ -204,6 +228,12 @@ function whyLines(d: Dataset): string[] {
         : `${i + 1}. target-specific unconfirmed · ${mdText(x.title)}`,
     );
   });
+  return out;
+}
+
+function whyLines(d: Dataset): string[] {
+  const a = d.adoption;
+  const out = ["## Why this verdict", "", ...driverLines(a)];
   out.push("", "### Engine reasons (as recorded)", "");
   for (const r of a.verdictReasons) out.push(`- ${mdText(r)}`);
   out.push("", `Decision rule: ${mdText(a.decisionRule)}`, "");
@@ -230,17 +260,23 @@ function unconfirmedLines(us: AdoptionUnconfirmed[]): string[] {
   );
 }
 
+/** Heading, remediation and asset of the i-th barrier. */
+function barrierHeadLines(b: AdoptionBarrier, i: number): string[] {
+  const out = [
+    `### ${i + 1}. ${mdCode(b.id)} ${mdText(b.title)}`,
+    "",
+    `- Remediation: ${REMEDIATION_VIEW[b.remediation].label} (${b.remediation})`,
+  ];
+  if (b.asset) out.push(`- Asset: ${mdCode(b.asset)}`);
+  return out;
+}
+
 function barrierLines(d: Dataset): string[] {
   const a = d.adoption;
   const out = [`## Barriers (${a.barriers.length})`, ""];
   if (a.barriers.length === 0) out.push(EXPORT_LABELS.noBarriers, "");
   a.barriers.forEach((b, i) => {
-    out.push(
-      `### ${i + 1}. ${mdCode(b.id)} ${mdText(b.title)}`,
-      "",
-      `- Remediation: ${REMEDIATION_VIEW[b.remediation].label} (${b.remediation})`,
-    );
-    if (b.asset) out.push(`- Asset: ${mdCode(b.asset)}`);
+    out.push(...barrierHeadLines(b, i));
     const ev = evidenceFor(b, d.findings);
     if (ev.length === 0) out.push(`- Evidence: ${EXPORT_LABELS.noEvidence}`);
     else {
@@ -303,8 +339,9 @@ function classificationLines(d: Dataset): string[] {
   return out;
 }
 
-function nextActionLines(d: Dataset): string[] {
-  const a = d.adoption;
+function nextActionLines(
+  a: Pick<AdoptionData, "barriers" | "unconfirmed">,
+): string[] {
   const item = (b: (typeof a.barriers)[number]) =>
     `- [ ] ${mdCode(b.id)} ${mdText(b.title)}${b.asset ? ` (${mdCode(b.asset)})` : ""}`;
   const auto = a.barriers.filter((b) => b.remediation === "auto");
@@ -347,6 +384,32 @@ function deltaText(r: DeltaRow): string {
   return `${DIRECTION_SYMBOL[r.direction]} ${mdText(n)}${DIRECTION_WORD[r.direction]}`;
 }
 
+/**
+ * The live or relayed treatment result block. A relayed result names only the
+ * treatments the reply mentions: no exit codes, verification, copy or time.
+ */
+function liveResultLines(l: LiveEntries): string[] {
+  if (l.live) {
+    const x = l.live.result;
+    return [
+      `### ${TRUST_VIEW.live.label}: ${x.revivalVerified ? EXPORT_LABELS.liveVerified : EXPORT_LABELS.liveNotVerified}`,
+      "",
+      `Treatments ${x.applied.map(mdCode).join(", ") || "none"} applied in ${mdCode(x.copyDir)}${x.generatedAt ? ` at ${mdText(x.generatedAt)}` : ""}. ${TRUST_VIEW.live.meaning} The patient repo was not modified.`,
+      "",
+    ];
+  }
+  if (l.relayed) {
+    const x = l.relayed.result;
+    return [
+      `### ${TRUST_VIEW.relayed.label}`,
+      "",
+      `The agent's reply contains a result line for the approved run (${x.applied.map(mdCode).join(", ") || "no treatments applied"}), but the command's own output was not found in the session history. ${TRUST_VIEW.relayed.meaning}`,
+      "",
+    ];
+  }
+  return [];
+}
+
 function resultLines(d: Dataset, l: LiveEntries): string[] {
   const t = d.treatment;
   const rows = deltaRows(d, l.live, l.relayed);
@@ -357,23 +420,7 @@ function resultLines(d: Dataset, l: LiveEntries): string[] {
       out.push(`- ${mdCode(p.id)} **${mdText(p.name)}**: ${mdText(p.detail)}`);
     out.push("");
   }
-  if (l.live) {
-    const x = l.live.result;
-    out.push(
-      `### ${TRUST_VIEW.live.label}: ${x.revivalVerified ? EXPORT_LABELS.liveVerified : EXPORT_LABELS.liveNotVerified}`,
-      "",
-      `Treatments ${x.applied.map(mdCode).join(", ") || "none"} applied in ${mdCode(x.copyDir)}${x.generatedAt ? ` at ${mdText(x.generatedAt)}` : ""}. ${TRUST_VIEW.live.meaning} The patient repo was not modified.`,
-      "",
-    );
-  } else if (l.relayed) {
-    const x = l.relayed.result;
-    out.push(
-      `### ${TRUST_VIEW.relayed.label}`,
-      "",
-      `The agent's reply contains a result line for the approved run (${x.applied.map(mdCode).join(", ") || "no treatments applied"}), but the command's own output was not found in the session history. ${TRUST_VIEW.relayed.meaning}`,
-      "",
-    );
-  }
+  out.push(...liveResultLines(l));
   if (!t) out.push(EXPORT_LABELS.noTreatment, "");
   else {
     out.push(
@@ -439,13 +486,122 @@ export function renderDiagnosisMarkdown(
     ...whyLines(d),
     ...barrierLines(d),
     ...classificationLines(d),
-    ...nextActionLines(d),
+    ...nextActionLines(d.adoption),
     ...resultLines(d, live),
     "---",
     "",
     `Exported from AI-DLC Wall Doctor. Contains only what the dashboard shows for this dataset; nothing was re-measured for the export.`,
   ];
   return `${lines.join("\n")}\n`;
+}
+
+// --- Live diagnosis entry (Issue #86) ----------------------------------------
+// The live entry holds a session's diagnosis line, not a recorded snapshot:
+// there is no evidence, inventory or decision rule to export. It reuses the
+// snapshot export's verdict, driver, barrier and next-action blocks, and keeps
+// a diagnosis read from the command's own output (Measured (live)) apart from
+// one only relayed in the agent's reply (Unverified (relayed), no values).
+
+function liveDiagnosisLines(s: LiveState): string[] {
+  const v = liveEntryView(s);
+  const dx = v.diagnosis;
+  const out: string[] = [];
+  if (dx) {
+    const verdict = ADOPTION_VERDICT_VIEW[dx.verdictKey];
+    const a = liveAdoptionView(dx);
+    out.push(
+      `- Diagnosis: ${TRUST_VIEW.live.symbol} ${TRUST_VIEW.live.label} · ${LIVE_EXPORT_LABELS.fromTool} · diagnosed ${mdText(dx.generatedAt)}`,
+      `- Adoption verdict: **${verdict.symbol} ${verdict.label}**${dx.provisional ? ` · ${EXPORT_LABELS.provisionalChip}` : ""}`,
+      `- Baseline: AI-DLC ${mdText(dx.baseline.version)} / Target harness: ${mdText(dx.baseline.harness)}`,
+      `- Barriers: ${mdText(verdictSummary(a))}`,
+      dx.aidlc.present
+        ? `- AI-DLC found in target: ${mdText(dx.aidlc.versions.join(", "))}`
+        : `- ${EXPORT_LABELS.noAidlc}`,
+      "",
+      verdict.blurb,
+      "",
+      "## Why this verdict",
+      "",
+      ...driverLines(a),
+      "",
+      "### Engine reasons (as printed)",
+      "",
+      ...dx.verdictReasons.map((r) => `- ${mdText(r)}`),
+      "",
+    );
+    const kinds = barrierKindRows(dx);
+    out.push(`## Barriers (${dx.counts.total})`, "", "### By kind", "");
+    if (kinds.length === 0) out.push(EXPORT_LABELS.noBarriers, "");
+    else
+      out.push(
+        "| Check | Barriers | Auto-fixable | Need human work |",
+        "| --- | ---: | ---: | ---: |",
+        ...kinds.map(
+          (k) => `| ${mdText(k.id)} | ${k.count} | ${k.auto} | ${k.human} |`,
+        ),
+        "",
+      );
+    dx.barriers.forEach((b, i) => out.push(...barrierHeadLines(b, i), ""));
+    out.push(
+      `### Unconfirmed: specific to this target (${a.unconfirmed.length})`,
+      "",
+      ...(a.unconfirmed.length === 0
+        ? ["None. Counted in the verdict only when present."]
+        : unconfirmedLines(a.unconfirmed)),
+      "",
+      `${LIVE_EXPORT_LABELS.noEvidence} Run \`npm run evaluate\` on the patient for file and line evidence.`,
+      "",
+      ...nextActionLines(a),
+    );
+  } else if (v.relayedOnly) {
+    out.push(
+      `## Diagnosis: ${TRUST_VIEW.relayed.label}`,
+      "",
+      `${TRUST_VIEW.relayed.symbol} ${TRUST_VIEW.relayed.label}: ${LIVE_EXPORT_LABELS.relayedDiagnosis}`,
+      "",
+    );
+  } else {
+    out.push("## Diagnosis", "");
+    out.push(s.slot ? LIVE_EXPORT_LABELS.waiting : "No session yet.", "");
+  }
+  if (s.ignoredDiagnoses > 0)
+    out.push(`> ${s.ignoredDiagnoses} ${LIVE_EXPORT_LABELS.ignored}`, "");
+  return out;
+}
+
+/** The live diagnosis entry (one Crew session) as Markdown: only what the entry shows. */
+export function renderLiveEntryMarkdown(s: LiveState): string {
+  const v = liveEntryView(s);
+  const name = v.targetName ?? "Live session";
+  const lines = [`# AI-DLC adoption diagnosis (live): ${mdText(name)}`, ""];
+  if (v.diagnosis?.provisional)
+    lines.push(
+      `> **${EXPORT_LABELS.provisionalChip}.** ${EXPORT_LABELS.provisionalNote}`,
+      "",
+    );
+  lines.push(
+    `- Live entry: run by the ${v.operator} ${LIVE_EXPORT_LABELS.entry}${v.targetPath ? ` · patient ${mdCode(v.targetPath)}` : ""}`,
+    `- Session: ${s.slot ? mdCode(s.slot) : NO_VALUE} · status ${PANEL_STATUS_VIEW[v.status].label}${s.startedAt ? ` · started ${mdText(s.startedAt)}` : ""}`,
+    ...(v.diagnosis ? [] : [""]),
+    ...liveDiagnosisLines(s),
+    "## Treatment and result",
+    "",
+  );
+  const result = liveResultLines({ live: s.live, relayed: s.relayed });
+  lines.push(
+    ...(result.length ? result : ["No treatment result in this session.", ""]),
+    "---",
+    "",
+    "Exported from AI-DLC Wall Doctor. Contains only what the live entry shows for this session; nothing was re-measured for the export.",
+  );
+  return `${lines.join("\n")}\n`;
+}
+
+/** File name for the live entry's "Download .md": patient name and diagnosis (or session start) time. */
+export function liveMarkdownFileName(s: LiveState): string {
+  const v = liveEntryView(s);
+  const safe = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, "-");
+  return `wall-doctor-live-${safe(v.targetName ?? "session")}-${safe(v.timestamp ?? "undated")}.md`;
 }
 
 /** File name for "Download .md": dataset id and snapshot date, plus "-live" when a live result is included. */

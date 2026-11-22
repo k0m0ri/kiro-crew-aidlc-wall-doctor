@@ -10,8 +10,10 @@ import { useAppApi, useAppEvents, type AppApiClient } from "@kirocrew/app-sdk";
 import { Btn, PageHeader, StatCard } from "@kirocrew/app-sdk/ui";
 import { DATASETS, EXPERIMENTS } from "./data/dashboard-data";
 import {
+  liveMarkdownFileName,
   markdownFileName,
   renderDiagnosisMarkdown,
+  renderLiveEntryMarkdown,
 } from "../../core/markdown-export";
 import { createGateway } from "./gateway";
 import {
@@ -2678,6 +2680,64 @@ function DiscardControl({ onDiscard }: { onDiscard: () => void }) {
   );
 }
 
+/**
+ * "Copy as Markdown" / "Download .md" for the live entry (Issue #86): the core
+ * live renderer, fed the session state this entry shows.
+ */
+function LiveExportActions({ s }: { s: LiveState }) {
+  const [status, setStatus] = useState("");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(renderLiveEntryMarkdown(s));
+      setStatus("Copied as Markdown.");
+    } catch (e) {
+      setStatus(
+        `Copy failed (${e instanceof Error ? e.message : String(e)}). Use Download .md instead.`,
+      );
+    }
+  };
+  const download = () => {
+    try {
+      const url = URL.createObjectURL(
+        new Blob([renderLiveEntryMarkdown(s)], {
+          type: "text/markdown;charset=utf-8",
+        }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = liveMarkdownFileName(s);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      setStatus(`Downloaded ${a.download}.`);
+    } catch (e) {
+      setStatus(
+        `Download failed (${e instanceof Error ? e.message : String(e)}).`,
+      );
+    }
+  };
+  return (
+    <div
+      role="group"
+      aria-label="Export this live entry"
+      data-testid="live-export-actions"
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 8,
+        alignItems: "center",
+      }}
+    >
+      <Btn onClick={() => void copy()}>Copy as Markdown</Btn>
+      <Btn onClick={download}>Download .md</Btn>
+      {status && (
+        <span role="status" style={{ fontSize: 12.5, color: MUTED }}>
+          {status}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function LiveChip({ v }: { v: LiveEntryView }) {
   return (
     <span
@@ -2819,8 +2879,8 @@ function LiveDiagnosisHero({ v, lt }: { v: LiveEntryView; lt: LiveProps }) {
               fontFamily: MONO,
             }}
           >
-            Run by the {v.operator} · read from the treat command&apos;s own
-            output · diagnosed {dx.generatedAt}
+            Run by the {v.operator} · read from the treat command's own output ·
+            diagnosed {dx.generatedAt}
             {lt.state.slot ? ` · session ${lt.state.slot}` : ""}
           </p>
           {dx.aidlc.present ? (
@@ -2943,19 +3003,28 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
           and do not change.
         </Muted>
         {v.discardable && (
-          <DiscardControl onDiscard={() => lt.live.discard()} />
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <LiveExportActions s={s} />
+            <DiscardControl onDiscard={() => lt.live.discard()} />
+          </div>
         )}
       </div>
       <LiveDiagnosisHero v={v} lt={lt} />
       {!v.diagnosis && v.relayedOnly && (
         <Note tone="gray">
-          ○ Unverified (relayed): a diagnosis line appears only in the
-          agent&apos;s reply, not in the command&apos;s own output. Its values
-          are not shown.
+          ○ Unverified (relayed): a diagnosis line appears only in the agent's
+          reply, not in the command's own output. Its values are not shown.
         </Note>
       )}
       {!v.diagnosis && !v.relayedOnly && s.slot && (
-        <Muted>Waiting for the session&apos;s diagnosis line.</Muted>
+        <Muted>Waiting for the session's diagnosis line.</Muted>
       )}
       {s.ignoredDiagnoses > 0 && (
         <Note tone="red">

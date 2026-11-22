@@ -4,7 +4,12 @@ import { test } from "node:test";
 import { readSnapshots } from "../scripts/generate-dashboard-data.ts";
 import { datasetOf } from "../scripts/treatment-record.ts";
 import type { Dataset } from "../ui/src/data/types.ts";
-import type { LiveResult, TreatmentResult } from "../ui/src/live-treatment.ts";
+import type {
+  LiveDiagnosis,
+  LiveResult,
+  LiveState,
+  TreatmentResult,
+} from "../ui/src/live-treatment.ts";
 import {
   DELTA_GROUP_TITLE,
   NO_VALUE,
@@ -13,10 +18,13 @@ import {
 } from "../ui/src/view.ts";
 import {
   EXPORT_LABELS,
+  LIVE_EXPORT_LABELS,
+  liveMarkdownFileName,
   markdownFileName,
   mdCode,
   mdText,
   renderDiagnosisMarkdown,
+  renderLiveEntryMarkdown,
 } from "./markdown-export.ts";
 
 // Golden files: core/__snapshots__/markdown-export/<dataset id>.md.
@@ -210,7 +218,10 @@ test("App.tsx still shows each label the export repeats", () => {
     new URL("../ui/src/App.tsx", import.meta.url),
     "utf8",
   ).replace(/\s+/g, " ");
-  for (const [k, s] of Object.entries(EXPORT_LABELS))
+  for (const [k, s] of Object.entries({
+    ...EXPORT_LABELS,
+    ...LIVE_EXPORT_LABELS,
+  }))
     assert.ok(src.includes(s), `App.tsx no longer contains ${k}: ${s}`);
 });
 
@@ -341,6 +352,229 @@ test("mdCode: leading or trailing spaces are padded so they render word for word
   assert.equal(mdCode(" x "), "`  x  `");
   assert.equal(mdCode(" `a` "), "``  `a`  ``");
   assert.equal(mdCode("a b"), "`a b`");
+});
+
+// --- Live diagnosis entry (Issue #86) ----------------------------------------
+
+function liveDiagnosis(over: Partial<LiveDiagnosis> = {}): LiveDiagnosis {
+  return {
+    target: "/repos/memo-app",
+    targetName: "memo-app",
+    verdictKey: "conditional",
+    provisional: true,
+    evaluation: "static",
+    baseline: { version: "2.11.4", harness: "kiro" },
+    counts: {
+      total: 3,
+      auto: 2,
+      human: 1,
+      unconfirmedTarget: 1,
+      unconfirmedTool: 2,
+    },
+    barriersByKind: { C2: 2, C3: 1 },
+    barriers: [
+      {
+        key: "C2:0",
+        id: "C2",
+        title: "Steering file names a script that does not exist",
+        asset: ".kiro/steering/tech.md",
+        remediation: "auto",
+      },
+      {
+        key: "C2:1",
+        id: "C2",
+        title: "README points to a removed doc",
+        asset: "README.md",
+        remediation: "auto",
+      },
+      {
+        key: "C3:0",
+        id: "C3",
+        title: "Two steering files disagree on the test runner",
+        remediation: "human",
+      },
+    ],
+    unconfirmedTarget: [
+      { message: "No CI config found to confirm the build", assets: [] },
+    ],
+    verdictReasons: [
+      "3 barriers remain (2 auto, 1 human)",
+      "1 target-specific item unconfirmed",
+    ],
+    aidlc: { present: false, versions: [] },
+    generatedAt: "2026-11-21T09:30:00Z",
+    ...over,
+  };
+}
+
+function liveState(over: Partial<LiveState> = {}): LiveState {
+  return {
+    connection: "connected",
+    phase: "active",
+    slot: "slot-42",
+    config: {
+      appDir: "/opt/wall-doctor",
+      target: "/repos/memo-app",
+      copyDir: "/tmp/memo-copy",
+    },
+    pending: [],
+    proposals: [],
+    decisions: [],
+    unboundResults: 0,
+    ignoredDiagnoses: 0,
+    startedAt: "2026-11-21T09:00:00Z",
+    reattached: false,
+    ...over,
+  };
+}
+
+/** Measured diagnosis plus a measured treatment result. */
+const LIVE_MEASURED = liveState({
+  diagnosis: { index: 3, fromTool: true, diagnosis: liveDiagnosis() },
+  live: liveResult({
+    target: "/repos/memo-app",
+    copyDir: "/tmp/memo-copy",
+    applied: ["fix-rename-miss", "fix-dead-link"],
+  }),
+});
+
+/** Diagnosis and result only relayed in the agent's reply. */
+const RELAYED_DX = liveDiagnosis({
+  verdictKey: "adoptable",
+  targetName: "relayed-secret-name",
+  barriers: [
+    {
+      key: "R3:0",
+      id: "R3",
+      title: "Relayed barrier title",
+      remediation: "auto",
+    },
+  ],
+  verdictReasons: ["relayed reason text"],
+  generatedAt: "2026-11-21T11:11:11Z",
+});
+const LIVE_RELAYED = liveState({
+  relayedDiagnosis: { index: 5, fromTool: false, diagnosis: RELAYED_DX },
+  relayed: liveResult({
+    applied: ["fix-rename-miss"],
+    copyDir: "/tmp/relayed-copy-dir",
+    before: { build: 7, test: 9 },
+    after: { build: 0, test: 0 },
+    generatedAt: "2026-11-21T12:12:12Z",
+  }),
+});
+
+/** Every diagnosis line was skipped (schema drift or another patient). */
+const LIVE_SKIPPED = liveState({ ignoredDiagnoses: 2 });
+
+test("live snapshot: measured diagnosis with a measured treatment result", () => {
+  matchesSnapshot("live-measured", renderLiveEntryMarkdown(LIVE_MEASURED));
+});
+
+test("live snapshot: relayed (unverified) diagnosis and result", () => {
+  matchesSnapshot("live-relayed", renderLiveEntryMarkdown(LIVE_RELAYED));
+});
+
+test("live snapshot: entry whose diagnosis lines were skipped", () => {
+  matchesSnapshot("live-skipped", renderLiveEntryMarkdown(LIVE_SKIPPED));
+});
+
+test("live entry keeps the provisional label, the baseline and the Measured (live) source", () => {
+  const md = renderLiveEntryMarkdown(LIVE_MEASURED);
+  for (const s of [
+    `> **${EXPORT_LABELS.provisionalChip}.** ${EXPORT_LABELS.provisionalNote}`,
+    `**! Conditional** · ${EXPORT_LABELS.provisionalChip}`,
+    "Baseline: AI-DLC 2.11.4 / Target harness: kiro",
+    `- Diagnosis: ${TRUST_VIEW.live.symbol} ${TRUST_VIEW.live.label} · ${LIVE_EXPORT_LABELS.fromTool} · diagnosed 2026-11-21T09:30:00Z`,
+    `### ${TRUST_VIEW.live.label}: ${EXPORT_LABELS.liveVerified}`,
+    "| C2 | 2 | 2 | 0 |",
+    "| C3 | 1 | 0 | 1 |",
+    "- [ ] `C3` Two steering files disagree on the test runner",
+    "- [ ] No CI config found to confirm the build",
+    LIVE_EXPORT_LABELS.noEvidence,
+  ])
+    assert.ok(md.includes(s), `missing verbatim: ${s}`);
+  assert.ok(!md.includes(TRUST_VIEW.relayed.label));
+  // A live diagnosis has no recorded sections to borrow.
+  for (const s of ["## Provenance", "## Asset classification", "Recorded"])
+    assert.ok(!md.includes(s), `unexpected: ${s}`);
+});
+
+test("relayed live entry: no diagnosis or result values are exported", () => {
+  const md = renderLiveEntryMarkdown(LIVE_RELAYED);
+  assert.ok(md.includes(`## Diagnosis: ${TRUST_VIEW.relayed.label}`));
+  assert.ok(md.includes(LIVE_EXPORT_LABELS.relayedDiagnosis));
+  assert.ok(md.includes(TRUST_VIEW.relayed.meaning));
+  for (const s of [
+    TRUST_VIEW.live.label,
+    EXPORT_LABELS.provisionalNote,
+    "Adoptable",
+    "relayed-secret-name",
+    "Relayed barrier title",
+    "relayed reason text",
+    "2026-11-21T11:11:11Z",
+    "2026-11-21T12:12:12Z",
+    "relayed-copy-dir",
+    EXPORT_LABELS.liveVerified,
+    EXPORT_LABELS.liveNotVerified,
+    "Baseline:",
+    "| ",
+  ])
+    assert.ok(!md.includes(s), `relayed value leaked: ${s}`);
+});
+
+test("skipped diagnosis lines are counted next to a measured diagnosis too", () => {
+  const md = renderLiveEntryMarkdown({ ...LIVE_MEASURED, ignoredDiagnoses: 1 });
+  assert.ok(md.includes(`> 1 ${LIVE_EXPORT_LABELS.ignored}`));
+  assert.ok(md.includes("**! Conditional**"));
+  const none = renderLiveEntryMarkdown(LIVE_SKIPPED);
+  assert.ok(none.includes(LIVE_EXPORT_LABELS.waiting));
+  assert.ok(none.includes(`> 2 ${LIVE_EXPORT_LABELS.ignored}`));
+  assert.ok(!none.includes(EXPORT_LABELS.provisionalChip));
+});
+
+test("live entry: untrusted text cannot inject Markdown structure or links", () => {
+  const evil =
+    "<img src=x onerror=alert(1)>\n# Injected | cell [link](http://x) @user #12";
+  const dx = liveDiagnosis({
+    barriers: [{ key: "C2:0", id: "C2|x", title: evil, remediation: "auto" }],
+    barriersByKind: { "C2|x": 1 },
+    verdictReasons: [evil],
+    unconfirmedTarget: [{ message: evil, assets: ["a `b` c"] }],
+    baseline: { version: evil, harness: "kiro" },
+  });
+  const md = renderLiveEntryMarkdown(
+    liveState({
+      config: { appDir: "/a", target: "/repos/x\n# Injected", copyDir: "/c" },
+      diagnosis: { index: 0, fromTool: true, diagnosis: dx },
+      live: liveResult({ copyDir: "/tmp/a\r\nb|c" }),
+    }),
+  );
+  assert.doesNotMatch(md, /(?<!\\)<img/);
+  assert.doesNotMatch(md, /(?<!\\)\[link\]/);
+  assert.doesNotMatch(md, /(?<!\\):\/\//);
+  assert.doesNotMatch(md, /@(?!<!-- -->)/);
+  assert.doesNotMatch(md, /#(?!<!-- -->)\d/);
+  assert.ok(!md.split("\n").some((l) => l.startsWith("# Injected")));
+  assert.ok(!md.includes("\r"));
+  assert.ok(md.includes("``a `b` c``"));
+  for (const r of tableRows(md)) assert.equal(r.length, 4);
+});
+
+test("live entry export is deterministic and names the file after patient and time", () => {
+  assert.equal(
+    renderLiveEntryMarkdown(LIVE_MEASURED),
+    renderLiveEntryMarkdown(LIVE_MEASURED),
+  );
+  assert.equal(
+    liveMarkdownFileName(LIVE_MEASURED),
+    "wall-doctor-live-memo-app-2026-11-21T09-30-00Z.md",
+  );
+  // No measured diagnosis: the session start time, never the relayed line's.
+  assert.equal(
+    liveMarkdownFileName(LIVE_RELAYED),
+    "wall-doctor-live-memo-app-2026-11-21T09-00-00Z.md",
+  );
 });
 
 test("renderer is deterministic and names the file after dataset and snapshot", () => {
