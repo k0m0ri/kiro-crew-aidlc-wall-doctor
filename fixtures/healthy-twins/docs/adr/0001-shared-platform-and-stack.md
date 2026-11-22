@@ -22,7 +22,8 @@ contract breaks whenever that code changes shape.
    together.
 2. **`platform` owns logging and errors.** `units/platform` is the only home
    of the logger (`createLogger`, JSON lines, one canonical shape
-   `{ ts, level, msg, ...fields }`) and the error classes (`AppError`,
+   `{ ...fields, ts, level, msg }`, where caller fields can never overwrite
+   `ts`, `level` or `msg`) and the error classes (`AppError`,
    `ValidationError`, serialising to `{ error: { code, message, details } }`).
    Other units import them from `platform` and do not keep their own
    `logger` or `errors` modules.
@@ -39,3 +40,6 @@ contract breaks whenever that code changes shape.
 - An error thrown in `orders-api` reaches `billing-api` as the same
   `ValidationError` class, with no translation.
 - Logs from every unit can be parsed by one reader.
+- The package name `platform` is also an existing public npm package. It is
+  resolved only through `file:../platform` here; if it is ever resolved from
+  a registry instead of `file:`, rename it to a scoped name first.

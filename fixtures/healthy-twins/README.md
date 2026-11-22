@@ -41,6 +41,6 @@ cd ../orders-api    && npm ci --ignore-scripts && npm run build && npm test
 cd ../billing-api   && npm ci --ignore-scripts && npm run build && npm test
 ```
 
-Pass `--ignore-scripts` explicitly. npm reads project config from the unit
-directory, so the fixture-root `.npmrc` does not apply to installs run inside
-a unit.
+npm reads project config from the unit directory, not from the fixture root,
+so each unit has its own `.npmrc` with `ignore-scripts=true`. The fixture-root
+`.npmrc` stays for commands run at the root.
