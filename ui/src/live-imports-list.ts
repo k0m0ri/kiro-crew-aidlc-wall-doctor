@@ -185,20 +185,30 @@ export function parseListLine(line: string): ListLine | null {
 /**
  * The listing in the tool-output rows of `rows` whose index is in (from, end),
  * carrying `nonce`. Two different lists are a conflict: `conflict` is set and
- * no list is returned. Rows that are not tool output are never read.
+ * no list is returned. When a row in range carries the listing marker but no
+ * line is accepted (unparseable, outside the area, another nonce),
+ * `unrecognised` is set. Rows that are not tool output are never read.
  */
 export function listFromRows(
   rows: HistoryRow[],
   from: number,
   end: number,
   nonce: string,
-): { list?: ImportList; error?: string; conflict?: boolean } {
+): {
+  list?: ImportList;
+  error?: string;
+  conflict?: boolean;
+  unrecognised?: boolean;
+} {
   const lists = new Map<string, ImportList>();
   let error: string | undefined;
+  let sawMarker = false;
   for (const r of rows) {
     if (r.index <= from || r.index >= end || !isToolOutputRow(r)) continue;
     for (const text of rowTexts(r))
       for (const line of text.split(/\r?\n/)) {
+        // IMPORT_LIST_FAILED_MARKER starts with IMPORT_LIST_MARKER.
+        if (line.includes(IMPORT_LIST_MARKER)) sawMarker = true;
         const p = parseListLine(line);
         if (!p || p.nonce !== nonce) continue;
         if (p.ok) lists.set(JSON.stringify(p.list), p.list);
@@ -208,7 +218,8 @@ export function listFromRows(
   if (lists.size > 1) return { conflict: true };
   const only = [...lists.values()][0];
   if (only) return { list: only };
-  return error !== undefined ? { error } : {};
+  if (error !== undefined) return { error };
+  return sawMarker ? { unrecognised: true } : {};
 }
 
 // --- Picker view ---------------------------------------------------------------
@@ -303,6 +314,13 @@ export function createImportsList(
   let state: ListState = { phase: "idle", pending: [] };
   let approvedMid: string | undefined;
   let nonce = "";
+  /**
+   * Set by adopt() while a listing session is starting or waiting: that
+   * listing was started before the adopted (newer, post-import) list was read,
+   * so whatever it prints when it lands must not replace the adopted list.
+   * Cleared by start().
+   */
+  let superseded = false;
   const decided = new Set<string>();
   const subs = new Set<() => void>();
   const set = (patch: Partial<ListState>) => {
@@ -321,6 +339,11 @@ export function createImportsList(
       (r) => r.index > at.index && r.role === "permission",
     );
     const r = listFromRows(rows, at.index, next ? next.index : Infinity, nonce);
+    const landed =
+      r.conflict || r.list || r.error !== undefined || r.unrecognised;
+    if (!landed) return {};
+    // The in-flight listing is older than the adopted list: end it, keep the list.
+    if (superseded) return { phase: "listed", error: undefined };
     if (r.conflict)
       return {
         phase: "failed",
@@ -332,7 +355,11 @@ export function createImportsList(
         phase: "failed",
         error: `Imports area not listed: ${r.error}`,
       };
-    return {};
+    return {
+      phase: "failed",
+      error:
+        "Imports area not listed: listing output not recognised (the command printed a listing line this page does not accept, for example a path outside letters, digits and . _ - /).",
+    };
   };
 
   const refresh = async () => {
@@ -406,6 +433,7 @@ export function createImportsList(
         return;
       }
       approvedMid = undefined;
+      superseded = false;
       decided.clear();
       nonce = makeNonce();
       if (!NONCE.test(nonce)) {
@@ -439,12 +467,13 @@ export function createImportsList(
     approve: (key) => decide(key, "approved"),
     reject: (key) => decide(key, "rejected"),
     adopt(list) {
-      // A listing session still waiting keeps running; its result replaces this one when it lands.
+      // A listing session still starting or waiting keeps running (its
+      // approval stays decidable), but its result is ignored when it lands.
+      const inFlight = state.phase === "waiting" || state.phase === "starting";
+      if (inFlight) superseded = true;
       set({
         list,
-        ...(state.phase === "waiting" || state.phase === "starting"
-          ? {}
-          : { phase: "listed" as const, error: undefined }),
+        ...(inFlight ? {} : { phase: "listed" as const, error: undefined }),
       });
     },
   };

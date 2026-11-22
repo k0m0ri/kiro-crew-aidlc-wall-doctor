@@ -12552,14 +12552,15 @@ function hn(e) {
 	return null;
 }
 function gn(e, t, n, r) {
-	let i = /* @__PURE__ */ new Map(), a;
-	for (let o of e) if (!(o.index <= t || o.index >= n || !ge(o))) for (let e of x(o)) for (let t of e.split(/\r?\n/)) {
+	let i = /* @__PURE__ */ new Map(), a, o = !1;
+	for (let s of e) if (!(s.index <= t || s.index >= n || !ge(s))) for (let e of x(s)) for (let t of e.split(/\r?\n/)) {
+		t.includes("WALL_DOCTOR_IMPORT_LIST") && (o = !0);
 		let e = hn(t);
 		e && e.nonce === r && (e.ok ? i.set(JSON.stringify(e.list), e.list) : a ??= e.error);
 	}
 	if (i.size > 1) return { conflict: !0 };
-	let o = [...i.values()][0];
-	return o ? { list: o } : a === void 0 ? {} : { error: a };
+	let s = [...i.values()][0];
+	return s ? { list: s } : a === void 0 ? o ? { unrecognised: !0 } : {} : { error: a };
 }
 function _n(e, t) {
 	let n = (e) => ({
@@ -12588,117 +12589,124 @@ function xn(e, t = () => /* @__PURE__ */ new Date(), n = nn) {
 	let r = {
 		phase: "idle",
 		pending: []
-	}, i, a = "", o = /* @__PURE__ */ new Set(), s = /* @__PURE__ */ new Set(), c = (e) => {
+	}, i, a = "", o = !1, s = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Set(), l = (e) => {
 		r = {
 			...r,
 			...e
 		};
-		for (let e of s) e();
-	}, l = (e) => {
+		for (let e of c) e();
+	}, u = (e) => {
 		if (i === void 0) return {};
 		let t = e.find((e) => e.role === "permission" && e.meta.mid === i);
 		if (!t) return {};
 		let n = e.find((e) => e.index > t.index && e.role === "permission"), r = gn(e, t.index, n ? n.index : Infinity, a);
-		return r.conflict ? {
+		return r.conflict || r.list || r.error !== void 0 || r.unrecognised ? o ? {
+			phase: "listed",
+			error: void 0
+		} : r.conflict ? {
 			phase: "failed",
 			error: "Conflicting listings in the session; none was used."
 		} : r.list ? {
 			phase: "listed",
 			list: r.list,
 			error: void 0
-		} : r.error === void 0 ? {} : {
+		} : r.error === void 0 ? {
+			phase: "failed",
+			error: "Imports area not listed: listing output not recognised (the command printed a listing line this page does not accept, for example a path outside letters, digits and . _ - /)."
+		} : {
 			phase: "failed",
 			error: `Imports area not listed: ${r.error}`
-		};
-	}, u = async () => {
+		} : {};
+	}, d = async () => {
 		if (e && r.slot && r.appDir && r.phase === "waiting") try {
-			let t = await e.readHistory(r.slot), n = r.appDir, i = le(t, r.slot).filter((e) => !o.has(yn(e))).map((e) => ({
+			let t = await e.readHistory(r.slot), n = r.appDir, i = le(t, r.slot).filter((e) => !s.has(yn(e))).map((e) => ({
 				key: yn(e),
 				approval: e,
 				...mn(e.tool, e.input, n, a)
-			})), s = l(t);
-			c({
-				pending: s.phase ? [] : i,
-				...s
+			})), o = u(t);
+			l({
+				pending: o.phase ? [] : i,
+				...o
 			});
 		} catch (e) {
-			c({ error: `Could not read the listing session: ${bn(e)}` });
+			l({ error: `Could not read the listing session: ${bn(e)}` });
 		}
-	}, d = async (t, n) => {
+	}, f = async (t, n) => {
 		let a = r.pending.find((e) => e.key === t);
-		if (!e || !a) c({ error: "That approval is no longer pending." });
-		else if (n === "approved" && !a.approvable) c({ error: `Not approvable from the dashboard: ${a.reason}` });
+		if (!e || !a) l({ error: "That approval is no longer pending." });
+		else if (n === "approved" && !a.approvable) l({ error: `Not approvable from the dashboard: ${a.reason}` });
 		else {
-			c({
+			l({
 				deciding: t,
 				error: void 0
 			});
 			try {
 				n === "approved" ? await e.approveAction(a.approval) : await e.rejectAction(a.approval);
 			} catch (e) {
-				c({
+				l({
 					deciding: void 0,
 					error: `Decision not sent: ${bn(e)}`
 				});
 				return;
 			}
-			o.add(t), n === "approved" && (i = a.approval.mid), c({
+			s.add(t), n === "approved" && (i = a.approval.mid), l({
 				deciding: void 0,
 				pending: r.pending.filter((e) => e.key !== t),
 				...n === "rejected" ? {
 					phase: "failed",
 					error: "Listing rejected."
 				} : {}
-			}), n === "approved" && await u();
+			}), n === "approved" && await d();
 		}
 	};
 	return {
 		getState: () => r,
 		subscribe(e) {
-			return s.add(e), () => s.delete(e);
+			return c.add(e), () => c.delete(e);
 		},
-		async start(s) {
+		async start(c) {
 			if (e && r.phase !== "starting" && r.phase !== "waiting") {
-				if (!ln(s)) c({
+				if (!ln(c)) l({
 					phase: "failed",
 					error: "Wall Doctor checkout: use an absolute path of letters, digits and . _ - / only"
 				});
-				else if (i = void 0, o.clear(), a = n(), !tn.test(a)) c({
+				else if (i = void 0, o = !1, s.clear(), a = n(), !tn.test(a)) l({
 					phase: "failed",
 					error: "Could not create a listing nonce"
 				});
 				else {
-					c({
+					l({
 						phase: "starting",
-						appDir: L(s),
+						appDir: L(c),
 						slot: void 0,
 						pending: [],
 						error: void 0
 					});
 					try {
-						let n = await e.startSession(`${sn}${t().getTime()}`, te, dn(L(s), a));
-						c({
+						let n = await e.startSession(`${sn}${t().getTime()}`, te, dn(L(c), a));
+						l({
 							phase: "waiting",
 							slot: n
 						});
 					} catch (e) {
-						c({
+						l({
 							phase: "failed",
 							error: `Listing session not started: ${bn(e)}`
 						});
 						return;
 					}
-					await u();
+					await d();
 				}
 			}
 		},
-		refresh: u,
-		approve: (e) => d(e, "approved"),
-		reject: (e) => d(e, "rejected"),
+		refresh: d,
+		approve: (e) => f(e, "approved"),
+		reject: (e) => f(e, "rejected"),
 		adopt(e) {
-			c({
+			let t = r.phase === "waiting" || r.phase === "starting";
+			t && (o = !0), l({
 				list: e,
-				...r.phase === "waiting" || r.phase === "starting" ? {} : {
+				...t ? {} : {
 					phase: "listed",
 					error: void 0
 				}

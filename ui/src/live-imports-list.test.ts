@@ -302,6 +302,7 @@ test("a listing relayed in chat text, or carrying another nonce, is never used",
   assert.equal(f.list.getState().list, undefined);
   f = await approvedWith([tool(importListLine(LIST, OTHER_NONCE))]);
   assert.equal(f.list.getState().list, undefined);
+  assert.equal(f.list.getState().phase, "failed");
 });
 
 test("two different listings conflict and neither is used", async () => {
@@ -385,7 +386,11 @@ test("listFromRows reads tool rows inside the range only", () => {
     },
   ];
   assert.deepEqual(listFromRows(rows, 1, 3, NONCE_V), { list: LIST });
-  assert.deepEqual(listFromRows(rows, 1, 3, OTHER_NONCE), {});
+  assert.deepEqual(listFromRows(rows, 1, 3, OTHER_NONCE), {
+    unrecognised: true,
+  });
+  // no marker in range: nothing has landed yet
+  assert.deepEqual(listFromRows(rows, 1, 2, NONCE_V), {});
 });
 
 // --- refresh after an import ---------------------------------------------------
@@ -445,4 +450,78 @@ test("an import from the panel carries the refreshed list from the import comman
   const picker = createImportsList(null);
   picker.adopt(s.list!);
   assert.equal(pickerView(picker.getState().list, PATH).selected, PATH);
+});
+
+// --- review fixes (PR #97) -------------------------------------------------------
+
+test("a listing line this page does not accept fails the listing instead of waiting forever", async () => {
+  // a host path outside the accepted character set: the CLI prints it, the panel rejects it
+  const odd = importListLine(
+    {
+      area: "/home/u s/wall-doctor-imports",
+      exists: true,
+      projects: [
+        {
+          name: "r-0123abcd",
+          path: "/home/u s/wall-doctor-imports/r-0123abcd",
+        },
+      ],
+    },
+    NONCE_V,
+  );
+  for (const after of [
+    [tool(odd)],
+    [tool(`${IMPORT_LIST_MARKER} {not json`)],
+    [tool(importListLine(LIST, OTHER_NONCE))],
+  ]) {
+    const f = await approvedWith(after);
+    const s = f.list.getState();
+    assert.equal(s.phase, "failed");
+    assert.match(s.error!, /listing output not recognised/);
+    assert.equal(s.list, undefined);
+  }
+  // the marker only in chat text is not the command's output: still waiting
+  const f = await approvedWith([reply(odd)]);
+  assert.equal(f.list.getState().phase, "waiting");
+  assert.equal(f.list.getState().error, undefined);
+});
+
+test("a listing started before an import does not overwrite the adopted post-import list", async () => {
+  const POST_IMPORT: ImportList = {
+    area: AREA,
+    exists: true,
+    projects: [
+      ...LIST.projects,
+      { name: "new-repo-00ff00ff", path: `${AREA}/new-repo-00ff00ff` },
+    ],
+  };
+  // start listing (it will print the older LIST when it lands)
+  const f = await started({ after: [tool(importListLine(LIST, NONCE_V))] });
+  assert.equal(f.list.getState().phase, "waiting");
+  // an import completes meanwhile and its listing is adopted
+  f.list.adopt(POST_IMPORT);
+  assert.deepEqual(f.list.getState().list, POST_IMPORT);
+  assert.equal(f.list.getState().phase, "waiting");
+  // the older listing lands
+  await f.list.approve(f.list.getState().pending[0]!.key);
+  await f.list.refresh();
+  const s = f.list.getState();
+  assert.deepEqual(s.list, POST_IMPORT);
+  assert.equal(s.phase, "listed");
+  assert.equal(s.error, undefined);
+  assert.deepEqual(f.executed, [CMD]);
+});
+
+test("a new listing started after adopt() is used again", async () => {
+  const f = fakeGateway({ after: [tool(importListLine(LIST, NONCE_V))] });
+  const list = createImportsList(
+    createGateway(f.api),
+    () => new Date(0),
+    () => NONCE_V,
+  );
+  list.adopt(EMPTY);
+  await list.start(APP);
+  await list.approve(list.getState().pending[0]!.key);
+  assert.equal(list.getState().phase, "listed");
+  assert.deepEqual(list.getState().list, LIST);
 });
