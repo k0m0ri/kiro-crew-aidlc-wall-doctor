@@ -22,6 +22,11 @@ import {
   parseDiagnosisLine,
   type LiveDiagnosis,
 } from "./live-treatment.ts";
+import {
+  isRulesManifest,
+  parseRulesObservations,
+  type RulesObservation,
+} from "./rules-manifest.ts";
 
 /** Must match core/checkin.ts CHECKIN_SCHEMA / CHECKIN_SOURCE / CHECKIN_LIST_* and wall-doctor-home.ts CHECKINS_DIR_NAME. */
 export const CHECKIN_SCHEMA = "wall-doctor/checkin@1";
@@ -74,14 +79,18 @@ export function checkinEntryId(
 
 /**
  * A wall-doctor/checkin@1 record as an entry, or null unless it matches
- * exactly: the five record fields only, a valid project key and timestamps,
- * and a diagnosis that parseDiagnosisLine accepts.
+ * exactly: the five record fields, or six where the sixth is a `rules`
+ * manifest that isRulesManifest accepts (Issue #121); a valid project key and
+ * timestamps; and a diagnosis that parseDiagnosisLine accepts. The entry
+ * never carries the manifest.
  */
 export function parseCheckinRecord(v: unknown): CheckinEntry | null {
   const r = obj(v);
+  if (!r) return null;
+  const hasRules = Object.hasOwn(r, "rules");
   if (
-    !r ||
-    Object.keys(r).length !== 5 ||
+    Object.keys(r).length !== (hasRules ? 6 : 5) ||
+    (hasRules && !isRulesManifest(r.rules)) ||
     r.schema !== CHECKIN_SCHEMA ||
     r.source !== CHECKIN_SOURCE ||
     typeof r.projectKey !== "string" ||
@@ -130,6 +139,8 @@ export interface CheckinList {
   omitted: number;
   /** Records in the line that this parser refused (tampered or malformed). */
   dropped: number;
+  /** One rules observation per project (Issue #121); [] when the line has none (an older CLI). */
+  rules: RulesObservation[];
 }
 
 export type CheckinListLine =
@@ -150,7 +161,8 @@ const byNewest = (a: CheckinEntry, b: CheckinEntry) =>
 /**
  * Parse one listing line. The marker must start the line and the rest must be
  * one JSON object with the exact envelope (schema, nonce, an absolute
- * `.../checkins` area, counts). A record that fails parseCheckinRecord is
+ * `.../checkins` area, counts, and an optional `rules` field that must
+ * validate strictly as a whole). A record that fails parseCheckinRecord is
  * dropped and counted; it never voids the other records.
  */
 export function parseCheckinListLine(line: string): CheckinListLine | null {
@@ -188,6 +200,10 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
       (!j.exists && j.entries.length > 0)
     )
       return null;
+    const rules = Object.hasOwn(j, "rules")
+      ? parseRulesObservations(j.rules)
+      : [];
+    if (!rules || (!j.exists && rules.length > 0)) return null;
     const seen = new Map<string, CheckinEntry>();
     let dropped = 0;
     for (const raw of j.entries as unknown[]) {
@@ -209,6 +225,7 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
         },
         omitted: j.omitted,
         dropped,
+        rules,
       },
     };
   }
@@ -284,12 +301,15 @@ export function adoptCheckins(
   return { entries, added };
 }
 
-/** The ledger without a project's entries (after the project was deleted). */
-export function dropProject(
-  entries: readonly CheckinEntry[],
+/**
+ * A cache without a project's items (after the project was deleted): the
+ * ledger's entries, or the rules observations.
+ */
+export function dropProject<T extends { projectKey: string }>(
+  items: readonly T[],
   projectKey: string,
-): CheckinEntry[] {
-  return entries.filter((e) => e.projectKey !== projectKey);
+): T[] {
+  return items.filter((e) => e.projectKey !== projectKey);
 }
 
 export interface LedgerStore {

@@ -5,7 +5,7 @@ Imported projects go under the wall-doctor Bot's weekly watch after their one-sh
 - **Dashboard → Bot:** the watch registry `~/.wall-doctor/watch.json`. The dashboard writes it through a pinned CLI; the Bot only reads it.
 - **Bot → dashboard:** the check-in inbox `~/.wall-doctor/checkins/`. The Bot's worker writes one record per watched project per check-in through a pinned CLI; the dashboard lists it through another.
 
-This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent's allowed commands were added afterwards (Issue #118, [below](#agent-allowed-commands-issue-118)).
+This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent's allowed commands were added afterwards (Issue #118, [below](#agent-allowed-commands-issue-118)), and so was the rules manifest in check-in records (Issue #121, [below](#rules-manifest-and-rules-since-observation-start-issue-121)).
 
 ## Layout
 
@@ -91,14 +91,17 @@ Run by the Bot's worker in the Wall Doctor checkout, once per watched project pe
 
   ```json
   { "schema": "wall-doctor/checkin@1", "source": "bot-checkin", "projectKey": "…", "recordedAt": "…",
-    "diagnosis": { /* exactly wall-doctor/diagnosis-result@1 */ } }
+    "diagnosis": { /* exactly wall-doctor/diagnosis-result@1 */ },
+    "rules": { /* wall-doctor/rules-manifest@1, optional (Issue #121) */ } }
   ```
 
-- A record is written on every run, including "no changes". The dashboard can compare consecutive records itself; the Bot's own baseline comparison stays in its thread.
+  `rules` is an optional sixth key, captured right after the evaluation ([below](#rules-manifest-and-rules-since-observation-start-issue-121)). The schema stays `checkin@1`: both validators (`core/checkin.ts` and `ui/src/checkins.ts`) accept exactly the five keys, or six where the sixth validates strictly as a manifest. Records written before Issue #121 have no `rules` and validate, list and display exactly as before.
+
+- A record is written on every run, including "no changes". The dashboard can compare consecutive records' diagnoses itself (the listing carries the newest 5 per project). Rule changes are the exception: the page never holds the first record or an unbroken run of records, so they are derived in core over the whole inbox and the listing carries the result (`rules`, below). The Bot's own baseline comparison stays in its thread.
 - Exclusive create (`wx`): a second run in the same second fails and overwrites nothing. This is checked after the evaluation, so a retry within the same second repeats the evaluation work before it fails.
-- Size cap: a record whose serialised JSON is larger than 256 KiB (`MAX_CHECKIN_BYTES`, the cap the listing accepts) is refused before anything is created. The command exits 1 with one line naming the record's size and the cap, and nothing is written, so the Bot sees the failure instead of a record the dashboard could never adopt.
+- Size cap: a record whose serialised JSON is larger than 256 KiB (`MAX_CHECKIN_BYTES`, the cap the listing accepts) is refused before anything is created. The command exits 1 with one line naming the record's size and the cap, and nothing is written, so the Bot sees the failure instead of a record the dashboard could never adopt. The rules manifest never causes this: a record that would be over the cap with its manifest is written with a degraded one (`files: []`, `complete: false`, `omitted`: the total), and only a diagnosis over the cap on its own still fails.
 - It writes nothing to the target. An inbox that would lie inside the target is refused. A test hashes the fixture before and after.
-- It prints a short human summary (verdict, barrier counts, record path), no marker line. Exit codes: 0 recorded, 2 usage or a path that cannot be a patient, 1 evaluation or write failure.
+- It prints a short human summary (verdict, barrier counts, how many rule files the manifest lists, record path), no marker line. Exit codes: 0 recorded, 2 usage or a path that cannot be a patient, 1 evaluation or write failure.
 
 ## Check-in listing: `npm run list-checkins`
 
@@ -109,13 +112,14 @@ npm run list-checkins -- [--nonce <hex>]
 Read-only; never creates the inbox. It prints one line:
 
 ```
-WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@1","nonce","area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted"}
+WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@1","nonce","area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>]}
 ```
 
 - Only real directories named like a project key directly in the inbox are read, and in them only files named `YYYYMMDDTHHMMSSZ.json`.
 - Each file is read without following a symlink and within 256 KiB. It must parse strictly (the diagnosis with the same rules as the dashboard's `parseDiagnosisLine`), name its own directory's key and match its file name.
 - Anything else is skipped and counted under `skipped`; a symlink or an oversized file is counted separately.
-- At most 5 records per project, newest first; older ones are counted under `omitted` and not read. At most 200 project directories are read.
+- At most 5 records per project, newest first; older ones are counted under `omitted`. At most 200 project directories are read. The listed entries never carry the manifest (always the five keys).
+- `rules`: one rules observation per project that has a manifest-bearing record (Issue #121). To derive it, the listing also reads the project's older records (at most 520, `MAX_RULES_HISTORY`). This extra read does not change `skipped` or `omitted`, which describe the listed records only. An invalid older record is left out of the observation.
 - A failure prints `WALL_DOCTOR_CHECKIN_LIST_FAILED {"schema","nonce","error"}` and exits 1.
 
 The 5-per-project cap is a guess at what a history row can hold (3+ projects × 5 records × a few KB each). The device test will tell whether it needs to change.
@@ -233,6 +237,81 @@ The prompt now lists every Wall Doctor npm script the product can ask the agent 
 Nothing else changed: `tools` is still `read`, `grep`, `glob`, `shell`; `allowedTools` is still `read`, `grep`, `glob`, so every one of these commands still waits for a human approval. No other script, directory or tool is allowed. The pinned shapes, the CLIs and the page's classifiers are unchanged.
 
 Drift guard: `ui/src/agent-allowance.test.ts` reads the real `agents/diagnostician.json`, `package.json` and UI sources. It runs the real builders (`pinnedCommand` for every `PinnedRequest` kind, `listCommand`, `importCommand`, `treatCommand` with and without `--approve`) and checks each script, watch subcommand and flag against the prompt's allowed forms. It also scans every non-test file in `ui/src` for `npm --prefix ${...} run SCRIPT` and `script: "SCRIPT"` so a new builder cannot skip the check, pins the allowed set to exactly the eight scripts above (each a `node core/*.ts` script in `package.json`), and checks that shell is still not in `allowedTools`.
+
+## Rules manifest and "rules since observation start" (Issue #121)
+
+Wall Doctor knows nothing about a project's past. The baseline is the moment it takes the project in. From then on, rule-file changes are observed in its own ledger, the check-in inbox. No git history is read and no command is executed. This is report-only: diagnosis, scoring, verdicts and snapshots are unchanged.
+
+### Scope
+
+The rule-file set is `ruleFileCandidates` in `core/checks/conventions.ts`, the one definition the C checks also build on: `.kiro/steering/**/*.md` plus the root `CLAUDE.md` / `AGENTS.md`. Nested `CLAUDE.md` / `AGENTS.md`, `.claude/`, `.cursorrules`, `.github/copilot-instructions.md` and other tools' rule files are out of scope, so the line says nothing about them.
+
+- The set is existence-based. A root file that exists but is blank is in the manifest (emptying `CLAUDE.md` reads as `changed`, not `removed`). The C checks keep their non-blank rule (`conventionSources`), and their output is unchanged.
+- For the manifest, symlinked directories under `.kiro/steering` are not descended into, so a directory loop cannot multiply entries (`Repo.walkNoFollow`). The diagnosis keeps its own traversal (`Repo.walk`, which follows directory links); that is a separate issue, and the manifest does not widen it.
+
+### The manifest (`core/rules-manifest.ts`)
+
+Captured by `recordCheckin` right after the evaluation, through `Repo.digest`. It is read-only: `lstat`, `realpath`, `open(O_RDONLY|O_NOFOLLOW)`, `fstat` and `read` on one descriptor, plus `node:crypto`.
+
+```json
+"rules": {
+  "schema": "wall-doctor/rules-manifest@1", "algorithm": "sha256", "complete": true, "omitted": 0,
+  "files": [
+    { "path": ".kiro/steering/tech.md", "origin": "steering", "bytes": 1834, "sha256": "<64 lowercase hex>" },
+    { "path": "AGENTS.md", "origin": "AGENTS.md", "bytes": 912, "sha256": "<hex>", "symlink": true },
+    { "path": ".kiro/steering/x.md", "origin": "steering", "unreadable": "outside-root" }
+  ]
+}
+```
+
+- **Raw bytes.** The hash and the size come from the file's raw bytes on the same descriptor, never from `Repo.read()` text (that text has the BOM stripped and invalid UTF-8 replaced). So **a CRLF/LF conversion or an added or removed BOM counts as `changed`**. That is factually true, and it also means a Windows checkout of the same commit hashes differently from a Linux one.
+- **Entries.** Each entry has a strict key set: `path`, `origin`, then either `bytes` + `sha256` (+ `symlink: true`) or `unreadable`. Unknown keys reject the whole manifest, so a tampered record carrying `content` is skipped and never displayed. `files` is sorted by path in code-unit order.
+- **Paths.** Repo-relative POSIX paths: no leading `/`, no empty, `.` or `..` segment, at most 512 characters, and no C0/C1 control or bidi characters. A candidate whose name breaks this rule is not listed. It is counted in `omitted` instead, with `complete: false`.
+- **Symlinks.** An in-root link is hashed over its target's bytes and carries `symlink: true`. A link whose real path leaves the target's real root is `unreadable: "outside-root"`, with no size and no hash: a hash of a short outside file could be confirmed offline.
+- **Unreadable files.** `not-regular` is a directory, FIFO or other non-regular file named like a rule file. `io-error` covers files that cannot be resolved, opened or read. Neither ever fails the record.
+- **Caps.** At most 500 files (`MAX_RULE_FILES`); beyond that, `complete: false` and `omitted` counts the rest. A record that would be over 256 KiB is written with a degraded manifest (above). A capture that throws leaves the key out: absent means "not recorded", while `files: []` means "observed, no rule files", which is a real baseline.
+- **Timing.** The manifest is taken as of recording, just after the diagnosis, not in the same pass. A file edited between the two reads can make them disagree.
+
+### The derivation (`deriveRulesObservation`, run by `listCheckins`)
+
+It reads all records of a project in file-name order (never `recordedAt`, so a clock step on write can misplace a change; this is accepted).
+
+- **Baseline.** Records without a manifest are not observations. The baseline is the first record with one, and `observedSince` is its `diagnosis.generatedAt`. It is neither the first record's date nor the watch registry's `addedAt`.
+- **Events.** For each consecutive pair of manifests, with `seenAt` set to the later record's `generatedAt`:
+  - **added**: a path that was not known before. This is only reported once some earlier manifest in the chain was complete; before that, the path may just have been omitted.
+  - **removed**: a known path the later manifest does not list. This is only reported when that manifest is complete.
+  - **changed**: the same path, both hashed, with a different `sha256`. A size difference alone never counts.
+- **Unreadable entries.** An unreadable entry keeps the path known and carries its last known hash forward. It is never reported as changed or removed.
+- **Resolution.** The check-in cadence sets what can be seen. Add-then-delete within one week leaves no trace, and two edits show as one `changed`.
+- **Renames.** A rename appears as `removed` + `added`. A case-only rename on a case-insensitive filesystem may show either way. Renames are not detected from hashes.
+- **Schema versions.** Only manifests with the baseline's schema are compared. The first record with another schema ends the comparison (`definitionChangedAt`), and is never read as adds and removes.
+- **`incomplete`.** Set when a compared manifest was incomplete or had unreadable entries, when the history was longer than the 520 records read, or when the schema changed.
+
+The observation, one per project in the listing's `rules` field (never the manifests):
+
+```json
+{ "projectKey": "…", "manifestSchema": "wall-doctor/rules-manifest@1", "observedSince": "…", "lastAt": "…",
+  "observations": 7, "ruleFiles": 4, "events": [{ "path": "CLAUDE.md", "change": "added", "seenAt": "…" }],
+  "eventsOmitted": 0, "incomplete": false, "definitionChangedAt": null }
+```
+
+`events` are oldest first and capped at 20, with the newest kept and `eventsOmitted` counting the rest. `ruleFiles` is the count (listed plus omitted) in the last compared manifest.
+
+### On the page
+
+- **Parsing.** `parseCheckinListLine` validates `rules` strictly as a whole, and an invalid observation rejects the line. An envelope without `rules` (an older CLI) still parses, with no observations.
+- **Cache.** The observations are cached under `kiro-crew-aidlc-wall-doctor.rules.v1`, next to the ledger, and re-validated on load. Each adopted listing replaces them wholesale, because core saw the whole inbox. Delete (`dropProject`) clears the project's observation together with its ledger entries.
+- **The line.** `rulesSinceLine` in `ui/src/recorded-results.ts` builds it, and it is shown in the Bot check-in history panel of the check-in view and of the imported project's recorded result:
+
+  `Rules since observation start (2026-11-22): CLAUDE.md added (first seen in the 2026-11-29 check-in). Rule files in the 2026-12-13 check-in: 4.`
+
+  - It names the observation start, because nothing is claimed about the time before it.
+  - A date is the check-in that first showed a change, not when the change was made.
+  - It lists the latest event per file, newest first, with at most 3 files and then "and N more".
+  - With no events it says "no differences between check-ins", which is weaker than "no changes".
+  - It adds a sentence for left-out events, for a definition change, and for an incomplete observation.
+  - It never shows a hash and never judges the rules.
+- **Writers.** Only the Bot's `record-checkin` writes manifests. Panel Live diagnoses never write check-in records and never feed the observation.
 
 ## Still open
 

@@ -20,6 +20,7 @@
 
 import type { CheckinEntry } from "./checkins.ts";
 import { IMPORTS_DIR_NAME } from "./imports-area.ts";
+import type { RulesObservation } from "./rules-manifest.ts";
 import {
   targetName,
   type LiveDiagnosis,
@@ -110,6 +111,63 @@ export function checkinProjects(
 export function checkinLabel(e: CheckinEntry): string {
   const date = dateOf(e.diagnosis.generatedAt);
   return `${e.diagnosis.targetName} · Bot check-in${date ? ` · ${date}` : ""}`;
+}
+
+// --- Rules since observation start (Issue #121) --------------------------------
+
+/** At most this many files are named in the rules line; the rest are "and N more". */
+export const RULES_LINE_MAX_FILES = 3;
+
+/**
+ * The one factual line about a project's rule files, from its rules
+ * observation (derived in core over the whole inbox). It names the
+ * observation start, because nothing is claimed about the time before it;
+ * dates are the check-ins where a change was first seen, not when it was
+ * made. Latest event per file, newest first, at most RULES_LINE_MAX_FILES
+ * files; the rule-file count of the last compared check-in; and what the
+ * observation could not see. File names only, never a hash.
+ */
+export function rulesSinceLine(o: RulesObservation): string {
+  const day = (iso: string) => iso.slice(0, 10);
+  const latest = new Map<string, RulesObservation["events"][number]>();
+  for (const e of o.events) latest.set(e.path, e);
+  const files = [...latest.values()].sort((a, b) =>
+    a.seenAt < b.seenAt
+      ? 1
+      : a.seenAt > b.seenAt
+        ? -1
+        : a.path < b.path
+          ? -1
+          : a.path > b.path
+            ? 1
+            : 0,
+  );
+  const named = files
+    .slice(0, RULES_LINE_MAX_FILES)
+    .map(
+      (e) =>
+        `${e.path} ${e.change} (first seen in the ${day(e.seenAt)} check-in)`,
+    );
+  const more = files.length - named.length;
+  const body =
+    named.length === 0
+      ? "no differences between check-ins"
+      : [...named, ...(more > 0 ? [`and ${more} more`] : [])].join("; ");
+  const parts = [
+    `Rules since observation start (${day(o.observedSince)}): ${body}.`,
+    `Rule files in the ${day(o.lastAt)} check-in: ${o.ruleFiles}.`,
+  ];
+  if (o.eventsOmitted > 0)
+    parts.push(`${o.eventsOmitted} older change(s) not listed.`);
+  if (o.definitionChangedAt !== null)
+    parts.push(
+      `The rule-file definition changed in the ${day(o.definitionChangedAt)} check-in; later check-ins are not compared.`,
+    );
+  if (o.incomplete)
+    parts.push(
+      "Incomplete: some rule files could not be read, were over the cap, or older check-ins were not read, so not every change is shown.",
+    );
+  return parts.join(" ");
 }
 
 // --- The options -----------------------------------------------------------------

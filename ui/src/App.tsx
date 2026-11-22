@@ -66,10 +66,16 @@ import {
   recordedImports,
   recordedOptions,
   resolveSelection,
+  rulesSinceLine,
   type RecordedImport,
   type RecordedOption,
 } from "./recorded-results";
 import { storageLedgerStore, type CheckinEntry } from "./checkins";
+import {
+  rulesOf,
+  storageRulesStore,
+  type RulesObservation,
+} from "./rules-manifest";
 import {
   afterRemoval,
   createBotWatch,
@@ -1211,6 +1217,7 @@ function useBotWatch(): { bot: BotWatch; state: BotWatchState } {
     createBotWatch({
       gateway: api ? createGateway(api) : null,
       ledger: storageLedgerStore(storageOrNull()),
+      rules: storageRulesStore(storageOrNull()),
     }),
   );
   const state = useSyncExternalStore(bot.subscribe, bot.getState, bot.getState);
@@ -2210,13 +2217,19 @@ function RegisterOffer({
   );
 }
 
-/** A project's Bot check-ins in the ledger (date + verdict), each selectable read-only. */
+/**
+ * A project's Bot check-ins in the ledger (date + verdict), each selectable
+ * read-only, under the project's rules line (Issue 121) when the adopted
+ * listing had an observation for it.
+ */
 function CheckinHistory({
   history,
+  rules,
   currentId,
   onSelect,
 }: {
   history: CheckinEntry[];
+  rules?: RulesObservation;
   currentId?: string;
   onSelect: (id: string) => void;
 }) {
@@ -2224,6 +2237,14 @@ function CheckinHistory({
   return (
     <Panel style={{ marginBottom: 16 }}>
       <Label>Bot check-in history ({history.length})</Label>
+      {rules && (
+        <p
+          data-testid="rules-since"
+          style={{ margin: "0 0 8px", fontSize: 13, lineHeight: 1.5 }}
+        >
+          {rulesSinceLine(rules)}
+        </p>
+      )}
       <ul
         data-testid="checkin-history"
         style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 2 }}
@@ -3980,11 +4001,13 @@ function RecordedPulldown({
 function CheckinView({
   entry,
   history,
+  rules,
   lt,
   onSelect,
 }: {
   entry: CheckinEntry;
   history: CheckinEntry[];
+  rules?: RulesObservation;
   lt: LiveProps;
   onSelect: (id: string) => void;
 }) {
@@ -4005,6 +4028,7 @@ function CheckinView({
       </Muted>
       <CheckinHistory
         history={history}
+        rules={rules}
         currentId={entry.id}
         onSelect={onSelect}
       />
@@ -4055,7 +4079,11 @@ function RecordedImportView({
         from the Live session button; Discard there removes this record.
       </Muted>
       <RegisterOffer bp={bp} recorded={r} />
-      <CheckinHistory history={history} onSelect={onSelect} />
+      <CheckinHistory
+        history={history}
+        rules={rulesOf(bp.state.rules, key)}
+        onSelect={onSelect}
+      />
       <LiveDiagnosisHero v={v} lt={lt} />
       <ImportBotControls bp={bp} name={r.name} path={r.path} />
     </div>
@@ -4177,6 +4205,7 @@ export default function WallDoctor() {
             key={sel.entry.id}
             entry={sel.entry}
             history={sel.history}
+            rules={rulesOf(bw.state.rules, sel.entry.projectKey)}
             lt={lt}
             onSelect={setId}
           />

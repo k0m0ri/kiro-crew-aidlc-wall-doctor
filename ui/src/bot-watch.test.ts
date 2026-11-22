@@ -12,6 +12,7 @@ import {
   type CheckinEntry,
 } from "./checkins.ts";
 import { DIAGNOSIS_SCHEMA, type LiveDiagnosis } from "./live-treatment.ts";
+import { memoryRulesStore } from "./rules-manifest.ts";
 import {
   CHECKIN_LIST_SLOT_PREFIX,
   PINNED_DONE_REPLY,
@@ -958,4 +959,95 @@ test("Delete is held back while the live session works on that project, and offe
   // Another project, or no session: never held back.
   assert.equal(liveDeleteBlock(base, `${AREA}/keep-0000aaaa`), null);
   assert.equal(liveDeleteBlock({ ...base, phase: "idle" }, IMPORT), null);
+});
+
+// --- Rules observations (Issue #121) ---------------------------------------------
+
+const obs = (projectKey: string, n: number) => ({
+  projectKey,
+  manifestSchema: "wall-doctor/rules-manifest@1" as const,
+  observedSince: "2026-11-02T00:00:00.000Z",
+  lastAt: "2026-11-23T00:01:00.000Z",
+  observations: 4,
+  ruleFiles: n,
+  events: [
+    {
+      path: "CLAUDE.md",
+      change: "added" as const,
+      seenAt: "2026-11-09T00:00:00.000Z",
+    },
+  ],
+  eventsOmitted: 0,
+  incomplete: false,
+  definitionChangedAt: null,
+});
+const OTHER_KEY = "users-u-muse-dead-memo-cli-0a1b2c3d";
+
+function botWithRules() {
+  const h = harness();
+  const ledger = memoryLedgerStore();
+  const rules = memoryRulesStore();
+  const b = createBotWatch({
+    gateway: createGateway(h.api),
+    ledger,
+    rules,
+    now: tick,
+  });
+  return { h, b, ledger, rules };
+}
+
+const listingWith = (rules: ReturnType<typeof obs>[]) => (nonce: string) =>
+  checkinListLine(
+    {
+      area: INBOX,
+      exists: true,
+      entries: [record(KEY, IMPORT, "2026-11-23T00:01:00.000Z")] as never,
+      skipped: { invalid: 0, symlink: 0, oversized: 0 },
+      omitted: 0,
+      rules,
+    },
+    nonce,
+  );
+
+test("rules observations: reattach reads their cache; each adopted listing replaces them wholesale and saves", async () => {
+  const { h, b, rules } = botWithRules();
+  rules.save([obs(OTHER_KEY, 1)]);
+  b.reattach();
+  assert.deepEqual(b.getState().rules, [obs(OTHER_KEY, 1)]);
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    listingWith([obs(KEY, 2), obs(OTHER_KEY, 3)]),
+  );
+  assert.deepEqual(b.getState().rules, [obs(KEY, 2), obs(OTHER_KEY, 3)]);
+  assert.deepEqual(rules.load(), [obs(KEY, 2), obs(OTHER_KEY, 3)]);
+  // A later listing replaces them (core saw the whole inbox); none are merged in.
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    listingWith([obs(KEY, 5)]),
+  );
+  assert.deepEqual(b.getState().rules, [obs(KEY, 5)]);
+  assert.deepEqual(rules.load(), [obs(KEY, 5)]);
+  // The ledger is adopted as before, independently of the observations.
+  assert.equal(b.getState().ledger.length, 1);
+});
+
+test("rules observations: Delete (dropProject) clears the project's observation from the page and its cache", async () => {
+  const { h, b, rules } = botWithRules();
+  rules.save([obs(KEY, 2), obs(OTHER_KEY, 3)]);
+  b.reattach();
+  await runThrough(
+    h,
+    b,
+    "remove",
+    () => b.remove(APP, IMPORT),
+    (nonce) => removeImportLine(removed(null), nonce),
+  );
+  assert.deepEqual(b.getState().rules, [obs(OTHER_KEY, 3)]);
+  assert.deepEqual(rules.load(), [obs(OTHER_KEY, 3)]);
 });

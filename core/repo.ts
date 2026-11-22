@@ -4,8 +4,33 @@
  * This is the ONLY module in core/ that touches the target repo's filesystem,
  * and it imports read functions only (no write/mkdir/rm/rename).
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
+
+/**
+ * A rule file's raw-byte digest (Issue #121), or why it has none:
+ * - `outside-root`: its real path leaves the repo's real root (a symlink out
+ *   of the target); nothing about it is read, sized or hashed;
+ * - `not-regular`: not a regular file (a directory, FIFO, socket, device);
+ * - `io-error`: it could not be resolved, opened or read (a dangling link,
+ *   EACCES, deleted mid-scan).
+ */
+export type FileDigest =
+  | { ok: true; bytes: number; sha256: string; symlink: boolean }
+  | { ok: false; reason: "outside-root" | "io-error" | "not-regular" };
 
 export interface Repo {
   /** Absolute path of the target repo root. */
@@ -20,7 +45,22 @@ export interface Repo {
   list(rel: string): string[];
   /** All files below rel (posix relative paths, sorted). Skips .git / node_modules. */
   walk(rel: string): string[];
+  /**
+   * Like walk, but never descends into a symlinked directory below rel (rel
+   * itself is resolved as walk does). Every other entry that resolves is
+   * listed, whatever its type: regular files, symlinks to non-directories,
+   * FIFOs. Dangling symlinks are left out. Skips .git / node_modules.
+   */
+  walkNoFollow(rel: string): string[];
+  /**
+   * SHA-256 and size of the raw bytes of rel, streamed over one descriptor
+   * (never the text read() returns). The real path must stay inside the
+   * repo's real root, otherwise nothing is read.
+   */
+  digest(rel: string): FileDigest;
 }
+
+const DIGEST_CHUNK = 64 * 1024;
 
 const SKIP_DIRS = new Set([".git", "node_modules"]);
 
@@ -66,6 +106,85 @@ export function openRepo(rootPath: string): Repo {
     if (isDir(rel)) visit(rel);
     return out;
   };
+  const walkNoFollow = (rel: string): string[] => {
+    const out: string[] = [];
+    const visit = (dir: string): void => {
+      for (const name of list(dir)) {
+        const child = dir === "" ? name : `${dir}/${name}`;
+        let st;
+        try {
+          st = lstatSync(abs(root, child));
+        } catch {
+          continue;
+        }
+        if (st.isDirectory()) {
+          if (!SKIP_DIRS.has(name)) visit(child);
+        } else if (st.isSymbolicLink()) {
+          // A link to a directory is never descended into (no loops, no
+          // fan-out); a dangling link has nothing to list.
+          try {
+            if (!statSync(abs(root, child)).isDirectory()) out.push(child);
+          } catch {
+            // dangling
+          }
+        } else {
+          out.push(child);
+        }
+      }
+    };
+    if (isDir(rel)) visit(rel);
+    return out;
+  };
+  let realRoot: string | undefined;
+  const digest = (rel: string): FileDigest => {
+    const p = abs(root, rel);
+    let symlink: boolean;
+    let real: string;
+    try {
+      symlink = lstatSync(p).isSymbolicLink();
+      realRoot ??= realpathSync(root);
+      real = realpathSync(p);
+    } catch {
+      return { ok: false, reason: "io-error" };
+    }
+    const inside = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    if (!real.startsWith(inside)) return { ok: false, reason: "outside-root" };
+    try {
+      // Checked before opening: opening a FIFO for reading would block.
+      if (!statSync(real).isFile()) return { ok: false, reason: "not-regular" };
+    } catch {
+      return { ok: false, reason: "io-error" };
+    }
+    let fd: number;
+    try {
+      fd = openSync(
+        real,
+        constants.O_RDONLY |
+          (constants.O_NOFOLLOW ?? 0) |
+          (constants.O_NONBLOCK ?? 0),
+      );
+    } catch {
+      return { ok: false, reason: "io-error" };
+    }
+    try {
+      // The size and the hash come from the same descriptor.
+      if (!fstatSync(fd).isFile()) return { ok: false, reason: "not-regular" };
+      const h = createHash("sha256");
+      const buf = Buffer.alloc(DIGEST_CHUNK);
+      let bytes = 0;
+      for (;;) {
+        const n = readSync(fd, buf, 0, buf.length, null);
+        if (n === 0) break;
+        h.update(buf.subarray(0, n));
+        bytes += n;
+      }
+      return { ok: true, bytes, sha256: h.digest("hex"), symlink };
+    } catch {
+      return { ok: false, reason: "io-error" };
+    } finally {
+      closeSync(fd);
+    }
+  };
   return {
     root,
     name: basename(root),
@@ -81,6 +200,8 @@ export function openRepo(rootPath: string): Repo {
     },
     list,
     walk,
+    walkNoFollow,
+    digest,
   };
 }
 
