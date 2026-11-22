@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DATASETS } from "./data/dashboard-data.ts";
+import { DATASETS, EXPERIMENTS } from "./data/dashboard-data.ts";
 import type { LiveResult, TreatmentResult } from "./live-treatment.ts";
 import {
   ADOPTION_VERDICT_VIEW,
   DIRECTION_TONE,
+  EXPERIMENT_VERDICT_VIEW,
   NO_VALUE,
   REFERENCE_SOURCE,
   TRUST_KEYS,
@@ -20,6 +21,7 @@ import {
   evidenceLocation,
   exitDirection,
   numericDelta,
+  observationView,
   outOfScopeCount,
   scoreBarLabel,
   scoreDirection,
@@ -33,8 +35,13 @@ import {
   BARRIER_KINDS,
   BARRIER_RESULT_SCHEMA,
   DISPLAY_CLASS_KEYS,
+  EXPERIMENT_VERDICTS,
 } from "./data/types.ts";
-import type { BarrierCounts, RecordedBarriers } from "./data/types.ts";
+import type {
+  BarrierCounts,
+  ExperimentRecord,
+  RecordedBarriers,
+} from "./data/types.ts";
 import {
   AIDLC_BASELINE_VERSION,
   BARRIER_KINDS as CORE_BARRIER_KINDS,
@@ -529,5 +536,149 @@ test("App.tsx uses theme tokens only: no color literals, no round charts", () =>
   assert.match(
     src,
     /import \{[^}]*\bPageHeader\b[^}]*\bStatCard\b[^}]*\} from "@kirocrew\/app-sdk\/ui"/,
+  );
+});
+
+// --- Harness observation (Issue #100) ---------------------------------------
+
+const recordedExperiment = (): ExperimentRecord =>
+  JSON.parse(
+    readFileSync(
+      new URL("./data/experiments/harness-observation.json", import.meta.url),
+      "utf8",
+    ),
+  ) as ExperimentRecord;
+
+test("the generated EXPERIMENTS are the committed record, unchanged", () => {
+  assert.deepEqual(EXPERIMENTS, [recordedExperiment()]);
+});
+
+test("experiment verdict view covers the three values with distinct tones", () => {
+  assert.deepEqual(
+    Object.keys(EXPERIMENT_VERDICT_VIEW).sort(),
+    [...EXPERIMENT_VERDICTS].sort(),
+  );
+  const tones = EXPERIMENT_VERDICTS.map((k) => EXPERIMENT_VERDICT_VIEW[k].tone);
+  assert.equal(new Set(tones).size, 3);
+  assert.equal(EXPERIMENT_VERDICT_VIEW.working.tone, "green");
+});
+
+test("observation view shows the committed record as recorded", () => {
+  const e = recordedExperiment();
+  const v = observationView(EXPERIMENTS[0] as ExperimentRecord);
+  assert.equal(v.experimentId, "exp-001-output-via-report");
+  assert.deepEqual(v.rule, e.rule);
+  assert.equal(v.rule.checkerId, "output-via-report");
+  assert.equal(
+    v.rule.placedIn,
+    "AI-DLC memory layer (aidlc/spaces/default/memory/project.md)",
+  );
+  assert.equal(v.frozenAt, "2026-11-22T08:54:20Z");
+  assert.equal(v.harnessHash, e.context.harnessHash);
+  assert.equal(v.harnessHashShort, "f58646116739");
+  assert.deepEqual(
+    v.rows.map((r) => [
+      r.label,
+      r.opportunities,
+      r.violations,
+      r.complianceRate,
+      r.measuredRetrospectively,
+    ]),
+    [
+      ["Baseline", "9", "9", "0", "yes"],
+      ["Post-change", "16", "0", "1", "no"],
+    ],
+  );
+  assert.deepEqual(
+    v.rows.map((r) => r.perFile.map((f) => f.path)),
+    [
+      ["src/cli.ts", "src/indexer.ts", "src/parser.ts", "src/searcher.ts"],
+      ["src/cli.ts", "src/stats.ts"],
+    ],
+  );
+  assert.deepEqual(v.rows[1]?.perFile[0], {
+    path: "src/cli.ts",
+    opportunities: "16",
+    violations: "0",
+  });
+  assert.equal(v.verdict.value, "working");
+  assert.equal(v.verdict.label, "Working");
+  // The reason (with its caveat) and the honesty note are shown in full.
+  assert.equal(v.verdict.reason, e.verdict.reason);
+  assert.match(v.verdict.reason, /Caveat: the drop is not new-code-only\./);
+  assert.equal(v.honestyNote, e.honestyNote);
+  assert.match(v.honestyNote, /measured retrospectively/);
+  assert.match(v.provenance, /exp-001-output-via-report/);
+  assert.match(v.provenance, /AI-DLC 2\.11\.4, harness kiro/);
+});
+
+test("observation view never recomputes the verdict or rounds a number", () => {
+  const e = recordedExperiment();
+  // Numbers that would contradict the verdict: the recorded value still wins.
+  e.postChange.violations = 16;
+  e.postChange.complianceRate = 0.123456789;
+  const v = observationView(e);
+  assert.equal(v.verdict.value, "working");
+  assert.equal(v.verdict.label, "Working");
+  assert.equal(v.rows[1]?.complianceRate, "0.123456789");
+  assert.equal(v.rows[1]?.violations, "16");
+});
+
+test("App.tsx mounts the Harness observation section and renders every recorded part", () => {
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  const body = (name: string): string => {
+    const at = src.slice(src.indexOf(`function ${name}`));
+    return at.slice(0, at.indexOf("\nfunction "));
+  };
+  const app = body("WallDoctor");
+  assert.match(
+    app,
+    /<HarnessObservationSection experiments=\{EXPERIMENTS\} \/>/,
+  );
+  // Mounted once, outside the per-dataset block: the record is not a dataset.
+  assert.ok(app.indexOf("<HarnessObservationSection") > app.indexOf("</div>"));
+  const section = body("HarnessObservationSection");
+  assert.match(section, /title="Harness observation \(recorded experiment\)"/);
+  const future = section.replace(/\s+/g, " ");
+  for (const w of [
+    "Future work",
+    "repeated observation",
+    "probe tasks",
+    "sampled agent evaluation",
+  ])
+    assert.ok(future.includes(w), `future-work line lacks "${w}"`);
+  const rec = body("ObservationRecord");
+  for (const field of [
+    "v.rule.text",
+    "v.rule.placedIn",
+    "v.rule.checkerId",
+    "v.frozenAt",
+    "v.harnessHashShort",
+    "r.opportunities",
+    "r.violations",
+    "r.complianceRate",
+    "r.measuredRetrospectively",
+    "f.path",
+    "f.opportunities",
+    "f.violations",
+    "v.verdict.label",
+    "v.verdict.reason",
+    "v.honestyNote",
+    "v.provenance",
+  ])
+    assert.ok(
+      rec.includes(`{${field}}`),
+      `ObservationRecord does not render ${field}`,
+    );
+  assert.match(rec, /<TrustBadge trust="recorded" \/>/);
+  assert.match(
+    rec.replace(/\s+/g, " "),
+    /Small-n demonstration of the mechanism: one rule, one toy project/,
+  );
+  // The record reaches the markup only through observationView (formatting only).
+  assert.deepEqual(
+    [...new Set(rec.match(/\be\.\w+/g) ?? [])],
+    [],
+    "ObservationRecord must not read the record directly",
   );
 });

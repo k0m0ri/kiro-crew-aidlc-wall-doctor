@@ -6,6 +6,8 @@ import type {
   AdoptionVerdictKey,
   Dataset,
   DisplayClassKey,
+  ExperimentRecord,
+  ExperimentVerdictValue,
   FindingDetail,
   FindingEvidence,
   RecordedAdoptionVerdicts,
@@ -646,5 +648,92 @@ export function liveAdoptionView(
       assets: u.assets,
     })),
     counts: d.counts,
+  };
+}
+
+// --- Harness observation (Issue #100) ---------------------------------------
+
+/**
+ * Each recorded experiment verdict reads the same without color. The label is
+ * looked up from the recorded value; nothing here derives a verdict.
+ */
+export const EXPERIMENT_VERDICT_VIEW: Record<
+  ExperimentVerdictValue,
+  { label: string; symbol: string; tone: Tone }
+> = {
+  working: { label: "Working", symbol: "✓", tone: "green" },
+  "not-working": { label: "Not working", symbol: "✕", tone: "red" },
+  undetermined: { label: "Undetermined", symbol: "?", tone: "gray" },
+};
+
+/** One measurement row, every value printed as recorded (no rounding). */
+export interface ObservationRow {
+  key: "baseline" | "postChange";
+  label: string;
+  opportunities: string;
+  violations: string;
+  complianceRate: string;
+  measuredRetrospectively: string;
+  perFile: { path: string; opportunities: string; violations: string }[];
+}
+
+export interface ObservationView {
+  experimentId: string;
+  rule: ExperimentRecord["rule"];
+  frozenAt: string;
+  harnessHash: string;
+  harnessHashShort: string;
+  provenance: string;
+  rows: ObservationRow[];
+  verdict: {
+    value: ExperimentVerdictValue;
+    label: string;
+    symbol: string;
+    tone: Tone;
+    reason: string;
+    computedAt: string;
+  };
+  honestyNote: string;
+}
+
+const OBSERVATION_ROW_LABEL: Record<ObservationRow["key"], string> = {
+  baseline: "Baseline",
+  postChange: "Post-change",
+};
+
+/** Formats a recorded experiment for the dashboard. It formats only. */
+export function observationView(e: ExperimentRecord): ObservationView {
+  const row = (key: ObservationRow["key"]): ObservationRow => {
+    const m = e[key];
+    return {
+      key,
+      label: OBSERVATION_ROW_LABEL[key],
+      opportunities: String(m.opportunities),
+      violations: String(m.violations),
+      complianceRate: String(m.complianceRate),
+      measuredRetrospectively: m.measuredRetrospectively ? "yes" : "no",
+      perFile: m.perFile.map((f) => ({
+        path: f.path,
+        opportunities: String(f.opportunities),
+        violations: String(f.violations),
+      })),
+    };
+  };
+  const c = e.context;
+  return {
+    experimentId: e.experimentId,
+    rule: e.rule,
+    frozenAt: e.frozenAt,
+    harnessHash: c.harnessHash,
+    harnessHashShort: c.harnessHash.slice(0, 12),
+    provenance: `recorded experiment ${e.experimentId} · ${c.project} · AI-DLC ${c.aidlcVersion}, harness ${c.harness} · model ${c.model} · verdict computed ${e.verdict.computedAt}`,
+    rows: [row("baseline"), row("postChange")],
+    verdict: {
+      value: e.verdict.value,
+      ...EXPERIMENT_VERDICT_VIEW[e.verdict.value],
+      reason: e.verdict.reason,
+      computedAt: e.verdict.computedAt,
+    },
+    honestyNote: e.honestyNote,
   };
 }

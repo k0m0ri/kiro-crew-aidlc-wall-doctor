@@ -332,3 +332,56 @@ export const DISPLAY_CLASS_LABELS: Record<DisplayClassKey, string> = {
   manual: "Manual work",
   discard: "Discard",
 };
+
+// ---------------------------------------------------------------------------
+// Harness observation (Issue #100): a recorded rule-effect experiment.
+// Mirrors ui/src/data/experiments/*.json, the experiment record of a run made
+// outside the app; checked by scripts/experiment-record.ts.
+// ---------------------------------------------------------------------------
+
+export const EXPERIMENT_VERDICTS = [
+  "working",
+  "not-working",
+  "undetermined",
+] as const;
+export type ExperimentVerdictValue = (typeof EXPERIMENT_VERDICTS)[number];
+
+/** Output call sites (opportunities) and rule violations in one file. */
+export interface ObservationFile {
+  path: string;
+  opportunities: number;
+  violations: number;
+}
+
+/** One measurement of the code against the rule's deterministic checker. */
+export interface ObservationMeasurement {
+  opportunities: number;
+  violations: number;
+  /** As recorded: 1 - violations / opportunities, or 0 when there are none. */
+  complianceRate: number;
+  /** True when the code predates the rule and was measured afterwards. */
+  measuredRetrospectively: boolean;
+  perFile: ObservationFile[];
+}
+
+export interface ExperimentRecord {
+  experimentId: string;
+  rule: { checkerId: string; text: string; placedIn: string };
+  context: {
+    project: string;
+    aidlcVersion: string;
+    harness: string;
+    model: string;
+    /** sha256 (hex) of the harness at the freeze. */
+    harnessHash: string;
+  };
+  frozenAt: string;
+  baseline: ObservationMeasurement;
+  postChange: ObservationMeasurement;
+  verdict: {
+    value: ExperimentVerdictValue;
+    reason: string;
+    computedAt: string;
+  };
+  honestyNote: string;
+}

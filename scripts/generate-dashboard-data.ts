@@ -1,9 +1,12 @@
-// Generates ui/src/data/dashboard-data.ts from ui/src/data/snapshots/*.json.
+// Generates ui/src/data/dashboard-data.ts from ui/src/data/snapshots/*.json
+// and the recorded experiments in ui/src/data/experiments/*.json.
 // Usage: npm run generate:dashboard-data [-- --check]
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format } from "prettier";
+import { experimentsOf, readExperiments } from "./experiment-record.ts";
+import type { RawExperiment } from "./experiment-record.ts";
 import type { Snapshot } from "./snapshot.ts";
 import { datasetOf, treatmentRecordProblems } from "./treatment-record.ts";
 
@@ -27,17 +30,21 @@ export function readSnapshots(dir: string = SNAPSHOT_DIR): Snapshot[] {
 }
 
 const HEADER = `// GENERATED — do not edit.
-// Source: ui/src/data/snapshots/*.json (engine output + provenance).
+// Source: ui/src/data/snapshots/*.json (engine output + provenance) and
+// ui/src/data/experiments/*.json (recorded harness-observation experiments).
 // Regenerate with \`npm run generate:dashboard-data\`; a test fails if this
 // file differs from what the generator produces.
 `;
 
 /**
- * Pure: snapshots in, formatted file text out. Throws when a recorded
- * post-treatment adoption block is malformed (so `--verify` fails too).
+ * Pure: snapshots and experiment records in, formatted file text out. Throws
+ * when a recorded post-treatment adoption block or an experiment record is
+ * malformed (so `--verify` fails too). The experiments default to the
+ * committed records.
  */
 export async function renderDashboardData(
   snapshots: Snapshot[],
+  experiments: readonly RawExperiment[] = readExperiments(),
 ): Promise<string> {
   const problems = treatmentRecordProblems(snapshots);
   if (problems.length > 0)
@@ -45,10 +52,14 @@ export async function renderDashboardData(
       `treatment record check failed:\n${problems.map((x) => `- ${x}`).join("\n")}`,
     );
   const datasets = snapshots.map(datasetOf);
+  const records = experimentsOf(experiments);
   const src = `${HEADER}
-import type { Dataset } from "./types";
+import type { Dataset, ExperimentRecord } from "./types";
 
 export const DATASETS: Dataset[] = ${JSON.stringify(datasets, null, 2)};
+
+/** Recorded harness-observation experiments, passed through as recorded. */
+export const EXPERIMENTS: ExperimentRecord[] = ${JSON.stringify(records, null, 2)};
 `;
   return format(src, { parser: "typescript" });
 }
