@@ -26,6 +26,12 @@ export function createInvoice(
   const { discountPercent = 0, taxRate = 0.2, sequence = 1 } = options;
   if (!customerId) throw new ValidationError("customerId is required");
   if (lines.length === 0) throw new ValidationError("an invoice needs at least one line");
+  if (!(Number.isFinite(taxRate) && taxRate >= 0)) {
+    throw new ValidationError("taxRate must be a finite number >= 0", { taxRate });
+  }
+  if (!Number.isInteger(sequence) || sequence <= 0) {
+    throw new ValidationError("sequence must be a positive integer", { sequence });
+  }
 
   const net = calculateOrderTotal(lines, discountPercent).total;
   const tax = Math.round(net * taxRate);
