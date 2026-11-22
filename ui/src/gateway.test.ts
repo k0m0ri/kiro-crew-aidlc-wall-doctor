@@ -107,6 +107,20 @@ test("the trusted tool_name wins over is_shell and the title", () => {
   assert.equal(classifyCommand(t[0]!.tool, t[0]!.input, CFG).approvable, false);
 });
 
+test('Issue #94: tool_name "run_command" (KAS harness, device) keeps the exact dry run approvable', () => {
+  const p = decide([emittedRow({ tool_name: "run_command" })]);
+  assert.equal(p[0]!.tool, "run_command");
+  assert.equal(classifyCommand(p[0]!.tool, p[0]!.input, CFG).approvable, true);
+  // any other command under run_command is still refused
+  const o = decide([
+    emittedRow({
+      tool_name: "run_command",
+      tool_input: JSON.stringify({ command: "git push origin main" }),
+    }),
+  ]);
+  assert.equal(classifyCommand(o[0]!.tool, o[0]!.input, CFG).approvable, false);
+});
+
 test("input variants: object tool_input, `input`, `full_command`", () => {
   assert.equal(
     decide([emittedRow({ tool_input: { command: DRY } })])[0]!.input,
