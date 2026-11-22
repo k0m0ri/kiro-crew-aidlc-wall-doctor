@@ -45,6 +45,7 @@ import {
 import {
   applyPatientRequest,
   pickFromSelector,
+  requestAfterSelect,
   selectorImports,
   type PatientRequest,
 } from "./dataset-selector";
@@ -3049,6 +3050,11 @@ export default function WallDoctor() {
     (r: PatientRequest) => setPatientRequest((cur) => (cur === r ? null : cur)),
     [],
   );
+  // Leaving the Live entry drops a pick its panel has not taken yet.
+  const select = (next: string) => {
+    setPatientRequest((r) => requestAfterSelect(r, next));
+    setId(next);
+  };
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
   return (
@@ -3070,13 +3076,13 @@ export default function WallDoctor() {
             {DATASETS.map((x) => (
               <Btn
                 key={x.id}
-                onClick={() => setId(x.id)}
+                onClick={() => select(x.id)}
                 disabled={x.id === id}
               >
                 {x.tabLabel}
               </Btn>
             ))}
-            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
+            <Btn onClick={() => select(LIVE_ENTRY_ID)} disabled={onLive}>
               {liveView.tabLabel}
             </Btn>
             <SelectorImports

@@ -70,3 +70,16 @@ export function applyPatientRequest<C extends { target: string }>(
 ): C {
   return req ? { ...cfg, target: req.path } : cfg;
 }
+
+/**
+ * The pending patient request after switching the selection to `nextId`.
+ * Leaving the Live entry drops it: a pick the Live panel could not take yet
+ * (Gateway still checking or unavailable) must not apply on a later return and
+ * overwrite a path typed in the meantime.
+ */
+export function requestAfterSelect(
+  req: PatientRequest | null,
+  nextId: string,
+): PatientRequest | null {
+  return nextId === LIVE_ENTRY_ID ? req : null;
+}

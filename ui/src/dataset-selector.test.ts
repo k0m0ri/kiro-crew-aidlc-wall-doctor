@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   applyPatientRequest,
   pickFromSelector,
+  requestAfterSelect,
   selectorImports,
 } from "./dataset-selector.ts";
 import { pickerView, type ListState } from "./live-imports-list.ts";
@@ -91,6 +92,37 @@ test("the request sets the Live panel's patient field and keeps the other paths"
     copyDir: "/tmp/c",
   });
   assert.equal(applyPatientRequest(cfg, null), cfg);
+});
+
+test("leaving the Live entry drops a pending request, so it never applies on a later return", () => {
+  const pick = pickFromSelector(listed(["x"]), `${AREA}/x`, 1);
+  assert.ok(pick);
+  // Staying on (or re-selecting) the Live entry keeps the pick pending.
+  assert.equal(requestAfterSelect(pick.request, LIVE_ENTRY_ID), pick.request);
+  // The Gateway was still checking: the panel never took it. The user leaves...
+  const afterLeave = requestAfterSelect(pick.request, "dead-memo-cli");
+  assert.equal(afterLeave, null);
+  // ...types a path meanwhile, and returns: the stale pick does not overwrite it.
+  const typed = { appDir: "/w/app", target: "/typed/patient", copyDir: "/c" };
+  const back = requestAfterSelect(afterLeave, LIVE_ENTRY_ID);
+  assert.equal(back, null);
+  assert.equal(applyPatientRequest(typed, back).target, "/typed/patient");
+});
+
+test("App.tsx routes every dataset switch through requestAfterSelect", () => {
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  const top = src.slice(src.indexOf("export default function WallDoctor"));
+  assert.match(
+    top,
+    /const select = \(next: string\) => \{\s*setPatientRequest\(\(r\) => requestAfterSelect\(r, next\)\);\s*setId\(next\);/,
+  );
+  assert.match(top, /onClick=\{\(\) => select\(x\.id\)\}/);
+  assert.match(top, /onClick=\{\(\) => select\(LIVE_ENTRY_ID\)\}/);
+  // The only direct setId outside select() is the pick, which targets the Live entry.
+  assert.deepEqual(top.match(/setId\([^)]*\)/g), [
+    "setId(next)",
+    "setId(pick.id)",
+  ]);
 });
 
 test("the placeholder or a path not in the list picks nothing", () => {
