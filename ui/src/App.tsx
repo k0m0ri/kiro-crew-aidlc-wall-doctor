@@ -1788,7 +1788,13 @@ function DeltaCell({ row }: { row: DeltaRow }) {
   );
 }
 
-const GROUP_ORDER: DeltaGroup[] = ["live", "relayed", "record", "legacy"];
+const GROUP_ORDER: DeltaGroup[] = [
+  "live",
+  "relayed",
+  "record",
+  "barriers",
+  "legacy",
+];
 
 function DeltaTable({ rows }: { rows: DeltaRow[] }) {
   return (
@@ -1978,10 +1984,15 @@ function ResultSection({
       {rows.length > 0 && <DeltaTable rows={rows} />}
       {t && a && (
         <Muted>
-          Only the build and test exit codes are a measured pair inside the
-          treatment record. The legacy rows compare the current untreated
-          diagnosis with the recorded outcome. Axes not listed were not
-          re-measured. Exit codes: 0 is success, so a lower code is better.
+          Inside the treatment record, the build and test exit codes and, when
+          shown, the adoption barrier counts are pairs from the same run
+          (pristine copy → treated copy). Barrier counts come from re-running
+          the static diagnosis on the treated copy: they are provisional, and
+          AI-DLC itself was not run. A kind is listed when it is non-zero on
+          either side, and a lower count is better. The legacy rows compare the
+          current untreated diagnosis with the recorded outcome. Axes not listed
+          were not re-measured. Exit codes: 0 is success, so a lower code is
+          better.
         </Muted>
       )}
     </Section>

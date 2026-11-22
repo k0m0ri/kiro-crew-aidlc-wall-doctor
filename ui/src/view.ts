@@ -8,10 +8,16 @@ import type {
   DisplayClassKey,
   FindingDetail,
   FindingEvidence,
+  RecordedBarriers,
   Score,
   Verdict,
 } from "./data/types.ts";
-import { AXIS_KEYS, AXIS_LABELS, DISPLAY_CLASS_KEYS } from "./data/types.ts";
+import {
+  AXIS_KEYS,
+  AXIS_LABELS,
+  BARRIER_KINDS,
+  DISPLAY_CLASS_KEYS,
+} from "./data/types.ts";
 import {
   OPERATOR_LABEL,
   panelStatus,
@@ -272,7 +278,7 @@ export function numericDelta(before: unknown, after: unknown): string {
   return d > 0 ? `+${d}` : `−${Math.abs(d)}`;
 }
 
-export type DeltaGroup = "live" | "relayed" | "record" | "legacy";
+export type DeltaGroup = "live" | "relayed" | "record" | "barriers" | "legacy";
 
 /**
  * Source shown on a Results row: one of the three trust badges, or
@@ -306,6 +312,8 @@ export const DELTA_GROUP_TITLE: Record<DeltaGroup, string> = {
   live: "Live run on this page: pristine copy → treated copy",
   relayed: "Agent reply only: not measured",
   record: "Treatment record: recorded before → recorded after",
+  barriers:
+    "Treatment record: adoption barriers, diagnosis re-run on the treated copy (static, provisional)",
   legacy: "Legacy comparison (reference): current diagnosis → recorded outcome",
 };
 
@@ -381,6 +389,7 @@ export function deltaRows(
   rows.push(
     exitRow("record", "recorded", "test", a.test.before, a.test.after, p),
   );
+  rows.push(...barrierRows(t.barriers));
   rows.push({
     key: "legacy-death",
     group: "legacy",
@@ -416,6 +425,42 @@ export function deltaRows(
       provenance: lp,
     });
   return rows;
+}
+
+/**
+ * Barrier rows of the treatment record: one total row, then one row per kind
+ * that is non-zero on either side. Both sides come from the same treat run
+ * (pristine scratch copy → treated copy), so they are a recorded pair; the
+ * provenance names that run, not the snapshot. Lower is better.
+ */
+export function barrierRows(b: RecordedBarriers | undefined): DeltaRow[] {
+  if (!b) return [];
+  const m = b.measured;
+  const p = `treat run ${m.at} · applied ${m.applied.join(", ") || "none"} · engine ${m.engineCommit.slice(0, 7)} · target ${m.targetCommit.slice(0, 7)} · static probes, provisional · baseline AI-DLC ${b.baseline.version}, harness ${b.baseline.harness}`;
+  const row = (key: string, metric: string, before: number, after: number) => ({
+    key: `barriers-${key}`,
+    group: "barriers" as const,
+    metric,
+    source: "recorded" as const,
+    before: String(before),
+    after: String(after),
+    direction: countDirection(before, after),
+    delta: numericDelta(before, after),
+    provenance: p,
+  });
+  return [
+    row(
+      "total",
+      "Adoption barriers (provisional)",
+      b.before.total,
+      b.after.total,
+    ),
+    ...BARRIER_KINDS.filter(
+      (k) => b.before.byKind[k] !== 0 || b.after.byKind[k] !== 0,
+    ).map((k) =>
+      row(k, `${k} barriers`, b.before.byKind[k], b.after.byKind[k]),
+    ),
+  ];
 }
 
 // --- Score bars -----------------------------------------------------------
