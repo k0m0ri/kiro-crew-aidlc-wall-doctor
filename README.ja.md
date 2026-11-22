@@ -2,58 +2,15 @@
 
 [![CI](https://github.com/k0m0ri/kiro-crew-aidlc-wall-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/k0m0ri/kiro-crew-aidlc-wall-doctor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-> 既存プロジェクトへの AI-DLC v2 導入障壁ダッシュボード。既存ハーネス（Kiro SDD の spec、独自 steering、カスタムエージェント等）を読み取り、導入可否を判定し、資産ごとに分類して次のアクションを示します。
+> **このプロジェクトは AI-DLC v2 を導入すべきか。導入する前に何をしなければならないか。** Wall Doctor は既存プロジェクトのハーネス（Kiro SDD の spec、独自 steering、カスタムエージェント）を読み取り、導入障壁を測り、障壁そのものから導入可否を導き、資産ごとに次のアクションを示します。
 
-Kiro Crew アプリ。Kiroween 2026 応募作品（カテゴリ: Resurrection）。蘇生する対象はプロジェクトそのものではなく、時代遅れになった開発基盤（ハーネス）です。AI-DLC v2（[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)）へ進化させることで蘇らせます。
-
-## 現状
-
-| 項目                           | 状態                                                                                                                                                                |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 前提変更（AI-DLC v2 導入障壁） | 実装完了: 分類法（#54）、スナップショット再実測（#56）、`rewrite-steering-tech` が既存ルール行を保持（#57）、ダッシュボード再構成（#58）、提出向け文言の整備（#59） |
-| テスト                         | 293 件中 293 件成功（`npm test`）                                                                                                                                   |
-| データセット                   | 記録済み 4 件。うち 2 件に治療記録あり（[データセット](#データセット)参照）                                                                                         |
-| マージの判断材料               | CI の `gate` / `zizmor` ジョブと、統制役による生差分との照合レビュー                                                                                                |
-
-### 既知の問題
-
-- **Claude 自動レビューが失敗しています。** 2026-11-17 以降、`claude-review.yml` の実行が実行エラー（`is_error`）で繰り返し失敗し、レビュー出力が得られていません。解消するまでは、`gate` / `zizmor` の CI 結果と、統制役による生差分との照合レビューでマージを判断しています。
-- 原因は特定できていません。切り分けのため、Claude ワークフローのモデル指定を既定に戻す対応を PR #60 で行い、2026-11-17 に `main` へマージされました。revert 後に Claude レビューが正常に実行されるかは、まだ確認できていません。現時点では、マージ後の `claude-review.yml` の実行はありません。
-
-## 前提
-
-Wall Doctor は、既存プロジェクトを AI-DLC v2 へ載せ替える際の導入障壁を検出し、障壁から導入可否を判定し、資産ごとの分類と次のアクションを示します。判定は静的評価で**暫定（provisional）**です。基準は AI-DLC 2.11.4、導入先ハーネスは kiro です。対象のコード・build・test は実行せず、AI-DLC 自体も走らせていません。
-
-- **導入可否:** 導入可能 / 条件付き可能 / まだ無理 / 判定不能。
-- **資産の分類:** そのまま載る / 変換すれば載る / memory層へ移す / KBへ退避（参照のみ） / 手作業 / 破棄。
+Kiro Crew アプリ。Kiroween 2026 応募作品（カテゴリ: Resurrection）。蘇生する対象はプロジェクトではなく、時代遅れになった開発ハーネスです。AI-DLC v2（[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)）へ進化させることで蘇らせます。
 
 > この日本語版は補助版です。正本は英語の [README.md](./README.md) です。
 
-## できること
+<!-- デモ GIF / 動画: 撮影後にここへ挿入する。 -->
 
-1. **障壁検出** — 対象リポジトリに対する静的・読み取り専用のチェック。要件・spec（R1–R5）、steering とルート直下の `CLAUDE.md` / `AGENTS.md` の規約（C1–C4）、エージェントハーネス（H1–H5）、アーキテクチャ（A1–A4）。すべての所見に重大度と根拠（ファイルパスと抜粋）が付きます。所見が導入障壁の元になります。
-2. **導入評価** — 5 軸（規約の整備度、要件・specの規律、ハーネスの健全性、テスト基盤、レビュー体制）でスコアを付け、導入可否を判定し、既存資産を分類して次のアクションを示します。レポートのみで、何も変更しません。
-3. **治療（障壁除去の試行）** — 決定的な 2 種の処置のみ。
-   - `fix-rename-miss`: `tsc` を壊すリネーム漏れの修正。
-   - `rewrite-steering-tech`: リポジトリから実測した事実で `.kiro/steering/tech.md` を書き換え。既存のルール行は保持。
-
-   承認が必須で、適用はコピーに対してのみ。対象リポジトリは決して変更されません。
-
-4. **実測検証** — 治療後のコピーで build / test / 再診断 / 再評価を実行し、Before/After を並べて表示します（障壁除去の効果は実測で示します）。レポートは `Revival verified` か `Revival NOT verified` で終わります（build と test がともに exit 0 の場合のみ verified）。投影値を結果として示すことはありません。
-5. **ダッシュボード** — UI に、記録済みの 4 データセットについて導入可否・障壁・資産の分類・次のアクションを表示します（うち 2 件は実測 Before/After の治療記録も持ちます）。
-
-## データセット
-
-ダッシュボードには、記録済みの 4 データセット（2026-11-17 実測）を表示します。4 件とも暫定の導入可否は「条件付き可能」です。うち 2 件は治療記録も持ちます。
-
-| データセット                     | 種別                           | 障壁 | 棚卸し資産数 | 治療記録                       |
-| -------------------------------- | ------------------------------ | ---- | ------------ | ------------------------------ |
-| `dead-link-cli`                  | 作者のサンプル（ハーネス劣化） | 4    | 3            | あり: **Revival verified**     |
-| `dead-memo-cli`                  | 作者のサンプル（ハーネス劣化） | 4    | 10           | あり: **Revival NOT verified** |
-| `4regab/kiro-mobile-bridge`      | 実在リポジトリ                 | 2    | 91           | なし                           |
-| `midnight480/saga-bus-navigator` | 実在リポジトリ                 | 1    | 99           | なし                           |
-
-## 実行方法
+## 1 分で試す
 
 Node.js 22.18.0 以上が必要です。
 
@@ -63,73 +20,77 @@ npm ci
 # 障壁検出（読み取り専用）
 npm run diagnose -- <targetRepoPath>
 
-# ハーネス評価（読み取り専用）。--out で Markdown、--json で JSON を出力
+# 導入可否 + 資産の分類（読み取り専用）
 npm run evaluate -- <targetRepoPath> [--out <report.md>] [--json <result.json>]
 
-# 治療: --approve なしはドライラン（提案のみ、コピーも作らない）
+# 治療: --approve なしはドライラン（提案のみ、何もコピーしない）
 npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <report.md>]
 ```
 
-`--copy-to` と `--out` は対象の外側である必要があり、コピー先は空または未作成でなければなりません。
+診断は対象を決して変更しません。治療は明示的な承認の後にだけ、コピーの中でだけ実行されます。`--copy-to` と `--out` は対象の外側である必要があり、コピー先は空または未作成でなければなりません。
 
-## Bot セットアップ（約3分）
+## できること
 
-Bot の作成手順は Kiro Crew 0.13.0（2026-11-21）の実機で確認済みです。エージェントとスキルの自動登録は Crew のドキュメントに基づく記述で、実機ではまだ確認していません。以降の版では表示名や件数が変わる可能性があります。
+1. **障壁検出** — 対象リポジトリに対する静的・読み取り専用のチェック。要件・spec（R1–R5）、steering とルート直下の `CLAUDE.md` / `AGENTS.md` の規約（C1–C4）、エージェントハーネス（H1–H5）、アーキテクチャ（A1–A4）。すべての所見に重大度と根拠（ファイルパスと抜粋）が付きます。所見が導入障壁の元になります。
+2. **導入可否の判定** — スコアではなく、障壁の種類から導きます: 導入可能 / 条件付き可能 / まだ無理 / 判定不能。既存資産はそれぞれ分類され（そのまま載る / 変換すれば載る / memory層へ移す / KBへ退避（参照のみ） / 手作業 / 破棄）、次のアクションが付きます。旧来の 5 軸スコアも引き続き計算しますが、参考セクションとしてのみ表示します。
+3. **治療** — 決定的な障壁除去の処置 2 種のみ: `fix-rename-miss`（`tsc` を壊す中途半端なリネームを修正）と `rewrite-steering-tech`（リポジトリから実測した事実で `.kiro/steering/tech.md` を書き換え、既存のルール行は保持）。承認が必須で、適用はコピーに対してのみ。
+4. **実測検証** — 治療後のコピーの中で build / test / 再診断 / 再評価を実行し、Before/After を並べて表示します。示すのは投影値ではなく、実測した障壁の変化です。レポートは `Revival verified` か `Revival NOT verified` で終わります（build と test がともに exit 0 の場合のみ verified）。
+5. **Crew ダッシュボードとライブセッション** — UI には下記の記録済みデータセットと **Live session** パネルを表示します。パネルは Kiro Crew Gateway 経由で wall-doctor diagnostician が実行するセッションを開始し、その診断をライブエントリとして表示し、セッションの承認をパネル上で判断します。ページから承認できるのは固定された 2 つの treat コマンドだけです。
 
-名前が 2 つあります。**エージェント**は `diagnostician` で、アプリを有効化すると自動で登録されます。**Bot** は `wall-doctor` で、手で作ります。Bot 名 `diagnostician` はテンプレートで予約済みのため使えません。
+判定はすべて**暫定（provisional）**です。AI-DLC 2.11.4 を基準、導入先ハーネスを kiro とした静的評価です。診断のために対象のコード・build・test は実行せず、AI-DLC 自体も走らせていません（治療ステップでは、使い捨てのコピーの中に限り、スクリプト無効のインストール・build・test を実行します）。
 
-diagnostician エージェントと diagnosis スキルは、アプリを有効化すると自動で登録されます。`wall-doctor` Bot は約3分で手作業で作ります。Crew はアプリにも共有ファイルにも自動承認の設定を許さないため、Bot の自動承認は手でオフにする必要があります。
+## データセット
 
-1. **Bot を作る。** Bots → New bot を開き、Name を `wall-doctor` にします。Advanced settings で Model を `claude-opus-5.5` にし、Goal に次の文面を貼り付けます（英語版 README と同じ文面をそのまま使います）。
+記録済みのデータセットは 5 件です。判定はすべて同じではありません。健全フィクスチャはそのままで導入可能、劣化サンプルと実在リポジトリは条件付き可能で、それぞれ障壁が名指しされています。治療は 1 件がエンドツーエンドで verified、もう 1 件は正直に verified ではありません。
 
-   ```text
-   You are the diagnostician of AI-DLC Wall Doctor. When asked to diagnose a repository's barriers to adopting AI-DLC v2, run the static, read-only checks for requirements (R1–R5), conventions (C1–C4) and harness (H1–H5), and report each finding with its evidence (file paths and excerpts). Baseline AI-DLC 2.11.4, target harness kiro. Begin every diagnosis report with the Bot name and the model name. State that any verdict is a provisional result of static evaluation. Never modify the target repository. Treatment runs separately, only after a human approves it, and only inside a copy of the target. Never send diagnosis results or pull requests to external repositories.
-   ```
+| データセット                       | 種別                                 | 判定（暫定） | 障壁               | 治療記録                       |
+| ---------------------------------- | ------------------------------------ | ------------ | ------------------ | ------------------------------ |
+| `dead-link-cli`                    | 作者のサンプル（ハーネス劣化）       | 条件付き可能 | 4                  | あり: **Revival verified**     |
+| `dead-memo-cli`                    | 作者のサンプル（ハーネス劣化）       | 条件付き可能 | 4                  | あり: **Revival NOT verified** |
+| `4regab/kiro-mobile-bridge`        | 実在リポジトリ（読み取り専用の診断） | 条件付き可能 | 2                  | なし                           |
+| `midnight480/saga-bus-navigator`   | 実在リポジトリ（読み取り専用の診断） | 条件付き可能 | 1                  | なし                           |
+| `healthy-mini`（同梱フィクスチャ） | 健全な対照                           | **導入可能** | 導入を止めるもの 0 | なし                           |
 
-   文面の要旨: AI-DLC v2 導入障壁の診断を依頼されたら、要件（R1–R5）・規約（C1–C4）・ハーネス（H1–H5）の静的・読み取り専用チェックを実行し、所見を根拠（ファイルパスと抜粋）付きで報告する。基準は AI-DLC 2.11.4、導入先ハーネスは kiro。診断レポートの冒頭に Bot 名とモデル名を書く。判定は静的評価の暫定結果と明示する。対象リポジトリは変更しない。治療は人間の承認後に、対象のコピーの中でのみ別途実行する。診断結果や PR を外部リポジトリへ送らない。
-
-2. **Bot を作ったらすぐに、Bot レイヤーの自動承認をすべてオフにし、一覧が 0/39 になっていることを確認する。** 最も重要な手順です。新規 Bot は 39 件すべての自動承認がオンの状態（旧 Trust 相当）で始まります。これは飛ばすと開いたままになる（fail-open）手作業で、飛ばすと Bot はすべてを自分で承認します。続けて Profile → Settings → Permissions を開き、Normal になっていることを確認します。
-3. **エージェントの能力を追加する。** Edit bot → Abilities → Add abilities を開き、`diagnostician` を選びます。エージェントのツールとスキルが Bot にコピーされ、エージェントの指示が Bot の指示になります。shell は引き続き承認が必要です。確認なしで実行されるのは `read`・`grep`・`glob` だけで、エージェントの `allowedTools` と一致します。追加後、自動承認が 0/39 のままであることをもう一度確認します。
-4. **スケジュールを確認する。** Schedules を開き、Heartbeat がオフで、スケジュールが 1 件もないことを確認します。
-
-注意:
-
-- Goal の文面は安全制御ではありません。モデルへの指示にすぎません。Bot を実際に制限するのは、承認設定（手順 2）とツールの allowlist です。
-- Bot のモデルは Bot 自身の設定で決まります。`agents/diagnostician.json` の `"model": "auto"` は、このエージェントを直接使うチャットにだけ効きます。
+診断結果を第三者のリポジトリへ送ることはありません。これらは読み取り専用の対象です。
 
 ## 実測結果
 
-- **テスト:** `npm test` — 293 件中 293 件成功、失敗 0（この README 作成時に実測）。
-- **`dead-memo-cli` での治療**（ハーネスが劣化したサンプルプロジェクト。作者が treat 実行で記録した値で、この README のために再実行したものではありません）: build の終了コード 2 → 0、規約スコア 0 → 70、判定「まだ早い」→「部分導入」。ただし結果は **Revival: NOT verified** のままです。build は直ったものの障壁除去が完了したとは示せていない、という状態を、丸めずに正直に報告します。
-- **誤検知チェック:** 同梱の健全フィクスチャ（`fixtures/healthy-mini`）では最重大度（チェック上のラベルは「死因濃厚」）の所見が 0 件（兆候 1 件: H5 deny ルールなし）、軸スコアによる判定は「導入推奨」（規約100 / 要件100 / ハーネス85 / テスト基盤70 / レビュー85）。出典は [docs/diagnosis-core-notes.md](./docs/diagnosis-core-notes.md) と [docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md)。
-- **実在リポジトリの実行で見つかった採点の不具合:** 28 spec の実在リポジトリを読み取り専用で評価したところ、同一チェックの所見が累積して要件軸が 0 になりました。現在は軸内で同一チェックIDごとに減点に上限があります（[docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md) 参照）。
-- **本リポジトリ自身の自己診断:** 2026-11-13、commit `c1eeb9821ed9b9447cb1215c02a11bb3dfe2b701`（この変更前の main）で `npm run evaluate -- . --json /tmp/self.json` により実測。規約 85 / 要件 60 / ハーネス 100 / テスト基盤 100 / レビュー 100、判定「部分導入」。要件軸が低いのは R1（最重大度: Inception/spec ドキュメントなし）が発火するためで、`.kiro/specs/` もリポジトリ直下の requirements/PRD/spec 文書もありません。規約は C4（非空行 10 未満の薄い steering）で -15 です。これらの値は HEAD で変わりえます。再現はチェックアウトから上記コマンドを実行します。`--out` と `--json` は対象リポジトリ（ここでは本リポジトリ）の外を指す必要があります。スコアを上げるための spec は追加していません。
+- **`dead-link-cli` での治療（記録済み）:** コピーの中で治療 t1 + t2 を適用した後、C2 障壁は 3 → 0、C3 障壁は 1 → 0（合計 4 → 0）になり、build と test が通りました: **Revival verified**。
+- **`dead-memo-cli` での治療（記録済み）:** 治療後のコピーの再診断では障壁は除去されていましたが、build と test がともに exit 0 にはならなかったため、結果は **Revival NOT verified** です。丸めずにそのまま報告しています。
+- **実機でのライブセッション（Kiro Crew 0.13.0、2026-11-22）:** パネルだけで完結する一連の実行が通りました。パネルで diagnostician のドライランと治療 t1 を承認し、治療はコピーの中でだけ実行され、結果は実測のライブエントリとして記録され、患者リポジトリに変更がないことを確認しました。2 つ目のセッションのドライランはパネルで却下し、実行されませんでした。
+- **誤検知の対照:** 健全フィクスチャ（`fixtures/healthy-mini`）では最重大度の所見が出ず、判定は導入可能です。
+- **実在リポジトリの実行で見つかった採点の不具合:** 28 spec の実在リポジトリを評価したところ、同一チェックの所見が累積して 1 つの軸が 0 になりました。現在は軸内で同一チェックIDごとに減点に上限があります（[docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md) 参照）。
+- **本リポジトリ自身の自己診断:** 本リポジトリには `.kiro/specs/` がないため、R1（最重大度: Inception/spec ドキュメントなし）が Wall Doctor 自身に対して発火します。スコアを上げるための spec は追加していません。再実測の値: 2026-11-22、commit `6ddeef0` で `npm run evaluate -- . --json <リポジトリ外>/self.json` により実測。導入可否は導入可能（暫定）、障壁 0 件（自動で直せるもの 0 / 人の作業が必要なもの 0。R1 は報告されますが障壁には数えません。spec のないブラウンフィールドは AI-DLC の Reverse Engineering の経路をとるためです）、加えて判定に影響しないツール側の未確認の注記が 2 件。参考としての旧来の軸スコアは、規約 100 / 要件 60 / ハーネス 100 / テスト基盤 100 / レビュー 100 です。
 
 After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-loop-notes.md) を参照してください。
 
+## Crew アプリと Bot
+
+アプリを有効化すると、`diagnostician` エージェントと diagnosis スキルが自動で登録されます。手で作る Bot `wall-doctor` がこれを操作します。診断は読み取り専用で、治療は別途、人間が承認した後に、コピーの中でだけ行われます。セットアップは約 3 分で、重要な手順が 1 つあります。新規 Bot は 39 件すべての自動承認がオンの状態で始まり、これを手でオフにする必要があります。Crew はアプリにも共有ファイルにもこの設定を許しません。手順の全体: [docs/bot-setup.md](./docs/bot-setup.md)。
+
+実機で確認済み（Kiro Crew 0.13.0、2026-11-21）: 自動承認 0/39 で Bot を作成し、`dead-memo-cli` の読み取り専用の診断を完了し、その判定はダッシュボードの判定と一致しました。
+
 ## 開発方法
 
-このプロジェクトはすべてスマートフォンだけで開発しています。Kiro Web セッションが変更を作り、私が PR をレビューしてマージします。PR を経ない変更はありません。
+このプロジェクトはすべてスマートフォンだけで開発しています。Kiro Web セッションが変更を作り、メンテナがマージ前にすべての PR を生差分と照合してレビューします。PR を経ない変更はありません。
 
-全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、オフラインのスナップショット検証（`npm run verify:snapshot`: 絶対パスなし、生成データの整合、エンジンの鮮度）、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。
+全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、オフラインのスナップショット検証（`npm run verify:snapshot`: 絶対パスなし、生成データの整合、エンジンの鮮度）、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。PR では Claude Code による自動レビューも走ります。その指摘は手がかりとして扱い、対応する前に生差分と照合して確かめます。
 
 依存ポリシー:
 
 - 正確なバージョン固定（`save-exact=true`）。
 - 公開から 7 日未満のバージョンは使わない（`min-release-age=7`）。
 - インストールスクリプトを無効化（`ignore-scripts=true`。対象コピーへのインストールも `--ignore-scripts`）。
-- `package-lock.json` をコミット。CI は `npm ci` と `npm audit signatures` を実行。
-
-Claude Code による自動レビューのワークフロー（`.github/workflows/claude-review.yml`）の現状は[既知の問題](#既知の問題)を参照してください。メンテナがすべての PR をレビューします。
+- `package-lock.json` をコミット。CI は `npm ci` でインストールし、`npm audit signatures` で署名を検証。
 
 ## 既知の限界
 
-- 自己診断では要件軸が低く（60）、本リポジトリに spec がないためです。2026-11-13 に commit `c1eeb98` で実測した値は、規約 85 / 要件 60 / ハーネス 100 / テスト基盤 100 / レビュー 100（verdict: partial）です。HEAD では値が変わりうります。フルハッシュと再現方法は[実測結果](#実測結果)を参照してください。
-- 導入可否の判定は暫定（基準 AI-DLC 2.11.4、導入先ハーネス kiro）です。評価は静的解析のみで、対象の build/test は実行しません（未知のリポジトリのコードを実行しないため）。ただし治療では、使い捨てのコピーの中に限り、スクリプト無効のインストール・build・test を実行します。
+- 導入可否の判定は暫定（基準 AI-DLC 2.11.4、導入先ハーネス kiro）です。評価は静的解析のみで、未知のリポジトリのコードは実行しません。
 - 治療は決定的な 2 種のみです。意味的な修正（例: spec にあるのにコードにない検索仕様の実装）は対象外です。
-- LLM による意味診断、spec の自動再生成、巡回 Bot は存在しません（MVP から切り落としました）。
-- ダッシュボードの承認は Kiro Crew Gateway に配線済みです。データセット切替の **Live session** エントリから、パネルに入力した患者パスを対象に、wall-doctor diagnostician が実行するセッションを開始します。セッションの導入診断（`WALL_DOCTOR_DIAGNOSIS`、暫定・静的評価）をライブエントリとして表示し、承認待ちのツールアクションを示し、Approve / Reject をセッションの承認ルートへ送ります。ページから承認できるのは固定された 2 つの treat コマンドだけです。アプリは `permissions.sessionApproval` を宣言しており、ページ側の判断を受け付けるにはオーナーがアプリのページで **Enable and allow chat control** を押す必要があります。この権限はアプリトークン全体に対するものです。Gateway はアプリが自分のセッションの承認を判断することを許可し、固定された 2 つの treat コマンドへの制限は Gateway ではなくこのダッシュボード UI が行います。ページ上の「Live」は、結果行または診断行がセッション履歴のツール出力行（role が `tool` / `tool_result`、または `meta.output`）で見つかったという意味です。その行が Wall Doctor CLI から出たことの証明ではありません。Crew 0.13.0 がツール出力をどの行形式で返すかは実機での再確認の対象です。セッション開始・実行・コピー内への限定は Crew 0.13.0 で確認済みです。ページ側の承認カード（Issue #72）とページ再マウント後の再接続（Issue #71）は実機での再確認待ちです。ページはセッションのプロンプトを `POST /api/chat?ws=1`（JSON の受領応答。素のルートはターン終了までストリームし続けます）で送り、スロットが作られた時点でそのセッションに結び付きます。マウント時には保存した記録から、記録がなければ Gateway のセッション一覧から自分のセッションを拾い直します。対象は、履歴にこのページ自身のプロンプトを持つ最新の `wall-doctor-live-*` セッションで、3 つのパスはそのプロンプトから読み戻します。セッションに結び付いている間は Start を押せません。**Discard live result** はライブエントリと保存した記録だけを消し、再マウント時にそのセッションを拾い直さないようにします（患者リポジトリ・コピー・Crew セッションには触れません）。Gateway に接続できない環境では、組み込みデモは「Local display (Gateway not connected)」と表示したローカル状態の表示に戻り、何も実行しません。CLI は引き続き明示的な `--approve` フラグを使います。
-- 重大度の閾値は初期値で、試した対象と異なるリポジトリでは誤検知・見逃しが起こりえます。私の知る限り、上記のフィクスチャとサンプル以外では検証していません。
+- LLM による意味診断、spec の自動再生成、巡回 Bot は存在しません。MVP から切り落としました。
+- パネルから承認できるのは固定された 2 つの treat コマンドだけで、この制限はこのダッシュボードの UI が行っています。Gateway の権限そのもの（`permissions.sessionApproval`、オーナーが有効化）は、アプリ自身のセッション全体に及びます。ページ上の「live」の意味と、結び付け・再発見の設計は [docs/live-session-notes.md](./docs/live-session-notes.md) にまとめています。
+- 重大度の閾値は初期値で、試した対象と異なるリポジトリでは誤検知・見逃しが起こりえます。これまでの検証は上記のフィクスチャとサンプルプロジェクトに限られます。
+- 本リポジトリ自身の診断はクリーンではありません（spec ドキュメントなし。R1 が発火）。隠さずに報告しています。
 
 ## ライセンス
 
