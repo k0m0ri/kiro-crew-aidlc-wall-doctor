@@ -62,3 +62,15 @@ The dashboard's top dataset selector also offers the imported projects, as a pul
 - The pulldown is shown only when the last listing holds projects and has not ended in failure. Before any listing completes, with a missing or empty area, or after a failed listing, the selector is unchanged and the reasons stay in the Live panel. A list kept while a new listing runs stays offered.
 - Each option shows the project's name and path. Picking one switches to the Live session entry and hands the Live panel a one-shot patient request; the panel puts the path in the Patient repo field (the same effect as its own picker) and the request is cleared, so a remount never re-applies it. Switching to a built-in dataset drops a request the panel has not taken yet (the Gateway was still checking or unavailable), so it cannot overwrite a path typed before the user returns. The select always shows its placeholder, so the same project can be picked again.
 - Built-in datasets, the listing and import commands, their pins and the snapshots are unchanged.
+
+Superseded by Issue #111 (below): the top imports pulldown and its patient hand-off were removed.
+
+## One pulldown for recorded results (Issue #111)
+
+The dashboard's top area has one "Recorded result" pulldown and, beside it, the **Live session** button. The logic is in `ui/src/recorded-results.ts`.
+
+- The pulldown's options are the five built-in datasets (pre-recorded results bundled with the app) and, under "Imported projects", each imported project with an adopted diagnosis, labelled with the project name and `diagnosed YYYY-MM-DD` when the diagnosis line's `generatedAt` carries a date. Selecting one shows that result read-only: a built-in dataset exactly as before, an import through the live diagnosis view (verdict, barriers), without session controls.
+- The Live session is not an option. It stays the separate button where a new patient (a local clone path or an imported project, from the Live panel's own patient picker) is diagnosed or treated. While it is shown, the pulldown shows a placeholder.
+- An imported project is a patient path that is a direct child of a `.../wall-doctor-imports` area (read from the path, so no listing has to run in this page). It has an adopted result when the live entry's patient is that path and its diagnosis line was read from the command's own output (a relayed line does not count). Imports without one do not appear.
+- Storage: no store of its own. The result is the live entry PR #77 keeps (`kiro-crew-aidlc-wall-doctor.live-session.v1`: slot, paths, decisions; the diagnosis is re-read from the slot history on mount), keyed in the pulldown as `import:<patient path>`. It survives a reload or remount exactly as the live entry does, and **Discard live result** removes it. That record holds one session, so at most one imported result is listed at a time; a later session on another patient replaces it. A selection whose result is gone falls back to the first built-in dataset.
+- Built-in datasets, the snapshots, the engine, and the import, listing, diagnosis and treatment commands and their pins are unchanged.
