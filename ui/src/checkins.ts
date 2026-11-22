@@ -1,5 +1,5 @@
-// Bot check-in results in the dashboard ledger (Issue #113, step 1 part A:
-// logic only, not wired yet).
+// Bot check-in results in the dashboard ledger (Issue #113; built in step 1
+// part A, adopted into the page by bot-watch.ts).
 //
 // The wall-doctor Bot's worker writes one record per watched project to the
 // check-in inbox on the Crew host (`npm run record-checkin`). The page reads

@@ -60,12 +60,30 @@ import {
   type PatientCandidate,
 } from "./live-form";
 import {
+  checkinLabel,
+  checkinProjects,
   pulldownValue,
+  recordedImports,
   recordedOptions,
   resolveSelection,
   type RecordedImport,
   type RecordedOption,
 } from "./recorded-results";
+import { storageLedgerStore, type CheckinEntry } from "./checkins";
+import {
+  afterRemoval,
+  createBotWatch,
+  deleteConfirmation,
+  importProjectKey,
+  liveDeleteBlock,
+  registrationOffer,
+  removalMessage,
+  watchStateOf,
+  type BotWatch,
+  type BotWatchState,
+  type PinnedRun,
+  type PinnedRunState,
+} from "./bot-watch";
 import {
   AXIS_KEYS,
   AXIS_LABELS,
@@ -183,6 +201,8 @@ const BAR_FILL: Record<"green" | "yellow" | "red" | "gray", string> = {
 
 const CSS = `
 .wd-root{color:${TEXT};display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;}
+.wd-root .wd-header{display:flex;flex-direction:column;flex:none;}
+.wd-root .wd-picker-row{padding:0 24px 12px;}
 .wd-card{background:${SURFACE};border:1px solid ${BORDER};border-radius:10px;padding:18px;
   box-shadow:var(--shadow-sm);}
 .wd-num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
@@ -1179,7 +1199,41 @@ function storageOrNull(): Storage | null {
   }
 }
 
-function useLiveTreatment(): { live: LiveTreatment; state: LiveState } {
+/**
+ * The Bot watch controllers (Issue 113): the ledger of adopted check-ins and
+ * the pinned watch, list-checkins and remove-import runs. Creating it starts
+ * nothing; the ledger cache is read by reattach() once the live entry has
+ * reattached (useLiveTreatment).
+ */
+function useBotWatch(): { bot: BotWatch; state: BotWatchState } {
+  const api = useApiOrNull();
+  const [bot] = useState(() =>
+    createBotWatch({
+      gateway: api ? createGateway(api) : null,
+      ledger: storageLedgerStore(storageOrNull()),
+    }),
+  );
+  const state = useSyncExternalStore(bot.subscribe, bot.getState, bot.getState);
+  const refresh = useCallback(() => {
+    void bot.refresh();
+  }, [bot]);
+  useAppEvents("approval", refresh);
+  useAppEvents("slots", refresh);
+  const running = [state.checkins, state.watchRun, state.removeRun].some(
+    (r) => r.phase === "starting" || r.phase === "waiting",
+  );
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(refresh, 2000);
+    return () => clearInterval(t);
+  }, [running, refresh]);
+  return { bot, state };
+}
+
+function useLiveTreatment(after?: { reattach(): void }): {
+  live: LiveTreatment;
+  state: LiveState;
+} {
   const api = useApiOrNull();
   const [live] = useState(() =>
     createLiveTreatment(
@@ -1196,9 +1250,11 @@ function useLiveTreatment(): { live: LiveTreatment; state: LiveState } {
   const refresh = useCallback(() => {
     void live.refresh();
   }, [live]);
+  // After the live entry reattaches, the Bot check-in ledger is read from its
+  // cache: no session is started and nothing is approved on load.
   useEffect(() => {
-    void live.connect();
-  }, [live]);
+    void live.connect().finally(() => after?.reattach());
+  }, [live, after]);
   useAppEvents("approval", refresh);
   useAppEvents("slots", refresh);
   // Events may not reach an app page on every host: poll while a session runs.
@@ -1488,7 +1544,15 @@ function PatientCandidates({
  * Loads the projects in the imports area (read from the Crew host by an
  * approved read-only listing) into the patient candidates.
  */
-function ImportPicker({ imp, appDir }: { imp: ImportProps; appDir: string }) {
+function ImportPicker({
+  imp,
+  appDir,
+  bot,
+}: {
+  imp: ImportProps;
+  appDir: string;
+  bot?: BotProps;
+}) {
   const s = imp.pickerState;
   const list = s.list;
   const v = pickerView(list, "");
@@ -1514,6 +1578,21 @@ function ImportPicker({ imp, appDir }: { imp: ImportProps; appDir: string }) {
           {appDir ? v.label : "Enter the Wall Doctor checkout first."}
         </span>
       </div>
+      {bot && v.options.length > 0 && (
+        <div data-testid="import-watch-list" style={{ marginTop: 10 }}>
+          <Label>Imported projects: Bot watch and Delete</Label>
+          {v.options.map((p) => (
+            <ImportWatchRow
+              key={p.path}
+              bp={bot}
+              appDir={appDir}
+              name={p.name}
+              path={p.path}
+            />
+          ))}
+        </div>
+      )}
+      {bot && <BotRunsPanel bp={bot} appDir={appDir} />}
       {s.pending.map((p) => (
         <Panel
           key={p.key}
@@ -1671,6 +1750,479 @@ function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
     </div>
+  );
+}
+
+// --- Bot watch (Issue 113; no "#": the color-literal test) -------------------
+
+interface BotProps {
+  bot: BotWatch;
+  state: BotWatchState;
+  /** The Wall Doctor checkout the pinned commands run in ("" when unknown). */
+  appDir: string;
+  /** The live entry, so Delete is held back while its session works on the project. */
+  live: LiveState;
+}
+
+const NO_CHECKOUT = "Enter the Wall Doctor checkout in the Live session first.";
+
+const isRunning = (s: PinnedRunState) =>
+  s.phase === "starting" || s.phase === "waiting";
+
+/** The approval cards, wait line and error of one pinned-command run. */
+function PinnedRunCards({
+  run,
+  s,
+  title,
+}: {
+  run: PinnedRun;
+  s: PinnedRunState;
+  title: string;
+}) {
+  return (
+    <>
+      {s.pending.map((p) => (
+        <Panel
+          key={p.key}
+          style={{
+            padding: 12,
+            marginTop: 10,
+            borderColor: TONES.yellow.border,
+          }}
+        >
+          <Pill tone="yellow">{title}: waiting for approval</Pill>
+          <code
+            style={{
+              display: "block",
+              marginTop: 8,
+              fontFamily: MONO,
+              fontSize: 12,
+              wordBreak: "break-all",
+            }}
+          >
+            {p.approval.input || "(no input shown)"}
+          </code>
+          {!p.approval.decidable ? (
+            <Note tone="yellow">
+              This approval carries no delivery id this page can decide with.
+              Decide it in the Crew chat.
+            </Note>
+          ) : (
+            !p.approvable && (
+              <Note tone="red">Approve is not offered here: {p.reason}.</Note>
+            )
+          )}
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <Btn
+              onClick={() => void run.approve(p.key)}
+              disabled={
+                s.deciding !== undefined ||
+                !p.approvable ||
+                !p.approval.decidable ||
+                s.phase !== "waiting"
+              }
+            >
+              Approve
+            </Btn>
+            <Btn
+              onClick={() => void run.reject(p.key)}
+              disabled={s.deciding !== undefined || !p.approval.decidable}
+            >
+              Reject
+            </Btn>
+          </div>
+        </Panel>
+      ))}
+      {s.phase === "waiting" && s.pending.length === 0 && (
+        <Muted>{title}: waiting for the command…</Muted>
+      )}
+      {s.slot && (s.phase === "waiting" || s.phase === "failed") && (
+        <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
+          {title} session: {s.slot}
+          {s.stats
+            ? ` · last read: ${s.stats.rows} rows, ${s.stats.permissionRows} approval rows (${s.stats.pendingRows} open)`
+            : " · not read yet"}
+        </Muted>
+      )}
+      {s.error && <Note tone="red">{s.error}</Note>}
+    </>
+  );
+}
+
+/**
+ * "Check for Bot results": the pinned, read-only check-in listing (one
+ * approval card). Until it is clicked, the entries come from the ledger cache
+ * read on mount; loading the page starts no session.
+ */
+function BotResultsBar({
+  bp,
+  connected,
+}: {
+  bp: BotProps;
+  connected: boolean;
+}) {
+  const s = bp.state;
+  const projects = checkinProjects(s.ledger).length;
+  const l = s.lastListing;
+  const skipped = l
+    ? l.dropped + l.skipped.invalid + l.skipped.symlink + l.skipped.oversized
+    : 0;
+  return (
+    <div
+      data-testid="bot-results-bar"
+      style={{ marginBottom: 16, fontSize: 12.5, color: MUTED }}
+    >
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
+        <Btn
+          onClick={() => void bp.bot.checkForResults(bp.appDir)}
+          disabled={!connected || !bp.appDir || isRunning(s.checkins)}
+        >
+          Check for Bot results
+        </Btn>
+        <span>
+          {s.ledger.length === 0
+            ? "No Bot check-in results in this dashboard yet."
+            : `${s.ledger.length} Bot check-in result(s) for ${projects} project(s) in this dashboard's ledger.`}
+          {l
+            ? ` Last check: ${l.exists ? `${l.listed} listed, ${l.added} new` : "no check-in inbox on the Crew host yet"}${skipped > 0 ? `, ${skipped} skipped as invalid` : ""}${l.omitted > 0 ? `, ${l.omitted} older not listed` : ""}.`
+            : s.ledger.length > 0
+              ? " Shown from the ledger cache; no listing has run on this load."
+              : ""}
+          {!connected
+            ? " The Gateway is not connected."
+            : !bp.appDir
+              ? ` ${NO_CHECKOUT}`
+              : ""}
+        </span>
+      </div>
+      <PinnedRunCards
+        run={bp.bot.runs.checkins}
+        s={s.checkins}
+        title="Bot check-in listing (read-only)"
+      />
+    </div>
+  );
+}
+
+const WATCH_PILL: Record<
+  ReturnType<typeof watchStateOf>["kind"],
+  { tone: Tone; symbol: string; label: string }
+> = {
+  "not-loaded": { tone: "gray", symbol: "?", label: "Watch state not loaded" },
+  watched: { tone: "green", symbol: "◉", label: "Watched by the Bot" },
+  "opted-out": { tone: "slate", symbol: "○", label: "Opted out" },
+  "not-registered": { tone: "gray", symbol: "–", label: "Not watched" },
+};
+
+/** Delete with an explicit confirmation step that names the project and what goes. */
+function DeleteControl({
+  name,
+  path,
+  checkins,
+  disabled,
+  onConfirm,
+}: {
+  name: string;
+  path: string;
+  checkins: number;
+  disabled: boolean;
+  onConfirm: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <Btn onClick={() => setAsking(true)} disabled={disabled}>
+        Delete…
+      </Btn>
+    );
+  return (
+    <div
+      role="group"
+      aria-label={`Confirm delete of ${name}`}
+      style={{
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        flexWrap: "wrap",
+        width: "100%",
+      }}
+    >
+      <span style={{ fontSize: 13, color: TEXT }}>
+        {deleteConfirmation(name, path, checkins)} Confirming starts the delete
+        command, which still waits for your approval.
+      </span>
+      <Btn
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+      >
+        Confirm delete of {name}
+      </Btn>
+      <Btn onClick={() => setAsking(false)}>Cancel</Btn>
+    </div>
+  );
+}
+
+/**
+ * One imported project's Bot watch state, opt-out / opt-in toggle and Delete.
+ * The state shown is only what a result line adopted in this page says.
+ */
+function ImportWatchRow({
+  bp,
+  appDir,
+  name,
+  path,
+}: {
+  bp: BotProps;
+  appDir: string;
+  name: string;
+  path: string;
+}) {
+  const key = importProjectKey(path);
+  const w = watchStateOf(bp.state.watch, key);
+  const pill = WATCH_PILL[w.kind];
+  const busy = isRunning(bp.state.watchRun);
+  const checkins = key
+    ? bp.state.ledger.filter((e) => e.projectKey === key).length
+    : 0;
+  const block = liveDeleteBlock(bp.live, path);
+  return (
+    <div
+      data-testid="import-watch-row"
+      style={{
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        flexWrap: "wrap",
+        padding: "8px 0",
+        borderTop: `1px solid ${BORDER}`,
+      }}
+    >
+      <code style={{ fontFamily: MONO, fontSize: 12, color: TEXT }}>
+        {name}
+      </code>
+      <Pill tone={pill.tone} symbol={pill.symbol} title={w.label}>
+        {pill.label}
+      </Pill>
+      {w.kind === "not-loaded" ? (
+        <Btn
+          onClick={() => void bp.bot.loadWatch(appDir)}
+          disabled={!appDir || busy}
+        >
+          Load watch state
+        </Btn>
+      ) : (
+        key &&
+        (w.kind === "watched" || w.kind === "opted-out") && (
+          <Btn
+            onClick={() =>
+              void bp.bot.setWatched(appDir, key, w.kind === "opted-out")
+            }
+            disabled={!appDir || busy}
+          >
+            {w.kind === "watched"
+              ? "Opt out of Bot watch"
+              : "Opt in to Bot watch"}
+          </Btn>
+        )
+      )}
+      <DeleteControl
+        name={name}
+        path={path}
+        checkins={checkins}
+        disabled={!appDir || block !== null || isRunning(bp.state.removeRun)}
+        onConfirm={() => void bp.bot.remove(appDir, path)}
+      />
+      <span style={{ fontSize: 12.5, color: MUTED, flexBasis: "100%" }}>
+        {w.label}
+        {block ? ` Delete is held back: ${block}` : ""}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The watch-state / opt-out and Delete runs' cards, and the last delete's
+ * outcome (with the watch entry error, when there was one). The registration
+ * run's cards are shown by its offer.
+ */
+function BotRunsPanel({ bp, appDir }: { bp: BotProps; appDir: string }) {
+  const s = bp.state;
+  const r = s.lastRemoval;
+  const m = r ? removalMessage(r) : undefined;
+  return (
+    <>
+      {s.watchRun.request?.kind !== "watch-add" && (
+        <PinnedRunCards
+          run={bp.bot.runs.watch}
+          s={s.watchRun}
+          title="Bot watch"
+        />
+      )}
+      <PinnedRunCards run={bp.bot.runs.remove} s={s.removeRun} title="Delete" />
+      {r && m && (
+        <div data-testid="removal-notice">
+          <Note tone={m.tone}>{m.text}</Note>
+          {r.watchError !== null && (
+            <div style={{ marginTop: 8 }}>
+              <Btn
+                onClick={() => void bp.bot.remove(appDir, r.path)}
+                disabled={!appDir || isRunning(s.removeRun)}
+              >
+                Retry the delete (drops the watch entry)
+              </Btn>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Watch state, opt-out and Delete for an imported project shown in a recorded view. */
+function ImportBotControls({
+  bp,
+  name,
+  path,
+}: {
+  bp: BotProps;
+  name: string;
+  path: string;
+}) {
+  return (
+    <Panel style={{ marginBottom: 16 }}>
+      <Label>Imported project: Bot watch and Delete</Label>
+      <ImportWatchRow bp={bp} appDir={bp.appDir} name={name} path={path} />
+      {!bp.appDir && <Muted>{NO_CHECKOUT}</Muted>}
+      <BotRunsPanel bp={bp} appDir={bp.appDir} />
+    </Panel>
+  );
+}
+
+/**
+ * The post-adoption offer: register the imported project for the Bot's
+ * weekly check-in (one click, one approval card). "Not now" registers
+ * nothing and the offer does not come back for that project in this page.
+ */
+function RegisterOffer({
+  bp,
+  recorded,
+}: {
+  bp: BotProps;
+  recorded: RecordedImport | undefined;
+}) {
+  const offer = registrationOffer(bp.state, recorded);
+  if (!offer || !recorded) return null;
+  const wr = bp.state.watchRun;
+  const mine =
+    wr.request?.kind === "watch-add" && wr.request.path === offer.path;
+  return (
+    <div data-testid="register-offer" style={{ marginBottom: 16 }}>
+      <Panel style={{ borderColor: TONES.green.border }}>
+        <Label>Bot watch</Label>
+        <p style={{ margin: 0, fontSize: 14 }}>
+          Register {recorded.name} for the wall-doctor Bot's weekly read-only
+          check-in? Its results then land here as Bot check-in entries. This
+          grants no treatment rights; you can opt out or delete it later.
+        </p>
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <Btn
+            onClick={() =>
+              void bp.bot.register(bp.appDir, offer.path, offer.diagnosedAt)
+            }
+            disabled={!bp.appDir || isRunning(wr)}
+          >
+            Register for Bot watch
+          </Btn>
+          <Btn
+            onClick={() => bp.bot.dismissOffer(offer.path)}
+            disabled={mine && isRunning(wr)}
+          >
+            Not now
+          </Btn>
+        </div>
+        {!bp.appDir && <Muted>{NO_CHECKOUT}</Muted>}
+        {mine && (
+          <PinnedRunCards
+            run={bp.bot.runs.watch}
+            s={wr}
+            title="Bot watch registration"
+          />
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+/** A project's Bot check-ins in the ledger (date + verdict), each selectable read-only. */
+function CheckinHistory({
+  history,
+  currentId,
+  onSelect,
+}: {
+  history: CheckinEntry[];
+  currentId?: string;
+  onSelect: (id: string) => void;
+}) {
+  if (history.length === 0) return null;
+  return (
+    <Panel style={{ marginBottom: 16 }}>
+      <Label>Bot check-in history ({history.length})</Label>
+      <ul
+        data-testid="checkin-history"
+        style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 2 }}
+      >
+        {history.map((e) => {
+          const v = ADOPTION_VERDICT_VIEW[e.diagnosis.verdictKey];
+          const text = `${e.diagnosis.generatedAt.slice(0, 10)} · ${v.symbol} ${v.label}`;
+          return (
+            <li key={e.id}>
+              {e.id === currentId ? (
+                <strong>{text} (shown)</strong>
+              ) : (
+                <Btn onClick={() => onSelect(e.id)}>{text}</Btn>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Muted>
+        Recorded by the Bot's weekly check-in, newest first. Each opens
+        read-only.
+      </Muted>
+    </Panel>
+  );
+}
+
+function BotCheckinChip({ e }: { e: CheckinEntry }) {
+  return (
+    <span
+      data-testid="checkin-chip"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "2px 9px",
+        borderRadius: 999,
+        border: `1px solid ${TONES.slate.border}`,
+        background: TONES.slate.bg,
+        color: TONES.slate.fg,
+        fontSize: 12,
+        fontWeight: 700,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden="true">◷</span>
+      Bot check-in · weekly watch · {e.diagnosis.generatedAt.slice(0, 10)}
+    </span>
   );
 }
 
@@ -1848,10 +2400,12 @@ function GatewayPanel({
   state,
   live,
   imp,
+  bot,
 }: {
   state: LiveState;
   live: LiveTreatment;
   imp?: ImportProps;
+  bot?: BotProps;
 }) {
   // The checkout and patient fields survive a remount through the page's Web
   // Storage where the host allows it; a bound session's own paths win (below).
@@ -1969,7 +2523,7 @@ function GatewayPanel({
           target={cfg.target}
           onPick={(target) => setCfg((c) => ({ ...c, target }))}
         />
-        {imp && <ImportPicker imp={imp} appDir={cfg.appDir} />}
+        {imp && <ImportPicker imp={imp} appDir={cfg.appDir} bot={bot} />}
         {imp && <ImportBox imp={imp} appDir={cfg.appDir} />}
         <CopyDirField
           bound={bound?.copyDir}
@@ -2125,13 +2679,14 @@ function LiveSection({ lt }: { lt: LiveProps }) {
         </Muted>
       </Panel>
     );
-  return <GatewayPanel state={s} live={lt.live} imp={lt.imp} />;
+  return <GatewayPanel state={s} live={lt.live} imp={lt.imp} bot={lt.bot} />;
 }
 
 interface LiveProps {
   live: LiveTreatment;
   state: LiveState;
   imp?: ImportProps;
+  bot?: BotProps;
 }
 
 function TrySection({ d, lt }: { d: Dataset; lt?: LiveProps }) {
@@ -2762,7 +3317,22 @@ function LiveChip({ v }: { v: LiveEntryView }) {
   );
 }
 
-function LiveDiagnosisHero({ v, lt }: { v: LiveEntryView; lt: LiveProps }) {
+/** Where a diagnosis shown by LiveDiagnosisHero came from, when it is not the panel session. */
+interface HeroOrigin {
+  heading: string;
+  chip: ReactNode;
+  provenance: string;
+}
+
+function LiveDiagnosisHero({
+  v,
+  lt,
+  origin,
+}: {
+  v: LiveEntryView;
+  lt: LiveProps;
+  origin?: HeroOrigin;
+}) {
   const dx = v.diagnosis;
   if (!dx) return null;
   const a = liveAdoptionView(dx);
@@ -2785,7 +3355,7 @@ function LiveDiagnosisHero({ v, lt }: { v: LiveEntryView; lt: LiveProps }) {
             color: MUTED,
           }}
         >
-          Live adoption verdict for{" "}
+          {origin ? origin.heading : "Live adoption verdict for"}{" "}
           <span style={{ color: "var(--text-strong, var(--text))" }}>
             {v.targetName}
           </span>{" "}
@@ -2800,7 +3370,7 @@ function LiveDiagnosisHero({ v, lt }: { v: LiveEntryView; lt: LiveProps }) {
             marginBottom: 12,
           }}
         >
-          <LiveChip v={v} />
+          {origin ? origin.chip : <LiveChip v={v} />}
           <span
             data-testid="baseline"
             style={{
@@ -2879,9 +3449,15 @@ function LiveDiagnosisHero({ v, lt }: { v: LiveEntryView; lt: LiveProps }) {
               fontFamily: MONO,
             }}
           >
-            Run by the {v.operator} · read from the treat command's own output ·
-            diagnosed {dx.generatedAt}
-            {lt.state.slot ? ` · session ${lt.state.slot}` : ""}
+            {origin ? (
+              origin.provenance
+            ) : (
+              <>
+                Run by the {v.operator} · read from the treat command's own
+                output · diagnosed {dx.generatedAt}
+                {lt.state.slot ? ` · session ${lt.state.slot}` : ""}
+              </>
+            )}
           </p>
           {dx.aidlc.present ? (
             <Muted>
@@ -3016,6 +3592,7 @@ function LiveEntry({ lt }: { lt: LiveProps }) {
           </div>
         )}
       </div>
+      {lt.bot && <RegisterOffer bp={lt.bot} recorded={recordedImports(s)[0]} />}
       <LiveDiagnosisHero v={v} lt={lt} />
       {!v.diagnosis && v.relayedOnly && (
         <Note tone="gray">
@@ -3301,6 +3878,7 @@ function RecordedPulldown({
 }) {
   const datasets = options.filter((o) => o.group === "dataset");
   const imports = options.filter((o) => o.group === "import");
+  const checkins = options.filter((o) => o.group === "checkin");
   const item = (o: RecordedOption) => (
     <option key={o.value} value={o.value}>
       {o.label}
@@ -3333,18 +3911,88 @@ function RecordedPulldown({
       {imports.length > 0 && (
         <optgroup label="Imported projects">{imports.map(item)}</optgroup>
       )}
+      {checkins.length > 0 && (
+        <optgroup label="Bot check-ins">{checkins.map(item)}</optgroup>
+      )}
     </select>
   );
 }
 
+/**
+ * A Bot check-in from the ledger, read-only, through the live diagnosis view.
+ * Its provenance is the Bot's weekly check-in (source: bot-checkin), never a
+ * panel session. The project's other check-ins are listed above it.
+ */
+function CheckinView({
+  entry,
+  history,
+  lt,
+  onSelect,
+}: {
+  entry: CheckinEntry;
+  history: CheckinEntry[];
+  lt: LiveProps;
+  onSelect: (id: string) => void;
+}) {
+  const dx = entry.diagnosis;
+  const v: LiveEntryView = {
+    ...liveEntryView(lt.state),
+    targetName: dx.targetName,
+    targetPath: dx.target,
+    diagnosis: dx,
+  };
+  return (
+    <div data-testid="recorded-checkin">
+      <Muted style={{ margin: "0 0 16px" }}>
+        Recorded result: {checkinLabel(entry)}. The wall-doctor Bot's weekly
+        check-in diagnosed {dx.targetName} read-only and wrote this record to
+        the check-in inbox on the Crew host; this dashboard adopted it from a
+        listing. It did not come from a panel session. Read-only here.
+      </Muted>
+      <CheckinHistory
+        history={history}
+        currentId={entry.id}
+        onSelect={onSelect}
+      />
+      <LiveDiagnosisHero
+        v={v}
+        lt={lt}
+        origin={{
+          heading: "Bot check-in adoption verdict for",
+          chip: <BotCheckinChip e={entry} />,
+          provenance: `Recorded by the wall-doctor Bot's weekly check-in (source: ${entry.source}), not a panel session · project key ${entry.projectKey} · diagnosed ${dx.generatedAt} · recorded ${entry.recordedAt}`,
+        }}
+      />
+      {/* No watch or Delete controls here: their path would come from the
+          inbox record, and inbox content never becomes a path a command
+          runs on. They are on the import's own entry and the Live panel's
+          import list, where the path is the page's own. */}
+    </div>
+  );
+}
+
 /** An imported project's recorded result: the adopted live entry, read-only. */
-function RecordedImportView({ r, lt }: { r: RecordedImport; lt: LiveProps }) {
+function RecordedImportView({
+  r,
+  lt,
+  bp,
+  onSelect,
+}: {
+  r: RecordedImport;
+  lt: LiveProps;
+  bp: BotProps;
+  onSelect: (id: string) => void;
+}) {
   const v: LiveEntryView = {
     ...liveEntryView(lt.state),
     targetName: r.name,
     targetPath: r.path,
     diagnosis: r.diagnosis,
   };
+  const key = importProjectKey(r.path);
+  const history =
+    checkinProjects(bp.state.ledger).find((l) => l[0]!.projectKey === key) ??
+    [];
   return (
     <div data-testid="recorded-import">
       <Muted style={{ margin: "0 0 16px" }}>
@@ -3352,65 +4000,132 @@ function RecordedImportView({ r, lt }: { r: RecordedImport; lt: LiveProps }) {
         project {r.name}. Read-only here. Run a new diagnosis or a treatment
         from the Live session button; Discard there removes this record.
       </Muted>
+      <RegisterOffer bp={bp} recorded={r} />
+      <CheckinHistory history={history} onSelect={onSelect} />
       <LiveDiagnosisHero v={v} lt={lt} />
+      <ImportBotControls bp={bp} name={r.name} path={r.path} />
     </div>
+  );
+}
+
+/** The checkout the Bot watch commands run in: the bound session's, the form draft's, or the detected one. */
+function botAppDir(
+  s: LiveState,
+  draft: LiveConfig | null,
+  checkout: CheckoutDetection,
+): string {
+  return (
+    s.config?.appDir ||
+    draft?.appDir.trim() ||
+    (checkout.status === "found" ? checkout.path : "")
   );
 }
 
 export default function WallDoctor() {
   const [id, setId] = useState(DATASETS[0].id);
-  // Kept here so the session survives switching datasets.
-  const lt = useLiveTreatment();
+  // The Bot check-in ledger and the watch / delete runs (Issue 113).
+  const bw = useBotWatch();
+  // Kept here so the session survives switching datasets. The ledger cache is
+  // read once the live entry has reattached.
+  const lt = useLiveTreatment(bw.bot);
+  const ledger = bw.state.ledger;
   const liveView = liveEntryView(lt.state);
-  const sel = resolveSelection(id, DATASETS, lt.state);
+  const sel = resolveSelection(id, DATASETS, lt.state, ledger);
   const onLive = sel.kind === "live";
   const d = sel.kind === "dataset" ? sel.dataset : DATASETS[0];
   // One listing for the Live panel's picker.
   const imp = useLiveImport();
+  const checkout = useCheckoutDetection();
+  const [draft] = useState(() => storageDraftStore(storageOrNull()));
+  const bot: BotProps = {
+    ...bw,
+    appDir: botAppDir(lt.state, draft.load(), checkout),
+    live: lt.state,
+  };
+  // A Delete whose result line was adopted: drop the project from the import
+  // list and, when the live entry is that project, its recorded import entry.
+  // (Its check-in entries left the ledger when the line was adopted.)
+  const removal = bw.state.lastRemoval;
+  const picker = imp.picker;
+  const live = lt.live;
+  useEffect(() => {
+    if (!removal) return;
+    const r = afterRemoval(
+      removal,
+      picker.getState().list,
+      live.getState().config?.target,
+    );
+    if (r.list) picker.adopt(r.list);
+    if (r.discardLive) live.discard();
+  }, [removal, picker, live]);
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
   return (
     <div className="wd-root">
       <style>{CSS}</style>
-      <PageHeader
-        title="AI-DLC Wall Doctor"
-        subtitle={
-          sel.kind === "live"
-            ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
-            : sel.kind === "import"
-              ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
-              : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
-        }
-        actions={
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              flexWrap: "wrap",
-              alignItems: "center",
-            }}
-            role="group"
-            aria-label="Dataset"
-          >
-            <RecordedPulldown
-              options={recordedOptions(DATASETS, lt.state)}
-              value={pulldownValue(sel)}
-              onSelect={setId}
-            />
-            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
-              {liveView.tabLabel}
-            </Btn>
-          </div>
-        }
-      />
+      {/* Header: the title block on the first row and the dataset picker row
+          always on its own row under it, at every width (never beside the
+          title, so the SDK header's actions slot is not used). */}
+      <div className="wd-header">
+        <PageHeader
+          title="AI-DLC Wall Doctor"
+          subtitle={
+            sel.kind === "live"
+              ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
+              : sel.kind === "import"
+                ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
+                : sel.kind === "checkin"
+                  ? `Bot check-in for ${sel.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.`
+                  : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
+          }
+        />
+        <div
+          className="wd-picker-row"
+          style={{
+            display: "flex",
+            gap: 8,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+          role="group"
+          aria-label="Dataset"
+        >
+          <RecordedPulldown
+            options={recordedOptions(DATASETS, lt.state, ledger)}
+            value={pulldownValue(sel)}
+            onSelect={setId}
+          />
+          <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
+            {liveView.tabLabel}
+          </Btn>
+        </div>
+      </div>
       <div
         className="px-6 pb-8 overflow-y-auto flex-1 min-h-0"
         style={{ maxWidth: 1100 }}
       >
+        <BotResultsBar
+          bp={bot}
+          connected={lt.state.connection === "connected"}
+        />
         {sel.kind === "live" ? (
-          <LiveEntry lt={{ ...lt, imp }} />
+          <LiveEntry lt={{ ...lt, imp, bot }} />
         ) : sel.kind === "import" ? (
-          <RecordedImportView key={sel.entry.id} r={sel.entry} lt={lt} />
+          <RecordedImportView
+            key={sel.entry.id}
+            r={sel.entry}
+            lt={lt}
+            bp={bot}
+            onSelect={setId}
+          />
+        ) : sel.kind === "checkin" ? (
+          <CheckinView
+            key={sel.entry.id}
+            entry={sel.entry}
+            history={sel.history}
+            lt={lt}
+            onSelect={setId}
+          />
         ) : (
           <>
             <MiniVerdictBar d={d} visible={pastHero} />
