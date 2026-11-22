@@ -13,14 +13,14 @@ import {
   type HistoryRow,
   type PendingApproval,
 } from "./gateway.ts";
+import { IMPORTS_DIR_NAME, NONCE, randomNonce } from "./imports-area.ts";
+import { listFromRows, type ImportList } from "./live-imports-list.ts";
 
 /** Must match core/import.ts IMPORT_MARKER / IMPORT_FAILED_MARKER / IMPORT_SCHEMA. */
 export const IMPORT_MARKER = "WALL_DOCTOR_IMPORT";
 export const IMPORT_FAILED_MARKER = "WALL_DOCTOR_IMPORT_FAILED";
 export const IMPORT_SCHEMA = "wall-doctor/import-result@1";
-/** Must match core/import.ts IMPORTS_DIR_NAME / NONCE. */
-export const IMPORTS_DIR_NAME = "wall-doctor-imports";
-export const NONCE = /^[0-9a-f]{16,64}$/;
+export { IMPORTS_DIR_NAME, NONCE, randomNonce };
 
 // --- URL check (same rules as core/import.ts checkRepoUrl) ------------------
 
@@ -115,13 +115,6 @@ export function importCommand(
   nonce: string,
 ): string {
   return `npm --prefix ${norm(appDir)} run import-repo -- ${url} --nonce ${nonce}`;
-}
-
-/** 128-bit random hex; the import CLI echoes it, which binds its result line to this import. */
-export function randomNonce(): string {
-  const b = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(b);
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 export function buildImportPrompt(
@@ -290,6 +283,8 @@ export interface ImportState {
   imported?: Imported;
   /** Only relayed in the agent's reply: shown, never used as the patient repo. */
   relayed?: Imported;
+  /** The imports area as the approved import command listed it after cloning (feeds the picker). */
+  list?: ImportList;
   deciding?: string;
   error?: string;
 }
@@ -368,7 +363,13 @@ export function createLiveImport(
           "Conflicting import results in the session; none was used as the patient repo.",
       };
     const only = [...results.values()][0];
-    if (only) return { phase: "imported", imported: only, error: undefined };
+    if (only)
+      return {
+        phase: "imported",
+        imported: only,
+        list: listFromRows(rows, at.index, end, a.nonce).list,
+        error: undefined,
+      };
     if (failure !== undefined)
       return { phase: "failed", error: `Import failed: ${failure}`, relayed };
     return relayed ? { relayed } : {};
@@ -468,6 +469,7 @@ export function createLiveImport(
         pending: [],
         imported: undefined,
         relayed: undefined,
+        list: undefined,
         error: undefined,
       });
       try {

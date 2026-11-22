@@ -5,6 +5,7 @@ import {
   chmodSync,
   chownSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -19,6 +20,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   IMPORT_FAILED_MARKER,
+  IMPORT_LIST_FAILED_MARKER,
+  IMPORT_LIST_MARKER,
+  IMPORT_LIST_SCHEMA,
   IMPORT_MARKER,
   IMPORT_SCHEMA,
   assertImportPath,
@@ -26,13 +30,14 @@ import {
   cloneArgs,
   discardImport,
   importRepository,
+  listImports,
   deniedHost,
   looksLikeProjectRoot,
   redact,
   verifyArea,
 } from "./import.ts";
 import type { GitRunner } from "./import.ts";
-import { main } from "./import-cli.ts";
+import { listMain, main } from "./import-cli.ts";
 import { runDiagnosis } from "./run.ts";
 
 const URL = "https://example.com/owner/patient.git";
@@ -793,4 +798,162 @@ test("the clone never follows HTTP redirects (config set before the clone subcom
     args.filter((a) => a.startsWith("http.followRedirects")).length,
     1,
   );
+});
+
+// ------------------------------------------------------------------- list
+
+/** Every path under `dir` with its kind, for before/after comparisons. */
+function tree(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return (readdirSync(dir, { recursive: true }) as string[])
+    .map((rel) => {
+      const st = lstatSync(join(dir, rel));
+      return `${rel}:${st.isSymbolicLink() ? "l" : st.isDirectory() ? "d" : "f"}:${st.mtimeMs}`;
+    })
+    .sort();
+}
+
+function listLine(out: string[]) {
+  const line = out
+    .join("\n")
+    .split("\n")
+    .find((l) => l.startsWith(`${IMPORT_LIST_MARKER} {`))!;
+  return JSON.parse(line.slice(IMPORT_LIST_MARKER.length + 1));
+}
+
+test("listImports reports a missing imports area as missing and never creates it", () => {
+  const s = setup();
+  try {
+    assert.deepEqual(listImports({ importsDir: s.area }), {
+      area: s.area,
+      exists: false,
+      projects: [],
+    });
+    assert.equal(existsSync(s.area), false);
+    const c = io();
+    assert.equal(
+      listMain(["--nonce", "00112233445566778899aabb"], c.io, {
+        importsDir: s.area,
+      }),
+      0,
+    );
+    assert.deepEqual(listLine(c.out), {
+      schema: IMPORT_LIST_SCHEMA,
+      nonce: "00112233445566778899aabb",
+      area: s.area,
+      exists: false,
+      projects: [],
+    });
+    assert.equal(existsSync(s.area), false);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("listImports lists an empty imports area as empty", () => {
+  const s = setup();
+  try {
+    mkdirSync(s.area, { mode: 0o700 });
+    assert.deepEqual(listImports({ importsDir: s.area }), {
+      area: s.area,
+      exists: true,
+      projects: [],
+    });
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("listImports counts only real directories directly under the area and changes nothing", () => {
+  const s = setup();
+  try {
+    mkdirSync(s.area, { mode: 0o700 });
+    mkdirSync(join(s.area, "zeta-0123abcd", "nested", "deeper"), {
+      recursive: true,
+    });
+    mkdirSync(join(s.area, "alpha-89abcdef"));
+    mkdirSync(join(s.area, ".hidden"));
+    mkdirSync(join(s.area, "has space"));
+    writeFileSync(join(s.area, "notes.txt"), "a file\n");
+    const outside = join(s.base, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(s.area, "link-0123abcd"));
+    const before = tree(s.area);
+    const l = listImports({ importsDir: s.area });
+    assert.deepEqual(l, {
+      area: s.area,
+      exists: true,
+      projects: [
+        { name: "alpha-89abcdef", path: join(s.area, "alpha-89abcdef") },
+        { name: "zeta-0123abcd", path: join(s.area, "zeta-0123abcd") },
+      ],
+    });
+    const c = io();
+    assert.equal(listMain([], c.io, { importsDir: s.area }), 0);
+    assert.deepEqual(listLine(c.out).projects, l.projects);
+    assert.equal(listLine(c.out).nonce, "");
+    assert.deepEqual(tree(s.area), before);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("listImports fails closed on an unsafe imports area, and the list CLI reports it", () => {
+  const s = setup();
+  try {
+    mkdirSync(s.area, { mode: 0o700 });
+    chmodSync(s.area, 0o777);
+    assert.throws(
+      () => listImports({ importsDir: s.area }),
+      /group- or world-writable/,
+    );
+    const c = io();
+    assert.equal(listMain([], c.io, { importsDir: s.area }), 1);
+    const line = c.out.find((l) =>
+      l.startsWith(`${IMPORT_LIST_FAILED_MARKER} {`),
+    )!;
+    assert.match(
+      JSON.parse(line.slice(IMPORT_LIST_FAILED_MARKER.length + 1)).error,
+      /world-writable/,
+    );
+    chmodSync(s.area, 0o700);
+    const link = join(s.base, "link-area");
+    symlinkSync(s.area, link);
+    assert.throws(() => listImports({ importsDir: link }), /symlink/);
+    assert.throws(() => listImports({ importsDir: "relative" }), /absolute/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list CLI rejects anything but an optional --nonce", () => {
+  const c = io();
+  assert.equal(listMain(["--nonce", "XYZ"], c.io, { importsDir: "/x" }), 2);
+  assert.equal(listMain(["--nonce"], c.io, { importsDir: "/x" }), 2);
+  assert.equal(listMain(["/some/path"], c.io, { importsDir: "/x" }), 2);
+  assert.equal(listMain(["--discard", "/x/y"], c.io, { importsDir: "/x" }), 2);
+});
+
+test("a successful import also lists the imports area with the same nonce", () => {
+  const s = setup();
+  try {
+    const c = io();
+    const code = main([URL, "--nonce", "00112233445566778899aabb"], c.io, {
+      importsDir: s.area,
+      git: localGit(s.source),
+      randomId: ID,
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(listLine(c.out), {
+      schema: IMPORT_LIST_SCHEMA,
+      nonce: "00112233445566778899aabb",
+      area: s.area,
+      exists: true,
+      projects: [
+        { name: "patient-0123abcd", path: join(s.area, "patient-0123abcd") },
+      ],
+    });
+  } finally {
+    s.cleanup();
+  }
 });

@@ -21,6 +21,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -443,6 +444,75 @@ export function importFailedLine(
     schema: IMPORT_SCHEMA,
     nonce,
     url: u.ok ? u.url : "",
+    error: error.replace(/\s+/g, " ").trim(),
+  })}`;
+}
+
+// -------------------------------------------------------------------- list
+
+/** Prefix of the one-line JSON listing the imported projects (read by the dashboard picker). */
+export const IMPORT_LIST_MARKER = "WALL_DOCTOR_IMPORT_LIST";
+/** Prefix of the one-line JSON printed when the imports area cannot be listed. */
+export const IMPORT_LIST_FAILED_MARKER = "WALL_DOCTOR_IMPORT_LIST_FAILED";
+export const IMPORT_LIST_SCHEMA = "wall-doctor/import-list@1";
+
+/** Names a listed project may have: a plain path segment (no hidden entries, no spaces). */
+export const PROJECT_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+export interface ImportedProject {
+  /** Directory name directly under the imports area. */
+  name: string;
+  /** Absolute path of that directory (`area/name`). */
+  path: string;
+}
+
+export interface ImportList {
+  /** Real path of the imports area, or the configured path when it does not exist. */
+  area: string;
+  exists: boolean;
+  /** Sorted by name. */
+  projects: ImportedProject[];
+}
+
+/**
+ * List the imported projects: the real directories directly under the imports
+ * area (files, symlinks and hidden or oddly named entries are skipped; nothing
+ * below the first level is read). Read-only: a missing area is reported as
+ * missing, never created. An existing area must pass verifyArea.
+ */
+export function listImports(opts: { importsDir?: string } = {}): ImportList {
+  const dir = opts.importsDir ?? defaultImportsDir();
+  if (!isAbsolute(dir))
+    throw new Error(`imports area must be an absolute path: ${dir}`);
+  try {
+    lstatSync(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return { area: dir, exists: false, projects: [] };
+    throw e;
+  }
+  const area = verifyArea(dir);
+  const projects = readdirSync(area, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && PROJECT_NAME.test(d.name))
+    .map((d) => ({ name: d.name, path: join(area, d.name) }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return { area, exists: true, projects };
+}
+
+/** `WALL_DOCTOR_IMPORT_LIST {json}` on a single line. */
+export function importListLine(l: ImportList, nonce = ""): string {
+  return `${IMPORT_LIST_MARKER} ${JSON.stringify({
+    schema: IMPORT_LIST_SCHEMA,
+    nonce,
+    ...l,
+  })}`;
+}
+
+/** `WALL_DOCTOR_IMPORT_LIST_FAILED {json}` on a single line. */
+export function importListFailedLine(error: string, nonce = ""): string {
+  return `${IMPORT_LIST_FAILED_MARKER} ${JSON.stringify({
+    schema: IMPORT_LIST_SCHEMA,
+    nonce,
     error: error.replace(/\s+/g, " ").trim(),
   })}`;
 }

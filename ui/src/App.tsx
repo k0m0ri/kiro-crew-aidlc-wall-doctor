@@ -33,6 +33,13 @@ import {
   type LiveImport,
 } from "./live-import";
 import {
+  createImportsList,
+  pickTarget,
+  pickerView,
+  type ImportsList,
+  type ListState,
+} from "./live-imports-list";
+import {
   AXIS_KEYS,
   AXIS_LABELS,
   AXIS_LABELS_JA,
@@ -1175,6 +1182,9 @@ function useLiveTreatment(): { live: LiveTreatment; state: LiveState } {
 interface ImportProps {
   live: LiveImport;
   state: ImportState;
+  /** The imported-project picker (Issue #92). */
+  picker: ImportsList;
+  pickerState: ListState;
 }
 
 function useLiveImport(): ImportProps {
@@ -1182,23 +1192,36 @@ function useLiveImport(): ImportProps {
   const [live] = useState(() =>
     createLiveImport(api ? createGateway(api) : null),
   );
+  const [picker] = useState(() =>
+    createImportsList(api ? createGateway(api) : null),
+  );
   const state = useSyncExternalStore(
     live.subscribe,
     live.getState,
     live.getState,
   );
+  const pickerState = useSyncExternalStore(
+    picker.subscribe,
+    picker.getState,
+    picker.getState,
+  );
   const refresh = useCallback(() => {
     void live.refresh();
-  }, [live]);
+    void picker.refresh();
+  }, [live, picker]);
   useAppEvents("approval", refresh);
   useAppEvents("slots", refresh);
-  const running = state.phase === "starting" || state.phase === "waiting";
+  const running =
+    state.phase === "starting" ||
+    state.phase === "waiting" ||
+    pickerState.phase === "starting" ||
+    pickerState.phase === "waiting";
   useEffect(() => {
     if (!running) return;
     const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
   }, [running, refresh]);
-  return { live, state };
+  return { live, state, picker, pickerState };
 }
 
 function Note({ tone, children }: { tone: Tone; children: ReactNode }) {
@@ -1347,6 +1370,126 @@ function PendingCard({
   );
 }
 
+/**
+ * Pulldown of the projects in the imports area (read from the Crew host by an
+ * approved read-only listing). Picking one fills the Patient repo field; the
+ * field stays free text.
+ */
+function ImportPicker({
+  imp,
+  appDir,
+  target,
+  onPick,
+}: {
+  imp: ImportProps;
+  appDir: string;
+  target: string;
+  onPick: (path: string) => void;
+}) {
+  const s = imp.pickerState;
+  const list = s.list;
+  const v = pickerView(list, target);
+  const busy =
+    s.phase === "starting" || s.phase === "waiting" || s.deciding !== undefined;
+  return (
+    <div style={{ fontSize: 12.5, color: MUTED }}>
+      <label style={{ display: "block" }}>
+        Imported projects
+        <select
+          value={v.selected}
+          disabled={v.disabled}
+          onChange={(e) => onPick(pickTarget(list, e.target.value, target))}
+          style={{
+            display: "block",
+            width: "100%",
+            boxSizing: "border-box",
+            marginTop: 4,
+            padding: "6px 8px",
+            borderRadius: 8,
+            border: `1px solid ${BORDER}`,
+            background: "var(--bg)",
+            color: TEXT,
+            fontFamily: MONO,
+            fontSize: 12.5,
+          }}
+        >
+          <option value="">
+            {v.disabled ? "(none to pick)" : "Choose an imported project…"}
+          </option>
+          {v.options.map((p) => (
+            <option key={p.path} value={p.path}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          flexWrap: "wrap",
+          marginTop: 6,
+        }}
+      >
+        <Btn
+          onClick={() => void imp.picker.start(appDir)}
+          disabled={!appDir || busy}
+        >
+          {list ? "Reload imported projects" : "Load imported projects"}
+        </Btn>
+        <span>
+          {appDir ? v.label : "Enter the Wall Doctor checkout first."}
+        </span>
+      </div>
+      {s.pending.map((p) => (
+        <Panel
+          key={p.key}
+          style={{
+            padding: 12,
+            marginTop: 10,
+            borderColor: TONES.yellow.border,
+          }}
+        >
+          <Pill tone="yellow">Listing waiting for approval (read-only)</Pill>
+          <code
+            style={{
+              display: "block",
+              marginTop: 8,
+              fontFamily: MONO,
+              fontSize: 12,
+              wordBreak: "break-all",
+            }}
+          >
+            {p.approval.input || "(no input shown)"}
+          </code>
+          {!p.approvable && (
+            <Note tone="red">Approve is not offered here: {p.reason}.</Note>
+          )}
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <Btn
+              onClick={() => void imp.picker.approve(p.key)}
+              disabled={s.deciding !== undefined || !p.approvable}
+            >
+              Approve
+            </Btn>
+            <Btn
+              onClick={() => void imp.picker.reject(p.key)}
+              disabled={s.deciding !== undefined}
+            >
+              Reject
+            </Btn>
+          </div>
+        </Panel>
+      ))}
+      {s.phase === "waiting" && s.pending.length === 0 && (
+        <Muted>Waiting for the listing command…</Muted>
+      )}
+      {s.error && <Note tone="red">{s.error}</Note>}
+    </div>
+  );
+}
+
 /** Import a repository by URL; on success its clone becomes the patient repo. */
 function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
   const [url, setUrl] = useState("");
@@ -1463,19 +1606,25 @@ function GatewayPanel({
     setSeenConfig(state.config);
     if (state.config) setCfg(state.config);
   }
-  // A successful import feeds its clone path into the patient repo field.
+  // A successful import feeds its clone path into the patient repo field and
+  // refreshes the picker: from the listing the import command printed, or
+  // (an older checkout that prints none) from a new listing session.
   const importer = imp?.live;
+  const picker = imp?.picker;
   useEffect(() => {
     if (!importer) return;
     let last = importer.getState().imported?.path;
     return importer.subscribe(() => {
-      const p = importer.getState().imported?.path;
+      const st = importer.getState();
+      const p = st.imported?.path;
       if (p && p !== last) {
         last = p;
         setCfg((c) => ({ ...c, target: p }));
+        if (st.list) picker?.adopt(st.list);
+        else if (st.appDir) void picker?.start(st.appDir);
       }
     });
-  }, [importer]);
+  }, [importer, picker]);
   const errors = validateConfig(cfg);
   const filled = cfg.appDir && cfg.target && cfg.copyDir;
   const status = PANEL_STATUS_VIEW[liveEntryView(state).status];
@@ -1513,6 +1662,14 @@ function GatewayPanel({
           value={cfg.target}
           onChange={(target) => setCfg({ ...cfg, target })}
         />
+        {imp && (
+          <ImportPicker
+            imp={imp}
+            appDir={cfg.appDir}
+            target={cfg.target}
+            onPick={(target) => setCfg((c) => ({ ...c, target }))}
+          />
+        )}
         {imp && <ImportBox imp={imp} appDir={cfg.appDir} />}
         <PathField
           label="Copy directory (empty or new; treatments run only here)"

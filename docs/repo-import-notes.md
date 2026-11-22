@@ -27,3 +27,13 @@ Two different qualifying results are a conflict and neither is used. The clone p
 ## Tests
 
 `core/import.test.ts` covers the clone against a local fixture repo. The injectable `GitRunner` checks the exact restricted arguments, then clones the fixture over `file://`. `ui/src/live-import.test.ts` covers the panel state.
+
+## Imported-project picker (Issue #92)
+
+`npm run list-imports -- [--nonce <hex>]` lists the imports area read-only and prints one line `WALL_DOCTOR_IMPORT_LIST {"schema":"wall-doctor/import-list@1","nonce","area","exists","projects":[{"name","path"}]}` (on failure `WALL_DOCTOR_IMPORT_LIST_FAILED {...}`, exit 1).
+
+- Only real directories directly under the area count. Files, symlinks, hidden entries and names outside `[A-Za-z0-9_][A-Za-z0-9._-]*` are skipped, and nothing below the first level is read.
+- A missing area is reported as `exists: false` and is never created. An existing area must pass the same `verifyArea` check as import (real directory, owned by the current user, not group- or world-writable).
+- A successful `import-repo` also prints this line with its own nonce, after the import line.
+
+The Live Treatment panel shows an "Imported projects" pulldown under the Patient repo field. "Load imported projects" starts a diagnostician session for the pinned listing command. Only `[cd APP &&] npm [--prefix APP] run list-imports -- --nonce <it>` can be approved there. The list binds like an import result: it must be in a tool-output row between the approved permission row and the next one, the marker must start the line, and the line must carry the nonce. The area must end in `wall-doctor-imports`, and every path must be `area/<name>`. Chat text is never read. After an import from the panel, the pulldown takes the listing the import command printed. With an older checkout that prints none, it starts a new listing session instead. Picking an entry fills the Patient repo field, which stays free text. With no list loaded, a missing area or an empty area, the pulldown is disabled and a line under it gives the reason. There is no remove action.

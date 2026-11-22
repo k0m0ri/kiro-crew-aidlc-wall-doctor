@@ -11125,75 +11125,75 @@ var f = [
 	"R3",
 	"H4",
 	"A2"
-], ee = [
+], _ = [
 	"as-is",
 	"convert",
 	"memory",
 	"kb",
 	"manual",
 	"discard"
-], te = {
+], ee = {
 	"as-is": "Lands as is",
 	convert: "Lands after conversion",
 	memory: "Move to memory layer",
 	kb: "Park in KB (reference only)",
 	manual: "Manual work",
 	discard: "Discard"
-}, ne = "diagnostician", _ = {
+}, te = "diagnostician", v = {
 	slots: "/api/chat/slots",
 	send: "/api/chat?ws=1",
 	slot: (e) => `/api/chat/slots/${encodeURIComponent(e)}`,
 	approve: (e) => `/api/chat/slots/${encodeURIComponent(e)}/approve`
-}, v = (e) => typeof e == "string" ? e : "";
-function y(e) {
+}, y = (e) => typeof e == "string" ? e : "";
+function b(e) {
 	return typeof e == "object" && e && !Array.isArray(e) ? e : {};
 }
-function re(e) {
-	if (typeof e != "string") return y(e);
+function ne(e) {
+	if (typeof e != "string") return b(e);
 	let t = e.trim();
 	if (!t.startsWith("{")) return {};
 	try {
-		return y(JSON.parse(t));
+		return b(JSON.parse(t));
 	} catch {
 		return {};
 	}
 }
-function ie(e, t) {
-	let n = y(e);
-	return v(n.key) || v(n.slot) || v(n.name) || v(n.id) || t || "";
+function re(e, t) {
+	let n = b(e);
+	return y(n.key) || y(n.slot) || y(n.name) || y(n.id) || t || "";
 }
-function ae(e) {
-	let t = Array.isArray(e) ? e : y(e).messages;
+function ie(e) {
+	let t = Array.isArray(e) ? e : b(e).messages;
 	return Array.isArray(t) ? t.map((e, t) => {
-		let n = y(e), r = {
-			...re(n.cls),
-			...y(n.meta)
+		let n = b(e), r = {
+			...ne(n.cls),
+			...b(n.meta)
 		};
 		return {
 			index: t,
-			role: v(n.role) || v(n.type),
-			content: v(n.content),
+			role: y(n.role) || y(n.type),
+			content: y(n.content),
 			meta: r
 		};
 	}) : [];
 }
-function oe(e) {
+function ae(e) {
 	if (typeof e != "string") {
-		let t = y(e).command;
+		let t = b(e).command;
 		return typeof t == "string" ? t : "";
 	}
 	let t = e.trim();
 	if (t.startsWith("{")) try {
-		let e = y(JSON.parse(t)).command;
+		let e = b(JSON.parse(t)).command;
 		if (typeof e == "string") return e;
 	} catch {}
 	return t;
 }
-var se = (e) => e === !0 || e === 1 || e === "1";
-function ce(e, t) {
-	return v(e.tool_name) || (se(e.is_shell) ? "shell" : "") || v(e.tool) || t;
+var oe = (e) => e === !0 || e === 1 || e === "1";
+function se(e, t) {
+	return y(e.tool_name) || (oe(e.is_shell) ? "shell" : "") || y(e.tool) || t;
 }
-function le(e) {
+function ce(e) {
 	for (let t of [
 		"tool_input",
 		"input",
@@ -11201,27 +11201,27 @@ function le(e) {
 	]) {
 		let n = e[t];
 		if (n == null || n === "") continue;
-		let r = oe(n);
+		let r = ae(n);
 		if (r) return r;
 	}
 	return "";
 }
-function ue(e, t) {
+function le(e, t) {
 	let n = [];
 	for (let r of e) {
 		if (r.role !== "permission") continue;
 		let e = r.meta;
 		if (e.resolved) continue;
-		let i = v(e.approval_id) || v(e.request_id);
+		let i = y(e.approval_id) || y(e.request_id);
 		if (!i) continue;
-		let a = v(e.mid) || v(e.request_mid);
+		let a = y(e.mid) || y(e.request_mid);
 		n.push({
 			slot: t,
 			id: i,
 			mid: a,
-			tool: ce(e, r.content),
-			title: v(e.tool_title) || r.content,
-			input: le(e),
+			tool: se(e, r.content),
+			title: y(e.tool_title) || r.content,
+			input: ce(e),
 			index: r.index,
 			source: "history",
 			origin: "native",
@@ -11230,42 +11230,42 @@ function ue(e, t) {
 	}
 	return n;
 }
-function de(e) {
-	let t = Array.isArray(e) ? e : y(e).slots;
-	return Array.isArray(t) ? t.map(y) : [];
+function ue(e) {
+	let t = Array.isArray(e) ? e : b(e).slots;
+	return Array.isArray(t) ? t.map(b) : [];
 }
-function fe(e, t) {
-	for (let n of de(e)) if (v(n.key) === t || v(n.slot) === t) return n;
+function de(e, t) {
+	for (let n of ue(e)) if (y(n.key) === t || y(n.slot) === t) return n;
 	return null;
 }
-var pe = class extends Error {
+var fe = class extends Error {
 	slot;
 	status;
 	constructor(e, t) {
 		super(t instanceof Error ? t.message : String(t)), this.name = "SendError", this.slot = e;
-		let n = y(t).status;
+		let n = b(t).status;
 		typeof n == "number" && (this.status = n);
 	}
 };
-function me(e, t) {
+function pe(e, t) {
 	if (!e) return null;
-	let n = y(e.pending_approval_info), r = v(n.request_id) || v(n.approval_id);
+	let n = b(e.pending_approval_info), r = y(n.request_id) || y(n.approval_id);
 	if (!r) return null;
-	let i = n.origin === "coordinator" ? "coordinator" : "native", a = i === "native" ? v(n.request_mid) : "";
+	let i = n.origin === "coordinator" ? "coordinator" : "native", a = i === "native" ? y(n.request_mid) : "";
 	return {
 		slot: t,
 		id: r,
 		mid: a,
 		tool: "",
-		title: v(n.tool),
-		input: oe(n.tool_input),
+		title: y(n.tool),
+		input: ae(n.tool_input),
 		index: -1,
 		source: "slot-list",
 		origin: i,
 		decidable: i === "native" && a !== ""
 	};
 }
-function he(e, t) {
+function me(e, t) {
 	if (!t) return e;
 	if (!e.some((e) => e.id === t.id)) return [...e, t];
 	let n = t.origin === "native" && t.mid ? t.mid : "";
@@ -11275,7 +11275,7 @@ function he(e, t) {
 		decidable: !0
 	} : e) : e;
 }
-function ge(e) {
+function he(e) {
 	let t = e.filter((e) => e.role === "permission");
 	return {
 		rows: e.length,
@@ -11283,7 +11283,7 @@ function ge(e) {
 		pendingRows: t.filter((e) => !e.meta.resolved).length
 	};
 }
-function _e(e) {
+function x(e) {
 	let t = [e.content];
 	for (let n of [
 		"output",
@@ -11295,13 +11295,13 @@ function _e(e) {
 	}
 	return t;
 }
-function ve(e) {
+function ge(e) {
 	return e.role === "tool" || e.role === "tool_result";
 }
-function ye(e) {
+function _e(e) {
 	let t = async (t, n) => {
 		if (!t.decidable || t.origin !== "native" || !t.mid) throw Error("this approval can only be decided in the Crew chat");
-		await e.post(_.approve(t.slot), {
+		await e.post(v.approve(t.slot), {
 			action: n,
 			origin: "native",
 			request_id: t.id,
@@ -11310,84 +11310,84 @@ function ye(e) {
 	};
 	return {
 		async probe() {
-			await e.get(_.slots);
+			await e.get(v.slots);
 		},
 		async startSession(t, n, r, i) {
-			let a = ie(await e.post(_.slots, {
+			let a = re(await e.post(v.slots, {
 				name: t,
 				agent: n
 			}), t);
 			if (i?.(a) === !1) return a;
 			try {
-				await e.post(_.send, {
+				await e.post(v.send, {
 					slot: a,
 					message: r,
 					agent: n
 				});
 			} catch (e) {
-				throw new pe(a, e);
+				throw new fe(a, e);
 			}
 			return a;
 		},
 		async listSlots() {
-			return de(await e.get(_.slots));
+			return ue(await e.get(v.slots));
 		},
 		async readSlotRow(t) {
-			return fe(await e.get(_.slots), t);
+			return de(await e.get(v.slots), t);
 		},
 		async readHistory(t) {
-			return ae(await e.get(`${_.slot(t)}?limit=200`));
+			return ie(await e.get(`${v.slot(t)}?limit=200`));
 		},
 		approveAction: (e) => t(e, "approved"),
 		rejectAction: (e) => t(e, "rejected")
 	};
 }
 // ui/src/live-treatment.ts
-var be = "wall-doctor diagnostician", xe = "WALL_DOCTOR_RESULT", Se = "WALL_DOCTOR_DIAGNOSIS", Ce = /^\/[A-Za-z0-9._/-]+$/;
-function b(e) {
+var ve = "wall-doctor diagnostician", ye = "WALL_DOCTOR_RESULT", be = "WALL_DOCTOR_DIAGNOSIS", xe = /^\/[A-Za-z0-9._/-]+$/;
+function S(e) {
 	return e.length > 1 ? e.replace(/\/+$/, "") : e;
 }
-function x(e, t) {
-	let n = b(e), r = b(t);
+function C(e, t) {
+	let n = S(e), r = S(t);
 	return r === n || r.startsWith(n + "/");
 }
-function S(e) {
+function Se(e) {
 	let t = [];
 	for (let [n, r] of [
 		["Wall Doctor checkout", e.appDir],
 		["Patient repo", e.target],
 		["Copy directory", e.copyDir]
-	]) (!Ce.test(r) || r.split("/").includes("..")) && t.push(`${n}: use an absolute path of letters, digits and . _ - / only`);
-	return t.length > 0 || ((x(e.target, e.copyDir) || x(e.copyDir, e.target)) && t.push("Copy directory must be outside the patient repo"), (x(e.target, e.appDir) || x(e.appDir, e.target)) && t.push("Patient repo and Wall Doctor checkout must be separate"), x(e.appDir, e.copyDir) && t.push("Copy directory must be outside the Wall Doctor checkout")), t;
+	]) (!xe.test(r) || r.split("/").includes("..")) && t.push(`${n}: use an absolute path of letters, digits and . _ - / only`);
+	return t.length > 0 || ((C(e.target, e.copyDir) || C(e.copyDir, e.target)) && t.push("Copy directory must be outside the patient repo"), (C(e.target, e.appDir) || C(e.appDir, e.target)) && t.push("Patient repo and Wall Doctor checkout must be separate"), C(e.appDir, e.copyDir) && t.push("Copy directory must be outside the Wall Doctor checkout")), t;
 }
-function we(e, t) {
-	let n = `npm --prefix ${b(e.appDir)} run treat -- ${b(e.target)} --copy-to ${b(e.copyDir)}`;
+function Ce(e, t) {
+	let n = `npm --prefix ${S(e.appDir)} run treat -- ${S(e.target)} --copy-to ${S(e.copyDir)}`;
 	return t && t.length > 0 ? `${n} --approve ${t.join(",")}` : n;
 }
-function Te(e) {
-	return b(e).split("/").filter(Boolean).at(-1) ?? e;
+function we(e) {
+	return S(e).split("/").filter(Boolean).at(-1) ?? e;
 }
-var Ee = "Wall Doctor live treatment, started from the dashboard.", De = "- Patient repository (read-only, never modify it): ", Oe = "- Treatment copy directory (the only place a treatment is applied): ";
-function ke(e) {
+var Te = "Wall Doctor live treatment, started from the dashboard.", Ee = "- Patient repository (read-only, never modify it): ", De = "- Treatment copy directory (the only place a treatment is applied): ";
+function Oe(e) {
 	return [
-		`${Ee} You are the ${be}. Follow these steps exactly.`,
+		`${Te} You are the ${ve}. Follow these steps exactly.`,
 		"",
-		`${De}${b(e.target)}`,
-		`${Oe}${b(e.copyDir)}`,
+		`${Ee}${S(e.target)}`,
+		`${De}${S(e.copyDir)}`,
 		"",
 		"1. Run exactly this command. It is a dry run: it diagnoses the patient read-only, prints the adoption diagnosis, and lists the treatment proposals (t1, t2, ...). Nothing is copied or applied.",
-		`   ${we(e)}`,
-		`2. Before proposing anything, copy the line that starts with ${Se} from its output into your reply, verbatim, on a line of its own. Then summarize the proposals in a few lines.`,
+		`   ${Ce(e)}`,
+		`2. Before proposing anything, copy the line that starts with ${be} from its output into your reply, verbatim, on a line of its own. Then summarize the proposals in a few lines.`,
 		"3. Run exactly this command, with the ids of all proposals from step 1 (comma-separated, for example t1,t2). It applies them to the copy only, then measures build and test there. It waits for the human's approval in the dashboard.",
-		`   ${we(e, ["<ids>"])}`,
+		`   ${Ce(e, ["<ids>"])}`,
 		"   If it is rejected, do not retry and do not run any other command. Reply \"Treatment rejected; nothing was applied.\" and stop.",
-		`4. When it has run, copy the line that starts with ${xe} from its output into your reply, verbatim.`,
+		`4. When it has run, copy the line that starts with ${ye} from its output into your reply, verbatim.`,
 		"",
 		"Rules: run no shell command other than these two. Never modify the patient repository. Never push, open pull requests or issues, or send anything to an external service."
 	].join("\n");
 }
-function Ae(e) {
-	if (!e.includes(Ee)) return null;
+function ke(e) {
+	if (!e.includes(Te)) return null;
 	let t = /^\s*npm --prefix (\S+) run treat -- (\S+) --copy-to (\S+)\s*$/m.exec(e);
 	if (!t) return null;
 	let n = {
@@ -11395,26 +11395,26 @@ function Ae(e) {
 		target: t[2],
 		copyDir: t[3]
 	};
-	if (S(n).length > 0) return null;
+	if (Se(n).length > 0) return null;
 	let r = e.split(/\r?\n/).map((e) => e.trim());
-	return !r.includes(`${De}${n.target}`) || !r.includes(`${Oe}${n.copyDir}`) ? null : n;
+	return !r.includes(`${Ee}${n.target}`) || !r.includes(`${De}${n.copyDir}`) ? null : n;
 }
-function je(e) {
+function Ae(e) {
 	for (let t = e.length - 1; t >= 0; t--) {
 		let n = e[t];
 		if (n.role !== "user") continue;
-		let r = Ae(n.content);
+		let r = ke(n.content);
 		if (r) return r;
 	}
 	return null;
 }
-var Me = "wall-doctor-live-", C = (e) => typeof e == "string" ? e : "";
-function Ne(e, t = /* @__PURE__ */ new Set()) {
+var je = "wall-doctor-live-", w = (e) => typeof e == "string" ? e : "";
+function Me(e, t = /* @__PURE__ */ new Set()) {
 	let n = [];
 	for (let r of e) {
-		let e = C(r.key) || C(r.slot);
+		let e = w(r.key) || w(r.slot);
 		if (!e.startsWith("wall-doctor-live-") || t.has(e)) continue;
-		let i = C(r.agent);
+		let i = w(r.agent);
 		if (i && !i.includes("diagnostician")) continue;
 		let a = Number(e.slice(17));
 		n.push({
@@ -11424,14 +11424,14 @@ function Ne(e, t = /* @__PURE__ */ new Set()) {
 	}
 	return n.sort((e, t) => t.ms - e.ms);
 }
-var Pe = /* @__PURE__ */ new Set([
+var Ne = /* @__PURE__ */ new Set([
 	"shell",
 	"execute_bash",
 	"bash",
 	"run_shell",
 	"run_command"
-]), Fe = /[;|&$`<>(){}*?!~'"\\\n\r]/, Ie = /^t\d+(,t\d+)*$/;
-function w(e) {
+]), Pe = /[;|&$`<>(){}*?!~'"\\\n\r]/, Fe = /^t\d+(,t\d+)*$/;
+function T(e) {
 	return {
 		kind: "other",
 		ids: [],
@@ -11439,25 +11439,25 @@ function w(e) {
 		reason: e
 	};
 }
-function Le(e, t, n) {
-	if (!Pe.has(e.trim().toLowerCase())) return w(`Tool "${e}" is not the treatment command`);
+function Ie(e, t, n) {
+	if (!Ne.has(e.trim().toLowerCase())) return T(`Tool "${e}" is not the treatment command`);
 	let r = t.trim(), i, a = /^cd\s+(\S+)\s+&&\s+(.*)$/s.exec(r);
-	if (a && (i = a[1], r = a[2]), Fe.test(r) || i && Fe.test(i)) return w("Command contains shell metacharacters");
+	if (a && (i = a[1], r = a[2]), Pe.test(r) || i && Pe.test(i)) return T("Command contains shell metacharacters");
 	let o = r.split(/\s+/), s = 0;
-	if (o[s++] !== "npm") return w("Not the treatment command");
+	if (o[s++] !== "npm") return T("Not the treatment command");
 	let c;
-	if (o[s] === "--prefix" && (c = o[s + 1], s += 2), o[s] !== "run" || o[s + 1] !== "treat" || o[s + 2] !== "--") return w("Not the treatment command");
+	if (o[s] === "--prefix" && (c = o[s + 1], s += 2), o[s] !== "run" || o[s + 1] !== "treat" || o[s + 2] !== "--") return T("Not the treatment command");
 	s += 3;
 	let l = o[s++];
-	if (o[s++] !== "--copy-to") return w("Missing --copy-to");
+	if (o[s++] !== "--copy-to") return T("Missing --copy-to");
 	let u = o[s++], d = [];
 	if (o[s] === "--approve") {
 		let e = o[s + 1] ?? "";
-		if (!Ie.test(e)) return w("Treatment ids must look like t1,t2");
+		if (!Fe.test(e)) return T("Treatment ids must look like t1,t2");
 		d = e.split(","), s += 2;
 	}
-	if (s !== o.length) return w("Unexpected extra arguments");
-	let f = d.length > 0 ? "apply" : "dry-run", p = (e, t, n) => t === void 0 || b(t) !== b(n) ? `${e} is not the configured one` : "", m = (c !== void 0 || i !== void 0) && (c === void 0 || b(c) === b(n.appDir)) && (i === void 0 || b(i) === b(n.appDir)), h = p("Patient repo", l, n.target) || p("Copy directory", u, n.copyDir) || (m ? "" : "Working directory not pinned to the Wall Doctor checkout");
+	if (s !== o.length) return T("Unexpected extra arguments");
+	let f = d.length > 0 ? "apply" : "dry-run", p = (e, t, n) => t === void 0 || S(t) !== S(n) ? `${e} is not the configured one` : "", m = (c !== void 0 || i !== void 0) && (c === void 0 || S(c) === S(n.appDir)) && (i === void 0 || S(i) === S(n.appDir)), h = p("Patient repo", l, n.target) || p("Copy directory", u, n.copyDir) || (m ? "" : "Working directory not pinned to the Wall Doctor checkout");
 	return {
 		kind: f,
 		ids: d,
@@ -11465,9 +11465,9 @@ function Le(e, t, n) {
 		reason: h
 	};
 }
-var T = (e) => typeof e == "number" && Number.isInteger(e);
-function Re(e) {
-	let t = e.indexOf(`${xe} {`);
+var E = (e) => typeof e == "number" && Number.isInteger(e);
+function Le(e) {
+	let t = e.indexOf(`${ye} {`);
 	if (t < 0) return null;
 	let n;
 	try {
@@ -11476,7 +11476,7 @@ function Re(e) {
 		return null;
 	}
 	let r = n.before, i = n.after, a = (e) => Array.isArray(e) && e.every((e) => typeof e == "string");
-	return n.schema !== "wall-doctor/treatment-result@1" || typeof n.target != "string" || typeof n.copyDir != "string" || !a(n.applied) || !a(n.notApplied) || !r || !i || !T(r.build) || !T(r.test) || !T(i.build) || !T(i.test) ? null : {
+	return n.schema !== "wall-doctor/treatment-result@1" || typeof n.target != "string" || typeof n.copyDir != "string" || !a(n.applied) || !a(n.notApplied) || !r || !i || !E(r.build) || !E(r.test) || !E(i.build) || !E(i.test) ? null : {
 		target: n.target,
 		copyDir: n.copyDir,
 		applied: n.applied,
@@ -11493,26 +11493,26 @@ function Re(e) {
 		generatedAt: typeof n.generatedAt == "string" ? n.generatedAt : ""
 	};
 }
-function ze(e) {
+function Re(e) {
 	let t = [];
-	for (let n of e) for (let e of _e(n)) for (let r of e.split(/\r?\n/)) {
-		let e = Re(r);
+	for (let n of e) for (let e of x(n)) for (let r of e.split(/\r?\n/)) {
+		let e = Le(r);
 		e && t.push({
 			index: n.index,
-			fromTool: ve(n),
+			fromTool: ge(n),
 			result: e
 		});
 	}
 	return t;
 }
-var Be = /* @__PURE__ */ new Set([
+var ze = /* @__PURE__ */ new Set([
 	"adoptable",
 	"conditional",
 	"not-feasible",
 	"undeterminable"
-]), Ve = (e) => typeof e == "number" && Number.isInteger(e) && e >= 0, E = (e) => Array.isArray(e) && e.every((e) => typeof e == "string"), D = (e) => typeof e == "object" && e && !Array.isArray(e) ? e : void 0;
-function He(e) {
-	let t = D(e);
+]), Be = (e) => typeof e == "number" && Number.isInteger(e) && e >= 0, D = (e) => Array.isArray(e) && e.every((e) => typeof e == "string"), O = (e) => typeof e == "object" && e && !Array.isArray(e) ? e : void 0;
+function Ve(e) {
+	let t = O(e);
 	return !t || typeof t.key != "string" || typeof t.id != "string" || typeof t.title != "string" || t.asset !== void 0 && typeof t.asset != "string" || t.remediation !== "auto" && t.remediation !== "human" ? null : {
 		key: t.key,
 		id: t.id,
@@ -11521,10 +11521,10 @@ function He(e) {
 		remediation: t.remediation
 	};
 }
-function Ue(e) {
-	return e.includes(`${Se} {`);
+function He(e) {
+	return e.includes(`${be} {`);
 }
-function We(e) {
+function Ue(e) {
 	let t = e.trim();
 	if (!t.startsWith("WALL_DOCTOR_DIAGNOSIS {")) return null;
 	let n;
@@ -11533,20 +11533,20 @@ function We(e) {
 	} catch {
 		return null;
 	}
-	let r = D(n.baseline), i = D(n.counts), a = D(n.barriersByKind), o = D(n.aidlc);
-	if (n.schema !== "wall-doctor/diagnosis-result@1" || typeof n.target != "string" || typeof n.targetName != "string" || typeof n.verdictKey != "string" || !Be.has(n.verdictKey) || n.provisional !== !0 || n.evaluation !== "static" || !r || typeof r.version != "string" || typeof r.harness != "string" || !i || ![
+	let r = O(n.baseline), i = O(n.counts), a = O(n.barriersByKind), o = O(n.aidlc);
+	if (n.schema !== "wall-doctor/diagnosis-result@1" || typeof n.target != "string" || typeof n.targetName != "string" || typeof n.verdictKey != "string" || !ze.has(n.verdictKey) || n.provisional !== !0 || n.evaluation !== "static" || !r || typeof r.version != "string" || typeof r.harness != "string" || !i || ![
 		"total",
 		"auto",
 		"human",
 		"unconfirmedTarget",
 		"unconfirmedTool"
-	].every((e) => Ve(i[e])) || !a || !Object.values(a).every(Ve) || !Array.isArray(n.barriers) || !Array.isArray(n.unconfirmedTarget) || !E(n.verdictReasons) || !o || typeof o.present != "boolean" || !E(o.versions) || typeof n.generatedAt != "string") return null;
-	let s = n.barriers.map(He);
+	].every((e) => Be(i[e])) || !a || !Object.values(a).every(Be) || !Array.isArray(n.barriers) || !Array.isArray(n.unconfirmedTarget) || !D(n.verdictReasons) || !o || typeof o.present != "boolean" || !D(o.versions) || typeof n.generatedAt != "string") return null;
+	let s = n.barriers.map(Ve);
 	if (s.some((e) => e === null)) return null;
 	let c = [];
 	for (let e of n.unconfirmedTarget) {
-		let t = D(e);
-		if (!t || typeof t.message != "string" || !E(t.assets)) return null;
+		let t = O(e);
+		if (!t || typeof t.message != "string" || !D(t.assets)) return null;
 		c.push({
 			message: t.message,
 			assets: t.assets
@@ -11580,18 +11580,18 @@ function We(e) {
 		generatedAt: n.generatedAt
 	};
 }
-function Ge(e, t) {
+function We(e, t) {
 	let n, r, i = 0;
-	for (let a of e) for (let e of _e(a)) for (let o of e.split(/\r?\n/)) {
-		if (!Ue(o)) continue;
-		let e = We(o);
-		if (!e || b(e.target) !== b(t.target)) {
+	for (let a of e) for (let e of x(a)) for (let o of e.split(/\r?\n/)) {
+		if (!He(o)) continue;
+		let e = Ue(o);
+		if (!e || S(e.target) !== S(t.target)) {
 			i++;
 			continue;
 		}
 		let s = {
 			index: a.index,
-			fromTool: ve(a),
+			fromTool: ge(a),
 			diagnosis: e
 		};
 		s.fromTool ? n = s : r = s;
@@ -11602,10 +11602,10 @@ function Ge(e, t) {
 		ignored: i
 	};
 }
-function Ke(e) {
+function Ge(e) {
 	for (let t = e.length - 1; t >= 0; t--) {
 		let n = [];
-		for (let r of _e(e[t])) for (let e of r.matchAll(/^\s*(t\d+) \[([a-z-]+)\]/gm)) n.some((t) => t.id === e[1]) || n.push({
+		for (let r of x(e[t])) for (let e of r.matchAll(/^\s*(t\d+) \[([a-z-]+)\]/gm)) n.some((t) => t.id === e[1]) || n.push({
 			id: e[1],
 			kind: e[2]
 		});
@@ -11613,10 +11613,10 @@ function Ke(e) {
 	}
 	return [];
 }
-function qe(e) {
+function Ke(e) {
 	return e.phase === "idle" || !e.slot ? "no-session" : e.pending.length > 0 ? "awaiting-approval" : e.live ? "treated" : e.diagnosis ? "diagnosed" : "running";
 }
-var Je = {
+var qe = {
 	"no-session": {
 		label: "No session",
 		tone: "gray"
@@ -11637,36 +11637,36 @@ var Je = {
 		label: "Treated (measured)",
 		tone: "green"
 	}
-}, Ye = "kiro-crew-aidlc-wall-doctor.live-session.v1", Xe = "kiro-crew-aidlc-wall-doctor.live-dismissed.v1", Ze = "kiro-crew-aidlc-wall-doctor.live-form.v1";
-function Qe(e) {
+}, Je = "kiro-crew-aidlc-wall-doctor.live-session.v1", Ye = "kiro-crew-aidlc-wall-doctor.live-dismissed.v1", Xe = "kiro-crew-aidlc-wall-doctor.live-form.v1";
+function Ze(e) {
 	if (typeof e != "string") return [];
 	try {
 		let t = JSON.parse(e);
-		return E(t) ? t.filter((e) => e.startsWith(Me)) : [];
+		return D(t) ? t.filter((e) => e.startsWith(je)) : [];
 	} catch {
 		return [];
 	}
 }
-var $e = (e, t) => [...e.filter((e) => e !== t), t].slice(-50);
-function et(e) {
+var Qe = (e, t) => [...e.filter((e) => e !== t), t].slice(-50);
+function $e(e) {
 	let t = e;
 	if (typeof e == "string") try {
 		t = JSON.parse(e);
 	} catch {
 		return null;
 	}
-	let n = D(t), r = D(n?.config);
+	let n = O(t), r = O(n?.config);
 	if (!n || n.v !== 1 || typeof n.slot != "string" || !n.slot || typeof n.startedAt != "string" || !r || typeof r.appDir != "string" || typeof r.target != "string" || typeof r.copyDir != "string" || !Array.isArray(n.decisions)) return null;
 	let i = {
 		appDir: r.appDir,
 		target: r.target,
 		copyDir: r.copyDir
 	};
-	if (S(i).length > 0) return null;
+	if (Se(i).length > 0) return null;
 	let a = [];
 	for (let e of n.decisions) {
-		let t = D(e);
-		if (!t || typeof t.key != "string" || typeof t.approvalId != "string" || typeof t.mid != "string" || typeof t.command != "string" || t.kind !== "dry-run" && t.kind !== "apply" && t.kind !== "other" || !E(t.ids) || t.decision !== "approved" && t.decision !== "rejected" || typeof t.at != "string") return null;
+		let t = O(e);
+		if (!t || typeof t.key != "string" || typeof t.approvalId != "string" || typeof t.mid != "string" || typeof t.command != "string" || t.kind !== "dry-run" && t.kind !== "apply" && t.kind !== "other" || !D(t.ids) || t.decision !== "approved" && t.decision !== "rejected" || typeof t.at != "string") return null;
 		a.push({
 			key: t.key,
 			approvalId: t.approvalId,
@@ -11686,11 +11686,11 @@ function et(e) {
 		decisions: a
 	};
 }
-function tt(e, t = Ye, n = Xe) {
+function et(e, t = Je, n = Ye) {
 	return {
 		load() {
 			try {
-				return e ? et(e.getItem(t)) : null;
+				return e ? $e(e.getItem(t)) : null;
 			} catch {
 				return null;
 			}
@@ -11707,7 +11707,7 @@ function tt(e, t = Ye, n = Xe) {
 		},
 		dismissed() {
 			try {
-				return e ? Qe(e.getItem(n)) : [];
+				return e ? Ze(e.getItem(n)) : [];
 			} catch {
 				return [];
 			}
@@ -11715,13 +11715,13 @@ function tt(e, t = Ye, n = Xe) {
 		dismiss(t) {
 			try {
 				if (!e) return;
-				let r = Qe(e.getItem(n));
-				e.setItem(n, JSON.stringify($e(r, t)));
+				let r = Ze(e.getItem(n));
+				e.setItem(n, JSON.stringify(Qe(r, t)));
 			} catch {}
 		}
 	};
 }
-var nt = () => {
+var tt = () => {
 	let e = null, t = [];
 	return {
 		load: () => e,
@@ -11733,17 +11733,17 @@ var nt = () => {
 		},
 		dismissed: () => [...t],
 		dismiss: (e) => {
-			t = $e(t, e);
+			t = Qe(t, e);
 		}
 	};
 };
-function rt(e, t = Ze) {
+function nt(e, t = Xe) {
 	return {
 		load() {
 			try {
 				let n = e?.getItem(t);
 				if (typeof n != "string") return null;
-				let r = D(JSON.parse(n)), i = (e) => typeof e == "string" && e.length <= 4096;
+				let r = O(JSON.parse(n)), i = (e) => typeof e == "string" && e.length <= 4096;
 				return !r || !i(r.appDir) || !i(r.target) || !i(r.copyDir) ? null : {
 					appDir: r.appDir,
 					target: r.target,
@@ -11764,16 +11764,16 @@ function rt(e, t = Ze) {
 		}
 	};
 }
-var it = (e) => `${e.id}#${e.mid}`;
-function at(e, t) {
+var rt = (e) => `${e.id}#${e.mid}`;
+function it(e, t) {
 	let n = new Set(e), r = /* @__PURE__ */ new Set([...t.applied, ...t.notApplied]);
 	return t.applied.every((e) => n.has(e)) && e.every((e) => r.has(e));
 }
-function ot(e, t, n, r) {
-	if (b(e.result.copyDir) !== b(r.copyDir) || b(e.result.target) !== b(r.target)) return;
+function at(e, t, n, r) {
+	if (S(e.result.copyDir) !== S(r.copyDir) || S(e.result.target) !== S(r.target)) return;
 	let i, a;
 	for (let r of n) {
-		if (r.decision !== "approved" || r.kind !== "apply" || !at(r.ids, e.result)) continue;
+		if (r.decision !== "approved" || r.kind !== "apply" || !it(r.ids, e.result)) continue;
 		let n = t.find((e) => e.role === "permission" && e.meta.mid === r.mid);
 		n ? n.index < e.index && (!i || n.index > i.at) && (i = {
 			d: r,
@@ -11782,10 +11782,10 @@ function ot(e, t, n, r) {
 	}
 	return i?.d ?? a;
 }
-function st(e, t, n) {
+function ot(e, t, n) {
 	let r, i, a = 0;
-	for (let o of ze(e)) {
-		let s = ot(o, e, t, n);
+	for (let o of Re(e)) {
+		let s = at(o, e, t, n);
 		if (!s) {
 			a++;
 			continue;
@@ -11803,10 +11803,10 @@ function st(e, t, n) {
 		unbound: a
 	};
 }
-function O(e) {
+function k(e) {
 	return e instanceof Error ? e.message : String(e);
 }
-var ct = {
+var A = {
 	phase: "idle",
 	slot: void 0,
 	config: void 0,
@@ -11826,11 +11826,11 @@ var ct = {
 	deciding: void 0,
 	error: void 0
 };
-function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
+function st(e, t = () => /* @__PURE__ */ new Date(), n = tt()) {
 	let r = {
 		connection: e ? "checking" : "unavailable",
 		connectionError: e ? void 0 : "App SDK client not available",
-		...ct,
+		...A,
 		pending: [],
 		proposals: [],
 		decisions: []
@@ -11854,30 +11854,30 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 		try {
 			let i = await e.readHistory(t), o = await e.readSlotRow(t).catch(() => null);
 			if (r.slot !== t) return;
-			let s = he(ue(i, t), me(o, t)), u = r.decisions.filter((e) => c.has(e.key) && s.some((t) => it(t) === e.key));
+			let s = me(le(i, t), pe(o, t)), u = r.decisions.filter((e) => c.has(e.key) && s.some((t) => rt(t) === e.key));
 			if (u.length > 0) {
 				for (let e of u) c.delete(e.key);
 				a({ decisions: r.decisions.filter((e) => !u.includes(e)) }), l();
 			}
-			let d = s.filter((e) => !r.decisions.some((t) => t.key === it(e))).map((e) => ({
-				key: it(e),
+			let d = s.filter((e) => !r.decisions.some((t) => t.key === rt(e))).map((e) => ({
+				key: rt(e),
 				approval: e,
-				command: Le(e.tool, e.input, n)
-			})), { live: f, relayed: p, unbound: m } = st(i, r.decisions, n), h = Ge(i, n);
+				command: Ie(e.tool, e.input, n)
+			})), { live: f, relayed: p, unbound: m } = ot(i, r.decisions, n), h = We(i, n);
 			a({
 				pending: d,
-				proposals: Ke(i),
+				proposals: Ge(i),
 				live: f,
 				relayed: p,
 				unboundResults: m,
 				diagnosis: h.live,
 				relayedDiagnosis: h.live ? void 0 : h.relayed,
 				ignoredDiagnoses: h.ignored,
-				stats: ge(i),
+				stats: he(i),
 				error: void 0
 			});
 		} catch (e) {
-			a({ error: `Could not read the session: ${O(e)}` });
+			a({ error: `Could not read the session: ${k(e)}` });
 		}
 	}, d = async (n, i) => {
 		let o = r.pending.find((e) => e.key === n);
@@ -11907,7 +11907,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 			} catch (e) {
 				a({
 					deciding: void 0,
-					error: `Decision not sent: ${O(e)}`
+					error: `Decision not sent: ${k(e)}`
 				});
 				return;
 			}
@@ -11915,7 +11915,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 		}
 	}, f = async (i) => {
 		if (!e) return;
-		let o = n.load(), s = new Set(n.dismissed()), u = new Set(i.map((e) => C(e.key) || C(e.slot))), d = Ne(i, s), f = (e) => {
+		let o = n.load(), s = new Set(n.dismissed()), u = new Set(i.map((e) => w(e.key) || w(e.slot))), d = Me(i, s), f = (e) => {
 			c = new Set(e.decisions.map((e) => e.key)), a({
 				phase: "active",
 				slot: e.slot,
@@ -11928,7 +11928,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 		};
 		if (o && u.has(o.slot)) f(o);
 		else for (let n of d.slice(0, 3)) {
-			let i = await e.readHistory(n.slot).catch(() => null), o = i ? je(i) : null;
+			let i = await e.readHistory(n.slot).catch(() => null), o = i ? Ae(i) : null;
 			if (o) {
 				if (r.phase !== "idle") return;
 				c = /* @__PURE__ */ new Set(), a({
@@ -11957,7 +11957,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 			} catch (e) {
 				a({
 					connection: "unavailable",
-					connectionError: O(e)
+					connectionError: k(e)
 				});
 				return;
 			}
@@ -11968,43 +11968,43 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 		},
 		async start(i) {
 			if (!e || r.connection !== "connected" || r.phase !== "idle") return;
-			let d = S(i);
+			let d = Se(i);
 			if (d.length > 0) {
 				a({ error: d.join("; ") });
 				return;
 			}
 			c = /* @__PURE__ */ new Set(), a({
-				...ct,
+				...A,
 				phase: "starting",
 				config: i
 			});
 			let f = ++s, p = () => f === s && o() === "starting", m = t();
 			try {
-				await e.startSession(`${Me}${m.getTime()}`, ne, ke(i), (e) => p() ? (a({
+				await e.startSession(`${je}${m.getTime()}`, te, Oe(i), (e) => p() ? (a({
 					phase: "active",
 					slot: e,
 					startedAt: m.toISOString()
 				}), l(), !0) : (n.dismiss(e), !1));
 			} catch (e) {
-				let t = e instanceof pe ? e.slot : void 0;
+				let t = e instanceof fe ? e.slot : void 0;
 				if (t !== void 0 && r.slot !== t && f !== s && n.dismiss(t), t === void 0 || r.slot !== t) {
 					o() === "starting" && a({
 						phase: "idle",
-						error: `Session not started: ${O(e)}`
+						error: `Session not started: ${k(e)}`
 					});
 					return;
 				}
-				if (e instanceof pe && e.status !== void 0) {
+				if (e instanceof fe && e.status !== void 0) {
 					n.clear(), n.dismiss(t), a({
-						...ct,
+						...A,
 						pending: [],
 						proposals: [],
 						decisions: [],
-						error: `Session not started: ${O(e)}`
+						error: `Session not started: ${k(e)}`
 					});
 					return;
 				}
-				a({ error: `The prompt's receipt could not be read (${O(e)}); following the session.` });
+				a({ error: `The prompt's receipt could not be read (${k(e)}); following the session.` });
 			}
 			await u();
 		},
@@ -12013,7 +12013,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 		reject: (e) => d(e, "rejected"),
 		discard() {
 			c = /* @__PURE__ */ new Set(), s++, r.slot && n.dismiss(r.slot), n.clear(), a({
-				...ct,
+				...A,
 				pending: [],
 				proposals: [],
 				decisions: []
@@ -12022,7 +12022,7 @@ function lt(e, t = () => /* @__PURE__ */ new Date(), n = nt()) {
 	};
 }
 // ui/src/view.ts
-var k = {
+var ct = {
 	adoptable: {
 		label: "Adoptable",
 		symbol: "✓",
@@ -12047,11 +12047,11 @@ var k = {
 		tone: "gray",
 		blurb: "Not enough material to judge adoption."
 	}
-}, ut = [
+}, lt = [
 	"live",
 	"recorded",
 	"relayed"
-], A = {
+], j = {
 	live: {
 		label: "Measured (live)",
 		symbol: "●",
@@ -12074,7 +12074,7 @@ var k = {
 		meaning: "Only the agent's reply mentions it; the command's output was not found. No values are shown."
 	}
 };
-function dt(e) {
+function ut(e) {
 	let t = e.barriers.map((e) => ({
 		kind: "barrier",
 		key: e.key,
@@ -12090,14 +12090,14 @@ function dt(e) {
 	}));
 	return [...t, ...n];
 }
-function ft(e, t, n = `${t}s`) {
+function dt(e, t, n = `${t}s`) {
 	return `${e} ${e === 1 ? t : n}`;
 }
-function pt(e) {
-	let t = e.counts, n = [`${ft(t.total, "barrier")} (${t.auto} auto, ${t.human} human)`];
+function ft(e) {
+	let t = e.counts, n = [`${dt(t.total, "barrier")} (${t.auto} auto, ${t.human} human)`];
 	return t.unconfirmedTarget > 0 && n.push(`${t.unconfirmedTarget} target-specific unconfirmed`), n.join(" · ");
 }
-var j = {
+var M = {
 	auto: {
 		label: "auto-fixable",
 		tone: "green"
@@ -12107,75 +12107,75 @@ var j = {
 		tone: "yellow"
 	}
 };
-function mt(e, t) {
+function pt(e, t) {
 	let n = t.filter((t) => t.id === e.id), r = n.filter((t) => t.title === e.title), i = (r.length > 0 ? r : n).flatMap((e) => e.evidence);
 	return r.length > 0 || e.asset === void 0 ? i : i.filter((t) => t.file === e.asset);
 }
-function ht(e) {
-	let t = Object.fromEntries(ee.map((e) => [e, 0]));
+function mt(e) {
+	let t = Object.fromEntries(_.map((e) => [e, 0]));
 	for (let n of e) n.outOfScope || n.displayClass in t && t[n.displayClass]++;
 	return t;
 }
-function gt(e, t) {
+function ht(e, t) {
 	return e === t ? "unchanged" : t < e ? "improved" : "worse";
 }
-function _t(e, t) {
+function gt(e, t) {
 	return e === t ? "unchanged" : typeof e != "number" || typeof t != "number" ? "changed" : t > e ? "improved" : "worse";
 }
-function vt(e, t) {
+function _t(e, t) {
 	return e === t ? "unchanged" : t < e ? "improved" : "worse";
 }
-var yt = {
+var vt = {
 	"too early": 0,
 	"partial adoption": 1,
 	ready: 2
 };
-function bt(e, t) {
+function yt(e, t) {
 	if (e === t) return "unchanged";
-	let n = yt[e], r = yt[t];
+	let n = vt[e], r = vt[t];
 	return n === void 0 || r === void 0 ? "changed" : r > n ? "improved" : "worse";
 }
-var xt = {
+var bt = {
 	improved: "green",
 	worse: "red",
 	changed: "slate",
 	unchanged: "gray"
-}, St = {
+}, xt = {
 	improved: "improved",
 	worse: "worse",
 	changed: "changed (no clear direction)",
 	unchanged: "unchanged"
-}, Ct = {
+}, St = {
 	improved: "▲",
 	worse: "▼",
 	changed: "◆",
 	unchanged: "="
 };
-function wt(e, t) {
+function Ct(e, t) {
 	if (typeof e != "number" || typeof t != "number") return "";
 	let n = t - e;
 	return n === 0 ? "±0" : n > 0 ? `+${n}` : `−${Math.abs(n)}`;
 }
-var M = {
+var N = {
 	label: "Reference",
 	meaning: "Legacy rows: Before is the current diagnosis, After is the treatment record. Not a measured pair."
-}, Tt = [
+}, wt = [
 	"live",
 	"relayed",
 	"record",
 	"barriers",
 	"legacy"
-], Et = {
+], Tt = {
 	live: "Live run on this page: pristine copy → treated copy",
 	relayed: "Agent reply only: not measured",
 	record: "Treatment record: recorded before → recorded after",
 	barriers: "Treatment record: adoption barriers, diagnosis re-run on the treated copy (static, provisional)",
 	legacy: "Legacy comparison (reference): current diagnosis → recorded outcome"
 };
-function Dt(e) {
+function Et(e) {
 	return e === void 0 ? "—" : e === null ? "no material" : String(e);
 }
-function Ot(e, t, n) {
+function Dt(e, t, n) {
 	let r = [], i = (e, t, n, r, i, a) => ({
 		key: `${e}-${n}`,
 		group: e,
@@ -12183,8 +12183,8 @@ function Ot(e, t, n) {
 		source: t,
 		before: String(r),
 		after: String(i),
-		direction: gt(r, i),
-		delta: wt(r, i),
+		direction: ht(r, i),
+		delta: Ct(r, i),
 		provenance: a
 	});
 	if (t) {
@@ -12203,15 +12203,15 @@ function Ot(e, t, n) {
 	let a = e.treatment;
 	if (!a) return r;
 	let o = a.after, s = `snapshot ${e.measurement.generatedAt} · target ${e.measurement.targetCommit}`, c = s, l = `current diagnosis → treatment record · ${s}`;
-	r.push(i("record", "recorded", "build", o.build.before, o.build.after, c)), r.push(i("record", "recorded", "test", o.test.before, o.test.after, c)), r.push(...kt(a.barriers)), r.push({
+	r.push(i("record", "recorded", "build", o.build.before, o.build.after, c)), r.push(i("record", "recorded", "test", o.test.before, o.test.after, c)), r.push(...Ot(a.barriers)), r.push({
 		key: "legacy-death",
 		group: "legacy",
 		metric: "Death causes (legacy)",
 		source: "reference",
 		before: String(e.counts.death),
 		after: String(o.deathCount),
-		direction: vt(e.counts.death, o.deathCount),
-		delta: wt(e.counts.death, o.deathCount),
+		direction: _t(e.counts.death, o.deathCount),
+		delta: Ct(e.counts.death, o.deathCount),
 		provenance: l
 	}), r.push({
 		key: "legacy-verdict",
@@ -12220,7 +12220,7 @@ function Ot(e, t, n) {
 		source: "reference",
 		before: e.verdict,
 		after: o.verdict,
-		direction: bt(e.verdict, o.verdict),
+		direction: yt(e.verdict, o.verdict),
 		delta: "",
 		provenance: l
 	});
@@ -12229,15 +12229,15 @@ function Ot(e, t, n) {
 		group: "legacy",
 		metric: `${m[t]} score (legacy)`,
 		source: "reference",
-		before: Dt(e.scores[t]),
-		after: Dt(o.scores[t]),
-		direction: _t(e.scores[t], o.scores[t]),
-		delta: wt(e.scores[t], o.scores[t]),
+		before: Et(e.scores[t]),
+		after: Et(o.scores[t]),
+		direction: gt(e.scores[t], o.scores[t]),
+		delta: Ct(e.scores[t], o.scores[t]),
 		provenance: l
 	});
 	return r;
 }
-function kt(e) {
+function Ot(e) {
 	if (!e) return [];
 	let t = e.measured, n = `treat run ${t.at} · applied ${t.applied.join(", ") || "none"} · engine ${t.engineCommit.slice(0, 7)} · target ${t.targetCommit.slice(0, 7)} · static probes, provisional · baseline AI-DLC ${e.baseline.version}, harness ${e.baseline.harness}`, r = (e, t, r, i) => ({
 		key: `barriers-${e}`,
@@ -12246,22 +12246,22 @@ function kt(e) {
 		source: "recorded",
 		before: String(r),
 		after: String(i),
-		direction: vt(r, i),
-		delta: wt(r, i),
+		direction: _t(r, i),
+		delta: Ct(r, i),
 		provenance: n
 	});
 	return [r("total", "Adoption barriers (provisional)", e.before.total, e.after.total), ...g.filter((t) => e.before.byKind[t] !== 0 || e.after.byKind[t] !== 0).map((t) => r(t, `${t} barriers`, e.before.byKind[t], e.after.byKind[t]))];
 }
-function At(e, t) {
+function kt(e, t) {
 	return t === null ? `${e}: no material (excluded)` : `${e}: ${t} out of 100`;
 }
-function jt(e) {
+function At(e) {
 	return e === null ? "gray" : e >= 70 ? "green" : e >= 40 ? "yellow" : "red";
 }
-function Mt(e) {
+function jt(e) {
 	return e.filter((e) => e.outOfScope).length;
 }
-function Nt(e) {
+function Mt(e) {
 	let t = e.file ?? "";
 	if (e.lines && e.lines.length > 0) {
 		let n = e.lines;
@@ -12269,22 +12269,22 @@ function Nt(e) {
 	}
 	return e.line === void 0 ? t : `${t}:${e.line}`;
 }
-var Pt = "live-session";
-function Ft(e) {
-	let t = e.config ? Te(e.config.target) : void 0, n = e.diagnosis?.diagnosis;
+var Nt = "live-session";
+function Pt(e) {
+	let t = e.config ? we(e.config.target) : void 0, n = e.diagnosis?.diagnosis;
 	return {
 		tabLabel: t ? n ? `Live diagnosis: ${t}` : `Live session: ${t}` : "Live session",
 		targetName: t,
 		targetPath: e.config?.target,
-		status: qe(e),
-		operator: be,
+		status: Ke(e),
+		operator: ve,
 		diagnosis: n,
 		relayedOnly: !n && e.relayedDiagnosis !== void 0,
 		timestamp: n?.generatedAt ?? e.startedAt,
 		discardable: e.slot !== void 0
 	};
 }
-function It(e) {
+function Ft(e) {
 	return [.../* @__PURE__ */ new Set([...Object.keys(e.barriersByKind), ...e.barriers.map((e) => e.id)])].sort().map((t) => {
 		let n = e.barriers.filter((e) => e.id === t);
 		return {
@@ -12295,7 +12295,7 @@ function It(e) {
 		};
 	});
 }
-function Lt(e) {
+function It(e) {
 	return {
 		barriers: e.barriers,
 		unconfirmed: e.unconfirmedTarget.map((e) => ({
@@ -12307,7 +12307,7 @@ function Lt(e) {
 	};
 }
 // core/markdown-export.ts
-var N = {
+var P = {
 	provisionalChip: "Provisional · static evaluation",
 	provisionalNote: "Provisional: static evaluation only. Nothing in the target was built, tested or run.",
 	legacyCaveat: "This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation.",
@@ -12322,153 +12322,400 @@ var N = {
 	recordNotVerified: "Not verified",
 	liveVerified: "Build + test pass in the treated copy",
 	liveNotVerified: "Not verified: build or test did not exit 0"
-}, Rt = /[\\`*_[\]<>|~#&!@]/g, zt = "<!-- -->";
-function Bt(e) {
-	return e.replace(/:(?=\/\/)/g, "\\:").replace(/(mailto|xmpp):/gi, "$1\\:").replace(/(www)\./gi, "$1\\.").replace(/\\@(?=[A-Za-z0-9])/g, `\\@${zt}`).replace(/\\#(?=\d)/g, `\\#${zt}`).replace(/\b(GH)-(?=\d)/gi, `$1-${zt}`);
-}
-function P(e) {
-	return Bt(e.replace(/\s*[\r\n]+\s*/g, " ").replace(Rt, (e) => `\\${e}`));
-}
-function Vt(e) {
-	return P(e.trim()).replace(/^(\d+)([.)])/, "$1\\$2").replace(/^([-+=])/, "\\$1");
+}, Lt = /[\\`*_[\]<>|~#&!@]/g, Rt = "<!-- -->";
+function zt(e) {
+	return e.replace(/:(?=\/\/)/g, "\\:").replace(/(mailto|xmpp):/gi, "$1\\:").replace(/(www)\./gi, "$1\\.").replace(/\\@(?=[A-Za-z0-9])/g, `\\@${Rt}`).replace(/\\#(?=\d)/g, `\\#${Rt}`).replace(/\b(GH)-(?=\d)/gi, `$1-${Rt}`);
 }
 function F(e) {
+	return zt(e.replace(/\s*[\r\n]+\s*/g, " ").replace(Lt, (e) => `\\${e}`));
+}
+function Bt(e) {
+	return F(e.trim()).replace(/^(\d+)([.)])/, "$1\\$2").replace(/^([-+=])/, "\\$1");
+}
+function I(e) {
 	let t = e.replace(/\s*[\r\n]+\s*/g, " ");
 	if (t.trim() === "") return "—";
 	let n = Math.max(0, ...(t.match(/`+/g) ?? []).map((e) => e.length)), r = "`".repeat(n + 1), i = /^[` ]|[` ]$/.test(t) ? " " : "";
 	return `${r}${i}${t}${i}${r}`;
 }
-function Ht(e, t) {
+function Vt(e, t) {
 	let n = e.measurement, r = [
 		"## Provenance",
 		"",
-		`- Snapshot: measured ${P(n.generatedAt)} · engine commit ${F(n.engineCommit)} · target commit ${F(n.targetCommit)}`,
-		`- Dataset: ${F(e.id)} · ${e.meta.map(P).join(" · ")}`
+		`- Snapshot: measured ${F(n.generatedAt)} · engine commit ${I(n.engineCommit)} · target commit ${I(n.targetCommit)}`,
+		`- Dataset: ${I(e.id)} · ${e.meta.map(F).join(" · ")}`
 	];
 	if (t.live) {
 		let e = t.live.result;
-		r.push(`- Live run: ${A.live.label} · measured ${P(e.generatedAt || "time not reported")} · copy ${F(e.copyDir)} · target commit not reported`);
-	} else t.relayed && r.push(`- Live run: ${A.relayed.label} · agent reply · command output not found`);
+		r.push(`- Live run: ${j.live.label} · measured ${F(e.generatedAt || "time not reported")} · copy ${I(e.copyDir)} · target commit not reported`);
+	} else t.relayed && r.push(`- Live run: ${j.relayed.label} · agent reply · command output not found`);
 	return r.push(""), r;
 }
-function Ut(e) {
-	let t = e.adoption, n = k[t.verdictKey], r = [`# AI-DLC adoption diagnosis: ${P(e.targetName)}`, ""];
-	return t.provisional && r.push(`> **${N.provisionalChip}.** ${N.provisionalNote}`, ""), r.push(`- Adoption verdict: **${n.symbol} ${n.label}** (engine label: ${P(t.verdict)})${t.provisional ? ` · ${N.provisionalChip}` : ""}`, `- Baseline: AI-DLC ${P(t.baseline.version)} / Target harness: ${P(t.baseline.harness)}`, `- Barriers: ${P(pt(t))}`, t.aidlc.present ? `- AI-DLC found in target: ${P(t.aidlc.versions.join(", ") || (t.aidlc.version ?? ""))}${t.aidlc.note ? ` — ${P(t.aidlc.note)}` : ""}` : `- ${N.noAidlc}`, "", n.blurb, ""), r;
+function Ht(e) {
+	let t = e.adoption, n = ct[t.verdictKey], r = [`# AI-DLC adoption diagnosis: ${F(e.targetName)}`, ""];
+	return t.provisional && r.push(`> **${P.provisionalChip}.** ${P.provisionalNote}`, ""), r.push(`- Adoption verdict: **${n.symbol} ${n.label}** (engine label: ${F(t.verdict)})${t.provisional ? ` · ${P.provisionalChip}` : ""}`, `- Baseline: AI-DLC ${F(t.baseline.version)} / Target harness: ${F(t.baseline.harness)}`, `- Barriers: ${F(ft(t))}`, t.aidlc.present ? `- AI-DLC found in target: ${F(t.aidlc.versions.join(", ") || (t.aidlc.version ?? ""))}${t.aidlc.note ? ` — ${F(t.aidlc.note)}` : ""}` : `- ${P.noAidlc}`, "", n.blurb, ""), r;
 }
-function Wt(e) {
-	let t = e.adoption, n = dt(t), r = [
+function Ut(e) {
+	let t = e.adoption, n = ut(t), r = [
 		"## Why this verdict",
 		"",
 		`### Decided by (${n.length} ${n.length === 1 ? "item" : "items"})`,
 		""
 	];
-	n.length === 0 && r.push(N.noDrivers), n.forEach((e, t) => {
-		r.push(e.kind === "barrier" ? `${t + 1}. ${F(e.id)} · ${j[e.remediation].label} · ${P(e.title)}` : `${t + 1}. target-specific unconfirmed · ${P(e.title)}`);
+	n.length === 0 && r.push(P.noDrivers), n.forEach((e, t) => {
+		r.push(e.kind === "barrier" ? `${t + 1}. ${I(e.id)} · ${M[e.remediation].label} · ${F(e.title)}` : `${t + 1}. target-specific unconfirmed · ${F(e.title)}`);
 	}), r.push("", "### Engine reasons (as recorded)", "");
-	for (let e of t.verdictReasons) r.push(`- ${P(e)}`);
-	return r.push("", `Decision rule: ${P(t.decisionRule)}`, ""), r;
+	for (let e of t.verdictReasons) r.push(`- ${F(e)}`);
+	return r.push("", `Decision rule: ${F(t.decisionRule)}`, ""), r;
 }
-function Gt(e) {
+function Wt(e) {
 	let t = [];
-	e.file && t.push(F(Nt(e))), e.value && t.push(F(e.value));
+	e.file && t.push(I(Mt(e))), e.value && t.push(I(e.value));
 	let n = t.join(" ");
-	return e.note ? `${n}${n ? " — " : ""}${P(e.note)}` : n;
+	return e.note ? `${n}${n ? " — " : ""}${F(e.note)}` : n;
 }
-function Kt(e, t) {
+function Gt(e, t) {
 	return `… ${e} more ${t} not listed here (see the dashboard).`;
 }
-function qt(e) {
-	return e.map((e) => `- ${P(e.message)}${e.assets.length ? ` (${e.assets.map(F).join(", ")})` : ""}`);
+function Kt(e) {
+	return e.map((e) => `- ${F(e.message)}${e.assets.length ? ` (${e.assets.map(I).join(", ")})` : ""}`);
 }
-function Jt(e) {
+function qt(e) {
 	let t = e.adoption, n = [`## Barriers (${t.barriers.length})`, ""];
-	t.barriers.length === 0 && n.push(N.noBarriers, ""), t.barriers.forEach((t, r) => {
-		n.push(`### ${r + 1}. ${F(t.id)} ${P(t.title)}`, "", `- Remediation: ${j[t.remediation].label} (${t.remediation})`), t.asset && n.push(`- Asset: ${F(t.asset)}`);
-		let i = mt(t, e.findings);
-		if (i.length === 0) n.push(`- Evidence: ${N.noEvidence}`);
+	t.barriers.length === 0 && n.push(P.noBarriers, ""), t.barriers.forEach((t, r) => {
+		n.push(`### ${r + 1}. ${I(t.id)} ${F(t.title)}`, "", `- Remediation: ${M[t.remediation].label} (${t.remediation})`), t.asset && n.push(`- Asset: ${I(t.asset)}`);
+		let i = pt(t, e.findings);
+		if (i.length === 0) n.push(`- Evidence: ${P.noEvidence}`);
 		else {
 			n.push(`- Evidence (${i.length}):`);
-			for (let e of i.slice(0, 10)) n.push(`  - ${Gt(e)}`);
-			i.length > 10 && n.push(`  - ${Kt(i.length - 10, "evidence items")}`);
+			for (let e of i.slice(0, 10)) n.push(`  - ${Wt(e)}`);
+			i.length > 10 && n.push(`  - ${Gt(i.length - 10, "evidence items")}`);
 		}
 		n.push("");
 	});
 	let r = t.unconfirmed.filter((e) => e.scope === "target"), i = t.unconfirmed.filter((e) => e.scope === "tool");
-	return n.push(`### Unconfirmed: specific to this target (${r.length})`, "", ...r.length === 0 ? ["None. Counted in the verdict only when present."] : qt(r), "", `### Note: tool-side unknowns (${i.length})`, "", N.toolUnknowns, ...i.length ? ["", ...qt(i)] : [], ""), n;
+	return n.push(`### Unconfirmed: specific to this target (${r.length})`, "", ...r.length === 0 ? ["None. Counted in the verdict only when present."] : Kt(r), "", `### Note: tool-side unknowns (${i.length})`, "", P.toolUnknowns, ...i.length ? ["", ...Kt(i)] : [], ""), n;
 }
-function Yt(e) {
-	let t = e.adoption, n = ht(t.inventory), r = [
+function Jt(e) {
+	let t = e.adoption, n = mt(t.inventory), r = [
 		"## Asset classification",
 		"",
 		"| Class | Assets |",
 		"| --- | ---: |",
-		...ee.map((e) => `| ${te[e]} | ${n[e]} |`),
+		..._.map((e) => `| ${ee[e]} | ${n[e]} |`),
 		""
-	], i = Mt(t.inventory);
+	], i = jt(t.inventory);
 	i > 0 && r.push(`${i} assets out of scope (not classified).`, ""), r.push(`### Assets that lose their effect on adoption (${t.lost.length})`, ""), t.lost.length === 0 && r.push("Nothing is lost.");
 	for (let e of t.lost.slice(0, 10)) {
-		let t = e.section ? `${F(e.path)} ${P(e.section)}` : F(e.path), n = [e.kind, ...e.weight ? [e.weight] : []].map(P);
-		r.push(`- ${t} (${n.join(", ")}): ${P(e.why)}`);
+		let t = e.section ? `${I(e.path)} ${F(e.section)}` : I(e.path), n = [e.kind, ...e.weight ? [e.weight] : []].map(F);
+		r.push(`- ${t} (${n.join(", ")}): ${F(e.why)}`);
 	}
-	return t.lost.length > 10 && r.push(`- ${Kt(t.lost.length - 10, "assets")}`), r.push(""), r;
+	return t.lost.length > 10 && r.push(`- ${Gt(t.lost.length - 10, "assets")}`), r.push(""), r;
+}
+function Yt(e) {
+	let t = e.adoption, n = (e) => `- [ ] ${I(e.id)} ${F(e.title)}${e.asset ? ` (${I(e.asset)})` : ""}`, r = t.barriers.filter((e) => e.remediation === "auto"), i = t.barriers.filter((e) => e.remediation === "human"), a = t.unconfirmed.filter((e) => e.scope === "target"), o = ["## Next actions", ""];
+	return r.length + i.length + a.length === 0 && o.push(P.noDrivers, ""), r.length && o.push(`### The tool can fix it: ${M.auto.label} (${r.length})`, "", ...r.map(n), ""), i.length && o.push(`### A person must decide: ${M.human.label} (${i.length})`, "", ...i.map(n), ""), a.length && o.push(`### Confirm: target-specific unconfirmed (${a.length})`, "", ...a.map((e) => `- [ ] ${F(e.message)}`), ""), o;
 }
 function Xt(e) {
-	let t = e.adoption, n = (e) => `- [ ] ${F(e.id)} ${P(e.title)}${e.asset ? ` (${F(e.asset)})` : ""}`, r = t.barriers.filter((e) => e.remediation === "auto"), i = t.barriers.filter((e) => e.remediation === "human"), a = t.unconfirmed.filter((e) => e.scope === "target"), o = ["## Next actions", ""];
-	return r.length + i.length + a.length === 0 && o.push(N.noDrivers, ""), r.length && o.push(`### The tool can fix it: ${j.auto.label} (${r.length})`, "", ...r.map(n), ""), i.length && o.push(`### A person must decide: ${j.human.label} (${i.length})`, "", ...i.map(n), ""), a.length && o.push(`### Confirm: target-specific unconfirmed (${a.length})`, "", ...a.map((e) => `- [ ] ${P(e.message)}`), ""), o;
+	return e === "reference" ? N.label : j[e].label;
 }
 function Zt(e) {
-	return e === "reference" ? M.label : A[e].label;
-}
-function Qt(e) {
-	if (!e.direction) return P(e.delta);
+	if (!e.direction) return F(e.delta);
 	let t = e.delta ? `${e.delta} ` : "";
-	return `${Ct[e.direction]} ${P(t)}${St[e.direction]}`;
+	return `${St[e.direction]} ${F(t)}${xt[e.direction]}`;
 }
-function $t(e, t) {
-	let n = e.treatment, r = Ot(e, t.live, t.relayed), i = ["## Treatment and result", ""];
+function Qt(e, t) {
+	let n = e.treatment, r = Dt(e, t.live, t.relayed), i = ["## Treatment and result", ""];
 	if (n) {
 		i.push("### Treatments on record", "");
-		for (let e of n.proposals) i.push(`- ${F(e.id)} **${P(e.name)}**: ${P(e.detail)}`);
+		for (let e of n.proposals) i.push(`- ${I(e.id)} **${F(e.name)}**: ${F(e.detail)}`);
 		i.push("");
 	}
 	if (t.live) {
 		let e = t.live.result;
-		i.push(`### ${A.live.label}: ${e.revivalVerified ? N.liveVerified : N.liveNotVerified}`, "", `Treatments ${e.applied.map(F).join(", ") || "none"} applied in ${F(e.copyDir)}${e.generatedAt ? ` at ${P(e.generatedAt)}` : ""}. ${A.live.meaning} The patient repo was not modified.`, "");
+		i.push(`### ${j.live.label}: ${e.revivalVerified ? P.liveVerified : P.liveNotVerified}`, "", `Treatments ${e.applied.map(I).join(", ") || "none"} applied in ${I(e.copyDir)}${e.generatedAt ? ` at ${F(e.generatedAt)}` : ""}. ${j.live.meaning} The patient repo was not modified.`, "");
 	} else if (t.relayed) {
 		let e = t.relayed.result;
-		i.push(`### ${A.relayed.label}`, "", `The agent's reply contains a result line for the approved run (${e.applied.map(F).join(", ") || "no treatments applied"}), but the command's own output was not found in the session history. ${A.relayed.meaning}`, "");
+		i.push(`### ${j.relayed.label}`, "", `The agent's reply contains a result line for the approved run (${e.applied.map(I).join(", ") || "no treatments applied"}), but the command's own output was not found in the session history. ${j.relayed.meaning}`, "");
 	}
-	if (n ? i.push(`### ${A.recorded.label}: ${n.revival.verified ? N.recordVerified : N.recordNotVerified}`, "", Vt(n.revival.note), "", `> ${N.legacyCaveat}`, "") : i.push(N.noTreatment, ""), r.length === 0) return i;
+	if (n ? i.push(`### ${j.recorded.label}: ${n.revival.verified ? P.recordVerified : P.recordNotVerified}`, "", Bt(n.revival.note), "", `> ${P.legacyCaveat}`, "") : i.push(P.noTreatment, ""), r.length === 0) return i;
 	let a = [...new Set(r.map((e) => e.source))];
 	i.push("### Sources", "");
-	for (let e of a) i.push(`- **${Zt(e)}**: ${e === "reference" ? M.meaning : A[e].meaning}`);
+	for (let e of a) i.push(`- **${Xt(e)}**: ${e === "reference" ? N.meaning : j[e].meaning}`);
 	i.push("");
-	for (let e of Tt) {
+	for (let e of wt) {
 		let t = r.filter((t) => t.group === e);
-		t.length !== 0 && i.push(`#### ${Et[e]}`, "", "| Metric | Source | Before | After | Δ | Where the values come from |", "| --- | --- | ---: | ---: | ---: | --- |", ...t.map((e) => `| ${P(e.metric)} | ${Zt(e.source)} | ${P(e.before)} | ${P(e.after)} | ${Qt(e)} | ${P(e.provenance)} |`), "");
+		t.length !== 0 && i.push(`#### ${Tt[e]}`, "", "| Metric | Source | Before | After | Δ | Where the values come from |", "| --- | --- | ---: | ---: | ---: | --- |", ...t.map((e) => `| ${F(e.metric)} | ${Xt(e.source)} | ${F(e.before)} | ${F(e.after)} | ${Zt(e)} | ${F(e.provenance)} |`), "");
 	}
-	return n && i.push(N.recordFootnote, ""), i;
+	return n && i.push(P.recordFootnote, ""), i;
 }
-function en(e, t = {}) {
+function $t(e, t = {}) {
 	return `${[
+		...Ht(e),
+		...Vt(e, t),
 		...Ut(e),
-		...Ht(e, t),
-		...Wt(e),
+		...qt(e),
 		...Jt(e),
 		...Yt(e),
-		...Xt(e),
-		...$t(e, t),
+		...Qt(e, t),
 		"---",
 		"",
 		"Exported from AI-DLC Wall Doctor. Contains only what the dashboard shows for this dataset; nothing was re-measured for the export."
 	].join("\n")}\n`;
 }
-function tn(e, t = {}) {
+function en(e, t = {}) {
 	let n = (e) => e.replace(/[^A-Za-z0-9._-]+/g, "-"), r = t.live || t.relayed ? "-live" : "";
 	return `wall-doctor-${n(e.id)}-${n(e.measurement.generatedAt)}${r}.md`;
 }
+var tn = /^[0-9a-f]{16,64}$/;
+function nn() {
+	let e = /* @__PURE__ */ new Uint8Array(16);
+	return globalThis.crypto.getRandomValues(e), Array.from(e, (e) => e.toString(16).padStart(2, "0")).join("");
+}
+// ui/src/live-imports-list.ts
+var rn = "WALL_DOCTOR_IMPORT_LIST", an = "WALL_DOCTOR_IMPORT_LIST_FAILED", on = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/, sn = "wall-doctor-imports-list-", cn = /^\/[A-Za-z0-9._/-]+$/, L = (e) => e.length > 1 ? e.replace(/\/+$/, "") : e, ln = (e) => cn.test(e) && !e.split("/").includes("..");
+function un(e, t) {
+	return `npm --prefix ${L(e)} run list-imports -- --nonce ${t}`;
+}
+function dn(e, t) {
+	return [
+		"Wall Doctor imported-project listing, started from the dashboard. Follow these steps exactly.",
+		"",
+		"1. Run exactly this command. It only lists the project directories in Wall Doctor's managed imports area; it creates, changes and deletes nothing. It waits for the human's approval in the dashboard.",
+		`   ${un(e, t)}`,
+		"   If it is rejected, do not retry and do not run any other command. Reply \"Listing rejected.\" and stop.",
+		"2. When it has run, reply \"Listing done.\" and stop. Do not copy or summarize its output.",
+		"",
+		"Rules: run no shell command other than this one, and no other tool either: do not read, grep or list anything yourself. Never push, open pull requests or issues, or send anything to any external service."
+	].join("\n");
+}
+var fn = /* @__PURE__ */ new Set([
+	"shell",
+	"execute_bash",
+	"bash",
+	"run_shell",
+	"run_command"
+]), pn = /[;|&$`<>(){}*?!~'"\\\n\r]/;
+function mn(e, t, n, r) {
+	let i = (e) => ({
+		approvable: !1,
+		reason: e
+	});
+	if (!fn.has(e.trim().toLowerCase())) return i(`Tool "${e}" is not the listing command`);
+	let a = t.trim(), o, s = /^cd\s+(\S+)\s+&&\s+(.*)$/s.exec(a);
+	if (s && (o = s[1], a = s[2]), pn.test(a) || o && pn.test(o)) return i("Command contains shell metacharacters");
+	let c = a.split(/\s+/), l = 0;
+	if (c[l++] !== "npm") return i("Not the listing command");
+	let u;
+	return c[l] === "--prefix" && (u = c[l + 1], l += 2), c[l] !== "run" || c[l + 1] !== "list-imports" || c[l + 2] !== "--" ? i("Not the listing command") : (l += 3, c[l++] !== "--nonce" || c[l++] !== r ? i("Missing or wrong --nonce for this listing") : l === c.length ? (u !== void 0 || o !== void 0) && (u === void 0 || L(u) === L(n)) && (o === void 0 || L(o) === L(n)) ? {
+		approvable: !0,
+		reason: ""
+	} : i("Working directory not pinned to the Wall Doctor checkout") : i("Unexpected extra arguments"));
+}
+function hn(e) {
+	let t = e.trim();
+	for (let [e, n] of [[an, !0], [rn, !1]]) {
+		if (!t.startsWith(`${e} {`)) continue;
+		let r;
+		try {
+			r = JSON.parse(t.slice(e.length + 1));
+		} catch {
+			return null;
+		}
+		if (r.schema !== "wall-doctor/import-list@1" || typeof r.nonce != "string") return null;
+		if (n) return typeof r.error == "string" ? {
+			ok: !1,
+			nonce: r.nonce,
+			error: r.error
+		} : null;
+		let i = r.area;
+		if (typeof i != "string" || !ln(i) || i.split("/").pop() !== "wall-doctor-imports" || typeof r.exists != "boolean" || !Array.isArray(r.projects)) return null;
+		let a = [];
+		for (let e of r.projects) {
+			let t = e ?? {};
+			if (typeof t.name != "string" || typeof t.path != "string" || !on.test(t.name) || t.path !== `${i}/${t.name}`) return null;
+			a.push({
+				name: t.name,
+				path: t.path
+			});
+		}
+		return !r.exists && a.length > 0 ? null : {
+			ok: !0,
+			nonce: r.nonce,
+			list: {
+				area: i,
+				exists: r.exists,
+				projects: a
+			}
+		};
+	}
+	return null;
+}
+function gn(e, t, n, r) {
+	let i = /* @__PURE__ */ new Map(), a, o = !1;
+	for (let s of e) if (!(s.index <= t || s.index >= n || !ge(s))) for (let e of x(s)) for (let t of e.split(/\r?\n/)) {
+		t.includes("WALL_DOCTOR_IMPORT_LIST") && (o = !0);
+		let e = hn(t);
+		e && e.nonce === r && (e.ok ? i.set(JSON.stringify(e.list), e.list) : a ??= e.error);
+	}
+	if (i.size > 1) return { conflict: !0 };
+	let s = [...i.values()][0];
+	return s ? { list: s } : a === void 0 ? o ? { unrecognised: !0 } : {} : { error: a };
+}
+function _n(e, t) {
+	let n = (e) => ({
+		disabled: !0,
+		label: e,
+		options: [],
+		selected: ""
+	});
+	if (!e) return n("Imported projects not loaded yet. Load them to pick one (a read-only listing that waits for your approval).");
+	if (!e.exists) return n("No imports area on the Crew host yet: import a repository by URL first.");
+	if (e.projects.length === 0) return n("The imports area is empty: import a repository by URL first.");
+	let r = L(t.trim());
+	return {
+		disabled: !1,
+		label: `${e.projects.length} imported project(s) in ${e.area}`,
+		options: e.projects,
+		selected: e.projects.some((e) => e.path === r) ? r : ""
+	};
+}
+function vn(e, t, n) {
+	let r = e?.projects.find((e) => e.path === t);
+	return r ? r.path : n;
+}
+var yn = (e) => `${e.id}#${e.mid}`, bn = (e) => e instanceof Error ? e.message : String(e);
+function xn(e, t = () => /* @__PURE__ */ new Date(), n = nn) {
+	let r = {
+		phase: "idle",
+		pending: []
+	}, i, a = "", o = !1, s = /* @__PURE__ */ new Set(), c = /* @__PURE__ */ new Set(), l = (e) => {
+		r = {
+			...r,
+			...e
+		};
+		for (let e of c) e();
+	}, u = (e) => {
+		if (i === void 0) return {};
+		let t = e.find((e) => e.role === "permission" && e.meta.mid === i);
+		if (!t) return {};
+		let n = e.find((e) => e.index > t.index && e.role === "permission"), r = gn(e, t.index, n ? n.index : Infinity, a);
+		return r.conflict || r.list || r.error !== void 0 || r.unrecognised ? o ? {
+			phase: "listed",
+			error: void 0
+		} : r.conflict ? {
+			phase: "failed",
+			error: "Conflicting listings in the session; none was used."
+		} : r.list ? {
+			phase: "listed",
+			list: r.list,
+			error: void 0
+		} : r.error === void 0 ? {
+			phase: "failed",
+			error: "Imports area not listed: listing output not recognised (the command printed a listing line this page does not accept, for example a path outside letters, digits and . _ - /)."
+		} : {
+			phase: "failed",
+			error: `Imports area not listed: ${r.error}`
+		} : {};
+	}, d = async () => {
+		if (e && r.slot && r.appDir && r.phase === "waiting") try {
+			let t = await e.readHistory(r.slot), n = r.appDir, i = le(t, r.slot).filter((e) => !s.has(yn(e))).map((e) => ({
+				key: yn(e),
+				approval: e,
+				...mn(e.tool, e.input, n, a)
+			})), o = u(t);
+			l({
+				pending: o.phase ? [] : i,
+				...o
+			});
+		} catch (e) {
+			l({ error: `Could not read the listing session: ${bn(e)}` });
+		}
+	}, f = async (t, n) => {
+		let a = r.pending.find((e) => e.key === t);
+		if (!e || !a) l({ error: "That approval is no longer pending." });
+		else if (n === "approved" && !a.approvable) l({ error: `Not approvable from the dashboard: ${a.reason}` });
+		else {
+			l({
+				deciding: t,
+				error: void 0
+			});
+			try {
+				n === "approved" ? await e.approveAction(a.approval) : await e.rejectAction(a.approval);
+			} catch (e) {
+				l({
+					deciding: void 0,
+					error: `Decision not sent: ${bn(e)}`
+				});
+				return;
+			}
+			s.add(t), n === "approved" && (i = a.approval.mid), l({
+				deciding: void 0,
+				pending: r.pending.filter((e) => e.key !== t),
+				...n === "rejected" ? {
+					phase: "failed",
+					error: "Listing rejected."
+				} : {}
+			}), n === "approved" && await d();
+		}
+	};
+	return {
+		getState: () => r,
+		subscribe(e) {
+			return c.add(e), () => c.delete(e);
+		},
+		async start(c) {
+			if (e && r.phase !== "starting" && r.phase !== "waiting") {
+				if (!ln(c)) l({
+					phase: "failed",
+					error: "Wall Doctor checkout: use an absolute path of letters, digits and . _ - / only"
+				});
+				else if (i = void 0, o = !1, s.clear(), a = n(), !tn.test(a)) l({
+					phase: "failed",
+					error: "Could not create a listing nonce"
+				});
+				else {
+					l({
+						phase: "starting",
+						appDir: L(c),
+						slot: void 0,
+						pending: [],
+						error: void 0
+					});
+					try {
+						let n = await e.startSession(`${sn}${t().getTime()}`, te, dn(L(c), a));
+						l({
+							phase: "waiting",
+							slot: n
+						});
+					} catch (e) {
+						l({
+							phase: "failed",
+							error: `Listing session not started: ${bn(e)}`
+						});
+						return;
+					}
+					await d();
+				}
+			}
+		},
+		refresh: d,
+		approve: (e) => f(e, "approved"),
+		reject: (e) => f(e, "rejected"),
+		adopt(e) {
+			let t = r.phase === "waiting" || r.phase === "starting";
+			t && (o = !0), l({
+				list: e,
+				...t ? {} : {
+					phase: "listed",
+					error: void 0
+				}
+			});
+		}
+	};
+}
 // ui/src/live-import.ts
-var nn = "WALL_DOCTOR_IMPORT", rn = "WALL_DOCTOR_IMPORT_FAILED", an = /^[0-9a-f]{16,64}$/, on = /^https:\/\/[A-Za-z0-9.:/_-]+$/, sn = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/, cn = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/, ln = /* @__PURE__ */ new Set([
+var Sn = "WALL_DOCTOR_IMPORT", Cn = "WALL_DOCTOR_IMPORT_FAILED", wn = /^https:\/\/[A-Za-z0-9.:/_-]+$/, Tn = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/, En = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/, Dn = /* @__PURE__ */ new Set([
 	"localhost",
 	"local",
 	"localdomain",
@@ -12477,16 +12724,16 @@ var nn = "WALL_DOCTOR_IMPORT", rn = "WALL_DOCTOR_IMPORT_FAILED", an = /^[0-9a-f]
 	"home",
 	"arpa"
 ]);
-function un(e) {
+function On(e) {
 	let t = e.toLowerCase().split("."), n = t[t.length - 1];
 	if (/^[0-9]+$/.test(n)) {
 		if (t.length !== 4 || !t.every((e) => /^(0|[1-9][0-9]{0,2})$/.test(e) && Number(e) <= 255)) return "numeric hosts must be a plain dotted IPv4 address";
 		let [e, n, r] = t.map(Number);
 		return e === 0 || e === 10 || e === 127 || e === 100 && n >= 64 && n <= 127 || e === 169 && n === 254 || e === 172 && n >= 16 && n <= 31 || e === 192 && n === 168 || e === 192 && n === 0 && r === 0 || e === 198 && (n === 18 || n === 19) || e >= 224 ? "loopback, link-local, private and reserved addresses are not accepted" : "";
 	}
-	return t.length < 2 ? "single-label hosts are not accepted" : ln.has(n) ? "local and internal host names are not accepted" : "";
+	return t.length < 2 ? "single-label hosts are not accepted" : Dn.has(n) ? "local and internal host names are not accepted" : "";
 }
-function dn(e) {
+function kn(e) {
 	let t = e.trim(), n = (e) => ({
 		ok: !1,
 		error: e
@@ -12494,79 +12741,75 @@ function dn(e) {
 	if (t === "") return n("enter a repository URL");
 	if (t.length > 300) return n("URL is longer than 300 characters");
 	if (!t.startsWith("https://")) return n("only https:// URLs are accepted");
-	if (!on.test(t)) return n("URL may contain only letters, digits and . : / _ - (no credentials, query, fragment or encoding)");
+	if (!wn.test(t)) return n("URL may contain only letters, digits and . : / _ - (no credentials, query, fragment or encoding)");
 	let r = t.slice(8).replace(/\/+$/, ""), i = r.indexOf("/");
 	if (i < 0) return n("URL needs an owner and a repository path");
 	let a = /^([^:]+)(?::(\d{1,5}))?$/.exec(r.slice(0, i));
-	if (!a || !sn.test(a[1])) return n("URL host is not valid");
-	let o = un(a[1]);
+	if (!a || !Tn.test(a[1])) return n("URL host is not valid");
+	let o = On(a[1]);
 	if (o) return n(`URL host: ${o}`);
 	if (a[2] !== void 0 && (Number(a[2]) < 1 || Number(a[2]) > 65535)) return n("URL port is not valid");
 	let s = r.slice(i + 1).split("/");
 	if (s.length < 2) return n("URL needs an owner and a repository path");
-	if (!s.every((e) => cn.test(e))) return n("URL path segments must be plain names (no empty, '.', '..' or leading '-')");
+	if (!s.every((e) => En.test(e))) return n("URL path segments must be plain names (no empty, '.', '..' or leading '-')");
 	let c = s[s.length - 1], l = c.endsWith(".git") ? c.slice(0, -4) : c;
-	return cn.test(l) ? {
+	return En.test(l) ? {
 		ok: !0,
 		url: `https://${r}`,
 		name: l
 	} : n("URL does not name a repository");
 }
-var fn = /^\/[A-Za-z0-9._/-]+$/, I = (e) => e.length > 1 ? e.replace(/\/+$/, "") : e;
-function pn(e, t, n) {
-	return `npm --prefix ${I(e)} run import-repo -- ${t} --nonce ${n}`;
+var An = /^\/[A-Za-z0-9._/-]+$/, R = (e) => e.length > 1 ? e.replace(/\/+$/, "") : e;
+function jn(e, t, n) {
+	return `npm --prefix ${R(e)} run import-repo -- ${t} --nonce ${n}`;
 }
-function mn() {
-	let e = /* @__PURE__ */ new Uint8Array(16);
-	return globalThis.crypto.getRandomValues(e), Array.from(e, (e) => e.toString(16).padStart(2, "0")).join("");
-}
-function hn(e, t, n) {
+function Mn(e, t, n) {
 	return [
 		"Wall Doctor repository import, started from the dashboard. Follow these steps exactly.",
 		"",
 		"1. Run exactly this command. It shallow-clones the repository into Wall Doctor's managed imports area (nothing else is written) and waits for the human's approval in the dashboard.",
-		`   ${pn(e, t, n)}`,
+		`   ${jn(e, t, n)}`,
 		"   If it is rejected, do not retry and do not run any other command. Reply \"Import rejected; nothing was cloned.\" and stop.",
-		`2. When it has run, copy the line that starts with ${nn} (or ${rn}) from its output into your reply, verbatim.`,
+		`2. When it has run, copy the line that starts with ${Sn} (or ${Cn}) from its output into your reply, verbatim.`,
 		"",
 		"Rules: run no shell command other than this one, and no other tool either: do not read, grep or list the clone, and do not diagnose or modify it. Never push, open pull requests or issues, or send anything to the source repository or any external service."
 	].join("\n");
 }
-var gn = /* @__PURE__ */ new Set([
+var Nn = /* @__PURE__ */ new Set([
 	"shell",
 	"execute_bash",
 	"bash",
 	"run_shell"
-]), _n = /[;|&$`<>(){}*?!~'"\\\n\r]/;
-function vn(e, t, n, r, i) {
+]), Pn = /[;|&$`<>(){}*?!~'"\\\n\r]/;
+function Fn(e, t, n, r, i) {
 	let a = (e) => ({
 		approvable: !1,
 		reason: e
 	});
-	if (!gn.has(e.trim().toLowerCase())) return a(`Tool "${e}" is not the import command`);
+	if (!Nn.has(e.trim().toLowerCase())) return a(`Tool "${e}" is not the import command`);
 	let o = t.trim(), s, c = /^cd\s+(\S+)\s+&&\s+(.*)$/s.exec(o);
-	if (c && (s = c[1], o = c[2]), _n.test(o) || s && _n.test(s)) return a("Command contains shell metacharacters");
+	if (c && (s = c[1], o = c[2]), Pn.test(o) || s && Pn.test(s)) return a("Command contains shell metacharacters");
 	let l = o.split(/\s+/), u = 0;
 	if (l[u++] !== "npm") return a("Not the import command");
 	let d;
 	if (l[u] === "--prefix" && (d = l[u + 1], u += 2), l[u] !== "run" || l[u + 1] !== "import-repo" || l[u + 2] !== "--") return a("Not the import command");
 	u += 3;
 	let f = l[u++];
-	return l[u++] !== "--nonce" || l[u++] !== i ? a("Missing or wrong --nonce for this import") : u === l.length ? f === r ? (d !== void 0 || s !== void 0) && (d === void 0 || I(d) === I(n)) && (s === void 0 || I(s) === I(n)) ? {
+	return l[u++] !== "--nonce" || l[u++] !== i ? a("Missing or wrong --nonce for this import") : u === l.length ? f === r ? (d !== void 0 || s !== void 0) && (d === void 0 || R(d) === R(n)) && (s === void 0 || R(s) === R(n)) ? {
 		approvable: !0,
 		reason: ""
 	} : a("Working directory not pinned to the Wall Doctor checkout") : a("Repository URL is not the requested one") : a("Unexpected extra arguments");
 }
-var yn = /^[A-Za-z0-9_][A-Za-z0-9._-]*-[0-9a-f]{8}$/;
-function bn(e, t, n) {
-	let r = (e) => fn.test(e) && !e.split("/").includes("..");
+var In = /^[A-Za-z0-9_][A-Za-z0-9._-]*-[0-9a-f]{8}$/;
+function Ln(e, t, n) {
+	let r = (e) => An.test(e) && !e.split("/").includes("..");
 	if (!r(e) || !r(t) || e.split("/").pop() !== "wall-doctor-imports") return !1;
 	let i = t.slice(e.length + 1);
-	return t.startsWith(`${e}/`) && yn.test(i) && i.startsWith(`${n}-`) && i.length === n.length + 9;
+	return t.startsWith(`${e}/`) && In.test(i) && i.startsWith(`${n}-`) && i.length === n.length + 9;
 }
-function xn(e) {
+function Rn(e) {
 	let t = e.trim();
-	for (let [e, n] of [[rn, !0], [nn, !1]]) {
+	for (let [e, n] of [[Cn, !0], [Sn, !1]]) {
 		if (!t.startsWith(`${e} {`)) continue;
 		let r;
 		try {
@@ -12578,7 +12821,7 @@ function xn(e) {
 			ok: !1,
 			nonce: r.nonce,
 			error: r.error
-		} : null : typeof r.name != "string" || typeof r.area != "string" || typeof r.path != "string" || !bn(r.area, r.path, r.name) ? null : {
+		} : null : typeof r.name != "string" || typeof r.area != "string" || typeof r.path != "string" || !Ln(r.area, r.path, r.name) ? null : {
 			ok: !0,
 			nonce: r.nonce,
 			imported: {
@@ -12591,8 +12834,8 @@ function xn(e) {
 	}
 	return null;
 }
-var Sn = (e) => `${e.id}#${e.mid}`, Cn = (e) => e instanceof Error ? e.message : String(e);
-function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
+var zn = (e) => `${e.id}#${e.mid}`, Bn = (e) => e instanceof Error ? e.message : String(e);
+function Vn(e, t = () => /* @__PURE__ */ new Date(), n = nn) {
 	let r = {
 		phase: "idle",
 		pending: []
@@ -12607,9 +12850,9 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 		let t = i, n = e.find((e) => e.role === "permission" && e.meta.mid === t.mid);
 		if (!n) return {};
 		let r = e.find((e) => e.index > n.index && e.role === "permission"), a = r ? r.index : Infinity, o = /* @__PURE__ */ new Map(), s, c;
-		for (let r of e) if (!(r.index <= n.index || r.index >= a)) for (let e of _e(r)) for (let n of e.split(/\r?\n/)) {
-			let e = xn(n);
-			e && e.nonce === t.nonce && (e.ok && e.imported.url !== t.url || (ve(r) ? e.ok ? o.set(e.imported.path, e.imported) : s ??= e.error : e.ok && (c = e.imported)));
+		for (let r of e) if (!(r.index <= n.index || r.index >= a)) for (let e of x(r)) for (let n of e.split(/\r?\n/)) {
+			let e = Rn(n);
+			e && e.nonce === t.nonce && (e.ok && e.imported.url !== t.url || (ge(r) ? e.ok ? o.set(e.imported.path, e.imported) : s ??= e.error : e.ok && (c = e.imported)));
 		}
 		if (o.size > 1) return {
 			phase: "failed",
@@ -12619,6 +12862,7 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 		return l ? {
 			phase: "imported",
 			imported: l,
+			list: gn(e, n.index, a, t.nonce).list,
 			error: void 0
 		} : s === void 0 ? c ? { relayed: c } : {} : {
 			phase: "failed",
@@ -12627,17 +12871,17 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 		};
 	}, u = async () => {
 		if (e && r.slot && r.appDir && r.url && r.phase !== "imported") try {
-			let t = await e.readHistory(r.slot), n = r.appDir, i = r.url, s = ue(t, r.slot).filter((e) => !o.has(Sn(e))).map((e) => ({
-				key: Sn(e),
+			let t = await e.readHistory(r.slot), n = r.appDir, i = r.url, s = le(t, r.slot).filter((e) => !o.has(zn(e))).map((e) => ({
+				key: zn(e),
 				approval: e,
-				...vn(e.tool, e.input, n, i, a)
+				...Fn(e.tool, e.input, n, i, a)
 			}));
 			c({
 				pending: s,
 				...l(t)
 			});
 		} catch (e) {
-			c({ error: `Could not read the import session: ${Cn(e)}` });
+			c({ error: `Could not read the import session: ${Bn(e)}` });
 		}
 	}, d = async (t, n) => {
 		let s = r.pending.find((e) => e.key === t);
@@ -12653,7 +12897,7 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 			} catch (e) {
 				c({
 					deciding: void 0,
-					error: `Decision not sent: ${Cn(e)}`
+					error: `Decision not sent: ${Bn(e)}`
 				});
 				return;
 			}
@@ -12678,28 +12922,29 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 		},
 		async start(r, s) {
 			if (!e) return;
-			let l = dn(s), d = fn.test(r) && !r.split("/").includes("..");
+			let l = kn(s), d = An.test(r) && !r.split("/").includes("..");
 			if (!l.ok || !d) c({
 				phase: "failed",
 				error: l.ok ? "Wall Doctor checkout: use an absolute path of letters, digits and . _ - / only" : `Repository URL: ${l.error}`
 			});
-			else if (i = void 0, o.clear(), a = n(), !an.test(a)) c({
+			else if (i = void 0, o.clear(), a = n(), !tn.test(a)) c({
 				phase: "failed",
 				error: "Could not create an import nonce"
 			});
 			else {
 				c({
 					phase: "starting",
-					appDir: I(r),
+					appDir: R(r),
 					url: l.url,
 					slot: void 0,
 					pending: [],
 					imported: void 0,
 					relayed: void 0,
+					list: void 0,
 					error: void 0
 				});
 				try {
-					let n = await e.startSession(`wall-doctor-import-${t().getTime()}`, ne, hn(r, l.url, a));
+					let n = await e.startSession(`wall-doctor-import-${t().getTime()}`, te, Mn(r, l.url, a));
 					c({
 						phase: "waiting",
 						slot: n
@@ -12707,7 +12952,7 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 				} catch (e) {
 					c({
 						phase: "failed",
-						error: `Import session not started: ${Cn(e)}`
+						error: `Import session not started: ${Bn(e)}`
 					});
 					return;
 				}
@@ -12720,7 +12965,7 @@ function wn(e, t = () => /* @__PURE__ */ new Date(), n = mn) {
 	};
 }
 // core/definitions.ts
-var Tn = {
+var Hn = {
 	conventions: {
 		prefix: "C",
 		name: "Conventions (steering)",
@@ -12751,7 +12996,7 @@ var Tn = {
 		name: "Review",
 		summary: "Records that people review and approve changes."
 	}
-}, En = "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。", L = {
+}, Un = "自動テストが無い/回せないと、変更の安全性を担保できず再開後に壊れても気づけない。", z = {
 	C1: {
 		area: "conventions",
 		name: "Steering present",
@@ -12869,13 +13114,13 @@ var Tn = {
 		area: "tests",
 		name: "Automated tests",
 		summary: "package.json has a test script and the repository has test files.",
-		meaning: En
+		meaning: Un
 	},
 	T2: {
 		area: "tests",
 		name: "Test files behind the script",
 		summary: "A test script exists but no test files were found (or, without package.json, whether test files exist).",
-		meaning: En,
+		meaning: Un,
 		branches: {
 			noMaterial: {
 				when: "No usable package.json and no test files: nothing to judge.",
@@ -12905,11 +13150,11 @@ var Tn = {
 		summary: "PR template, CODEOWNERS, a review ledger or review rules in steering exist.",
 		meaning: "レビュー/承認の記録が薄いと、AI生成物の人間チェックが形骸化している可能性がある。"
 	}
-}, Dn = Object.keys(L);
-function On(e) {
-	return Object.hasOwn(L, e) ? L[e] : void 0;
+}, Wn = Object.keys(z);
+function Gn(e) {
+	return Object.hasOwn(z, e) ? z[e] : void 0;
 }
-var kn = {
+var Kn = {
 	"fix-rename-miss": {
 		name: "Fix a missed rename",
 		summary: "When the TypeScript build fails with 'Cannot find name' (TS2304 / TS2552), picks the new name per file in this order: (1) the file's only unused import, even if its name is not close; otherwise (2) the near-match exports (small edit distance or a case-only difference) of the modules the file imports; otherwise (3) the near-match exports of any module. It is proposed only when every affected file gets exactly one candidate and all agree; otherwise it is left for a person. Only code references change, not strings or comments.",
@@ -12920,55 +13165,55 @@ var kn = {
 		summary: "Rewrites .kiro/steering/tech.md from facts measured in the repository (package.json and files). Human-written sections that make no factual claim are kept, and recognised rule lines from replaced sections are preserved.",
 		removes: "C2 contradictions between tech.md and the code (the auto-fixable C2 barriers)."
 	}
-}, An = Object.keys(kn), jn = "t1, t2, ... number the treatment proposals for one target in plan order: missed-rename fixes first, then the tech.md rewrite. The same number can mean a different treatment on another target.", Mn = "A treatment runs only after a person approves it, only on a copy of the target, and the copy's build and tests are run afterwards. The target itself is never modified.";
-function Nn(e) {
-	return Object.hasOwn(kn, e) ? kn[e] : void 0;
+}, qn = Object.keys(Kn), Jn = "t1, t2, ... number the treatment proposals for one target in plan order: missed-rename fixes first, then the tech.md rewrite. The same number can mean a different treatment on another target.", Yn = "A treatment runs only after a person approves it, only on a copy of the target, and the copy's build and tests are run afterwards. The target itself is never modified.";
+function Xn(e) {
+	return Object.hasOwn(Kn, e) ? Kn[e] : void 0;
 }
 // ui/src/glossary.ts
-var Pn = /^([A-Z][0-9]+) /;
-function Fn(e) {
+var Zn = /^([A-Z][0-9]+) /;
+function Qn(e) {
 	let t = e.adoption, n = [
 		...t.barriers.map((e) => e.id),
 		...t.auxiliary.map((e) => e.id),
 		...t.kiroFollow.map((e) => e.id),
-		...t.construction.notes.flatMap((e) => Pn.exec(e)?.[1] ?? [])
+		...t.construction.notes.flatMap((e) => Zn.exec(e)?.[1] ?? [])
 	];
 	return [...new Set(n)];
 }
-function In(e, t = []) {
+function $n(e, t = []) {
 	let n = /* @__PURE__ */ new Map(), r = (e, t) => {
 		n.has(`${e}:${t}`) || n.set(`${e}:${t}`, {
 			id: e,
 			kind: t,
-			def: Nn(t)
+			def: Xn(t)
 		});
 	};
 	for (let t of e.treatment?.proposals ?? []) r(t.id, t.name);
 	for (let e of t) r(e.id, e.kind);
 	return [...n.values()];
 }
-function Ln(e) {
+function er(e) {
 	let t = new Set(e.map((e) => e.kind));
-	return An.filter((e) => !t.has(e)).map((e) => ({
+	return qn.filter((e) => !t.has(e)).map((e) => ({
 		kind: e,
-		def: Nn(e)
+		def: Xn(e)
 	}));
 }
-function Rn(e) {
-	let t = new Set(Fn(e));
-	return Object.keys(Tn).map((e) => ({
+function tr(e) {
+	let t = new Set(Qn(e));
+	return Object.keys(Hn).map((e) => ({
 		area: e,
-		...Tn[e],
-		checks: Dn.filter((t) => L[t].area === e).map((e) => ({
+		...Hn[e],
+		checks: Wn.filter((t) => z[t].area === e).map((e) => ({
 			id: e,
-			...L[e],
+			...z[e],
 			shown: t.has(e)
 		}))
 	}));
 }
-function zn() {
-	return Dn.flatMap((e) => {
-		let t = L[e];
+function nr() {
+	return Wn.flatMap((e) => {
+		let t = z[e];
 		return t.barrier ? [{
 			id: e,
 			name: t.name,
@@ -12976,23 +13221,23 @@ function zn() {
 		}] : [];
 	});
 }
-function Bn(e) {
-	return On(e)?.name;
+function rr(e) {
+	return Gn(e)?.name;
 }
-function R(e) {
-	let t = On(e);
+function ir(e) {
+	let t = Gn(e);
 	return t ? `${e}: ${t.name}. ${t.summary}` : void 0;
 }
-function Vn(e, t) {
-	let n = Nn(t);
+function ar(e, t) {
+	let n = Xn(t);
 	return n ? `${e}: ${n.name}. ${n.summary}` : void 0;
 }
 // ui/src/App.tsx
-var Hn = "no material (excluded)", Un = "var(--card)", z = "var(--border)", B = "var(--text)", V = "var(--muted)", H = "var(--mono, ui-monospace, monospace)", U = (e, t) => `color-mix(in srgb, var(${e}) ${t}%, transparent)`, W = {
+var or = "no material (excluded)", sr = "var(--card)", B = "var(--border)", V = "var(--text)", H = "var(--muted)", U = "var(--mono, ui-monospace, monospace)", W = (e, t) => `color-mix(in srgb, var(${e}) ${t}%, transparent)`, G = {
 	green: {
 		fg: "var(--ok-text, var(--ok))",
 		bg: "var(--ok-subtle)",
-		border: U("--ok", 45)
+		border: W("--ok", 45)
 	},
 	gray: {
 		fg: "var(--muted)",
@@ -13002,72 +13247,72 @@ var Hn = "no material (excluded)", Un = "var(--card)", z = "var(--border)", B = 
 	red: {
 		fg: "var(--danger-text, var(--danger))",
 		bg: "var(--danger-subtle)",
-		border: U("--danger", 45)
+		border: W("--danger", 45)
 	},
 	yellow: {
 		fg: "var(--warn-text, var(--warn))",
 		bg: "var(--warn-subtle)",
-		border: U("--warn", 50)
+		border: W("--warn", 50)
 	},
 	slate: {
 		fg: "var(--info-text, var(--info))",
-		bg: U("--info", 12),
-		border: U("--info", 40)
+		bg: W("--info", 12),
+		border: W("--info", 40)
 	}
-}, Wn = {
+}, cr = {
 	green: "text-ok-text",
 	yellow: "text-warn-text",
 	red: "text-danger-text",
 	gray: "text-muted",
 	slate: "text-info-text"
-}, Gn = {
+}, lr = {
 	green: "var(--ok)",
 	yellow: "var(--warn)",
 	red: "var(--danger)",
 	gray: "var(--muted)"
-}, Kn = `
-.wd-root{color:${B};display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;}
-.wd-card{background:${Un};border:1px solid ${z};border-radius:10px;padding:18px;
+}, ur = `
+.wd-root{color:${V};display:flex;flex-direction:column;flex:1 1 auto;min-height:0;height:100%;}
+.wd-card{background:${sr};border:1px solid ${B};border-radius:10px;padding:18px;
   box-shadow:var(--shadow-sm);}
 .wd-num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
 .wd-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));}
-.wd-scroll{max-height:380px;overflow:auto;border:1px solid ${z};border-radius:10px;}
+.wd-scroll{max-height:380px;overflow:auto;border:1px solid ${B};border-radius:10px;}
 .wd-table{width:100%;border-collapse:collapse;font-size:12.5px;}
 .wd-table th{position:sticky;top:0;background:var(--bg-elevated);text-align:left;font-size:11px;
-  letter-spacing:.05em;text-transform:uppercase;color:${V};padding:8px 10px;}
-.wd-table td{padding:7px 10px;border-top:1px solid ${z};vertical-align:top;}
+  letter-spacing:.05em;text-transform:uppercase;color:${H};padding:8px 10px;}
+.wd-table td{padding:7px 10px;border-top:1px solid ${B};vertical-align:top;}
 .wd-delta td.wd-n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .wd-delta th.wd-n{text-align:right;}
 .wd-delta tbody th{position:static;background:none;text-align:left;text-transform:none;letter-spacing:0;
-  font-size:12.5px;font-weight:600;color:${B};padding:7px 10px;border-top:1px solid ${z};vertical-align:top;}
-.wd-delta tr.wd-group td{background:var(--bg-elevated);color:${V};font-size:11.5px;font-weight:600;}
-.wd-root details>summary{cursor:pointer;color:${V};font-size:13px;}
+  font-size:12.5px;font-weight:600;color:${V};padding:7px 10px;border-top:1px solid ${B};vertical-align:top;}
+.wd-delta tr.wd-group td{background:var(--bg-elevated);color:${H};font-size:11.5px;font-weight:600;}
+.wd-root details>summary{cursor:pointer;color:${H};font-size:13px;}
 .wd-root details>summary:focus-visible,.wd-root button:focus-visible,.wd-root a:focus-visible{
   outline:2px solid var(--ring, var(--accent));outline-offset:2px;}
 .wd-hero-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));}
 .wd-hero-grid>*{margin:0;}
 .wd-root .wd-verdict{grid-column:span 2;}
-.wd-root .wd-verdict[data-tone="green"]{border-color:${W.green.border};}
-.wd-root .wd-verdict[data-tone="yellow"]{border-color:${W.yellow.border};}
-.wd-root .wd-verdict[data-tone="red"]{border-color:${W.red.border};}
-.wd-root .wd-verdict[data-tone="gray"]{border-color:${W.gray.border};}
+.wd-root .wd-verdict[data-tone="green"]{border-color:${G.green.border};}
+.wd-root .wd-verdict[data-tone="yellow"]{border-color:${G.yellow.border};}
+.wd-root .wd-verdict[data-tone="red"]{border-color:${G.red.border};}
+.wd-root .wd-verdict[data-tone="gray"]{border-color:${G.gray.border};}
 @media (max-width:520px){.wd-root .wd-verdict{grid-column:auto;}}
 .wd-sticky{position:sticky;top:0;height:0;z-index:20;}
 .wd-minibar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:6px;padding:8px 12px;
-  background:var(--chrome, var(--card));border:1px solid ${z};border-radius:10px;box-shadow:var(--shadow-md);
+  background:var(--chrome, var(--card));border:1px solid ${B};border-radius:10px;box-shadow:var(--shadow-md);
   font-size:12.5px;transition:opacity .15s ease,transform .15s ease;}
 .wd-minibar[data-visible="false"]{opacity:0;transform:translateY(-6px);pointer-events:none;visibility:hidden;}
 @media (prefers-reduced-motion:reduce){.wd-minibar{transition:none;}}
 .wd-drivers{list-style:none;margin:0;padding:0;}
-.wd-drivers>li{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;padding:8px 0;border-top:1px solid ${z};font-size:13.5px;}
+.wd-drivers>li{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;padding:8px 0;border-top:1px solid ${B};font-size:13.5px;}
 .wd-drivers>li:first-child{border-top:none;}
 .wd-gloss{list-style:none;margin:0;padding:0;}
 .wd-gloss>li{display:grid;grid-template-columns:minmax(64px,max-content) 1fr;gap:4px 12px;align-items:baseline;
-  padding:8px 0;border-top:1px solid ${z};font-size:13.5px;}
+  padding:8px 0;border-top:1px solid ${B};font-size:13.5px;}
 .wd-gloss>li:first-child{border-top:none;}
 `;
-function G({ tone: e, children: t, big: n, symbol: r, title: i }) {
-	let a = W[e];
+function K({ tone: e, children: t, big: n, symbol: r, title: i }) {
+	let a = G[e];
 	return /* @__PURE__ */ d("span", {
 		title: i,
 		style: {
@@ -13098,8 +13343,8 @@ function G({ tone: e, children: t, big: n, symbol: r, title: i }) {
 		}), t]
 	});
 }
-function K({ trust: e }) {
-	let t = A[e], n = W[t.tone];
+function q({ trust: e }) {
+	let t = j[e], n = G[t.tone];
 	return /* @__PURE__ */ d("span", {
 		"data-trust": e,
 		title: t.meaning,
@@ -13123,16 +13368,16 @@ function K({ trust: e }) {
 		}), t.label]
 	});
 }
-function qn({ d: e, big: t }) {
-	let n = k[e.adoption.verdictKey];
-	return /* @__PURE__ */ u(G, {
+function dr({ d: e, big: t }) {
+	let n = ct[e.adoption.verdictKey];
+	return /* @__PURE__ */ u(K, {
 		tone: n.tone,
 		symbol: n.symbol,
 		big: t,
 		children: n.label
 	});
 }
-function Jn() {
+function fr() {
 	return /* @__PURE__ */ d("span", {
 		"data-testid": "provisional",
 		style: {
@@ -13141,8 +13386,8 @@ function Jn() {
 			gap: 6,
 			padding: "2px 9px",
 			borderRadius: 999,
-			border: `1px dashed ${W.yellow.border}`,
-			color: W.yellow.fg,
+			border: `1px dashed ${G.yellow.border}`,
+			color: G.yellow.fg,
 			fontSize: 12,
 			fontWeight: 600,
 			whiteSpace: "nowrap"
@@ -13153,39 +13398,39 @@ function Jn() {
 		}), "Provisional · static evaluation"]
 	});
 }
-function q({ children: e, style: t }) {
+function J({ children: e, style: t }) {
 	return /* @__PURE__ */ u("div", {
 		className: "wd-card",
 		style: t,
 		children: e
 	});
 }
-function J({ children: e }) {
+function Y({ children: e }) {
 	return /* @__PURE__ */ u("div", {
 		style: {
 			fontSize: 11,
 			fontWeight: 600,
 			letterSpacing: ".06em",
 			textTransform: "uppercase",
-			color: V,
+			color: H,
 			marginBottom: 8
 		},
 		children: e
 	});
 }
-function Y({ children: e, style: t }) {
+function X({ children: e, style: t }) {
 	return /* @__PURE__ */ u("p", {
 		style: {
 			fontSize: 13,
 			lineHeight: 1.5,
-			color: V,
+			color: H,
 			margin: "6px 0 0",
 			...t
 		},
 		children: e
 	});
 }
-function Yn({ d: e }) {
+function pr({ d: e }) {
 	return /* @__PURE__ */ u("svg", {
 		width: "18",
 		height: "18",
@@ -13199,14 +13444,14 @@ function Yn({ d: e }) {
 		children: /* @__PURE__ */ u("path", { d: e })
 	});
 }
-var Xn = {
+var mr = {
 	barrier: "M12 3l9 16H3L12 3zM12 10v4M12 17h.01",
 	assets: "M4 4h16v16H4zM4 10h16M10 10v10",
 	try: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",
 	result: "M5 12l5 5 9-10",
 	ref: "M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"
 };
-function X({ n: e, icon: t, title: n, hint: r, children: i }) {
+function Z({ n: e, icon: t, title: n, hint: r, children: i }) {
 	return /* @__PURE__ */ d("section", {
 		style: { marginBottom: 36 },
 		"aria-labelledby": `sec-${e}`,
@@ -13219,13 +13464,13 @@ function X({ n: e, icon: t, title: n, hint: r, children: i }) {
 					marginBottom: 4,
 					color: "var(--accent)"
 				},
-				children: [/* @__PURE__ */ u(Yn, { d: Xn[t] }), /* @__PURE__ */ d("h2", {
+				children: [/* @__PURE__ */ u(pr, { d: mr[t] }), /* @__PURE__ */ d("h2", {
 					id: `sec-${e}`,
 					style: {
 						margin: 0,
 						fontSize: 18,
 						fontWeight: 650,
-						color: B
+						color: V
 					},
 					children: [
 						e,
@@ -13234,7 +13479,7 @@ function X({ n: e, icon: t, title: n, hint: r, children: i }) {
 					]
 				})]
 			}),
-			/* @__PURE__ */ u(Y, {
+			/* @__PURE__ */ u(X, {
 				style: { margin: "0 0 14px 28px" },
 				children: r
 			}),
@@ -13242,26 +13487,26 @@ function X({ n: e, icon: t, title: n, hint: r, children: i }) {
 		]
 	});
 }
-function Z({ value: e, label: t, tone: n }) {
+function Q({ value: e, label: t, tone: n }) {
 	return /* @__PURE__ */ d("div", { children: [/* @__PURE__ */ u("div", {
 		className: "wd-num",
 		style: {
 			fontSize: 34,
 			fontWeight: 700,
 			lineHeight: 1.1,
-			color: n ? W[n].fg : B
+			color: n ? G[n].fg : V
 		},
 		children: e
 	}), /* @__PURE__ */ u("div", {
 		style: {
 			fontSize: 12,
-			color: V,
+			color: H,
 			marginTop: 2
 		},
 		children: t
 	})] });
 }
-function Zn(e) {
+function hr(e) {
 	let [r, i] = n(!1);
 	return t(() => {
 		if (!e || typeof IntersectionObserver > "u") return;
@@ -13269,7 +13514,7 @@ function Zn(e) {
 		return t.observe(e), () => t.disconnect();
 	}, [e]), r;
 }
-function Qn({ d: e, visible: t }) {
+function gr({ d: e, visible: t }) {
 	return /* @__PURE__ */ u("div", {
 		className: "wd-sticky",
 		children: /* @__PURE__ */ d("div", {
@@ -13283,21 +13528,21 @@ function Qn({ d: e, visible: t }) {
 					style: { color: "var(--text-strong, var(--text))" },
 					children: e.targetName
 				}),
-				/* @__PURE__ */ u(qn, { d: e }),
+				/* @__PURE__ */ u(dr, { d: e }),
 				/* @__PURE__ */ u("span", {
 					className: "wd-num",
-					children: pt(e.adoption)
+					children: ft(e.adoption)
 				}),
 				e.adoption.provisional && /* @__PURE__ */ u("span", {
-					style: { color: V },
+					style: { color: H },
 					children: "Provisional (static)"
 				})
 			]
 		})
 	});
 }
-function $n({ d: e, onCards: t }) {
-	let n = e.adoption, r = k[n.verdictKey], i = dt(n);
+function _r({ d: e, onCards: t }) {
+	let n = e.adoption, r = ct[n.verdictKey], i = ut(n);
 	return /* @__PURE__ */ d("section", {
 		"aria-labelledby": "hero-title",
 		style: { marginBottom: 36 },
@@ -13309,7 +13554,7 @@ function $n({ d: e, onCards: t }) {
 					margin: "0 0 10px",
 					fontSize: 13,
 					fontWeight: 600,
-					color: V
+					color: H
 				},
 				children: [
 					"Adoption verdict for",
@@ -13334,9 +13579,9 @@ function $n({ d: e, onCards: t }) {
 						fontSize: 12.5,
 						padding: "2px 9px",
 						borderRadius: 999,
-						border: `1px solid ${z}`,
+						border: `1px solid ${B}`,
 						background: "var(--bg-elevated)",
-						fontFamily: H
+						fontFamily: U
 					},
 					children: [
 						"Baseline: AI-DLC ",
@@ -13345,7 +13590,7 @@ function $n({ d: e, onCards: t }) {
 						" ",
 						n.baseline.harness
 					]
-				}), n.provisional && /* @__PURE__ */ u(Jn, {})]
+				}), n.provisional && /* @__PURE__ */ u(fr, {})]
 			}),
 			/* @__PURE__ */ d("div", {
 				className: "wd-hero-grid",
@@ -13356,13 +13601,13 @@ function $n({ d: e, onCards: t }) {
 						"data-tone": r.tone,
 						label: "Adoption verdict",
 						value: `${r.symbol} ${r.label}`,
-						colorClass: Wn[r.tone],
+						colorClass: cr[r.tone],
 						title: r.blurb
 					}),
 					/* @__PURE__ */ u(c, {
 						label: "Barriers blocking adoption",
 						value: n.counts.total,
-						colorClass: n.counts.total > 0 ? Wn.yellow : void 0
+						colorClass: n.counts.total > 0 ? cr.yellow : void 0
 					}),
 					/* @__PURE__ */ u(c, {
 						label: "Auto-fixable",
@@ -13374,10 +13619,10 @@ function $n({ d: e, onCards: t }) {
 					})
 				]
 			}),
-			/* @__PURE__ */ d(q, {
+			/* @__PURE__ */ d(J, {
 				style: { marginTop: 12 },
 				children: [
-					/* @__PURE__ */ d(J, { children: [
+					/* @__PURE__ */ d(Y, { children: [
 						"Decided by (",
 						i.length,
 						i.length === 1 ? " item" : " items",
@@ -13393,31 +13638,31 @@ function $n({ d: e, onCards: t }) {
 						className: "wd-drivers",
 						"data-testid": "verdict-drivers",
 						children: i.map((e) => e.kind === "barrier" ? /* @__PURE__ */ d("li", { children: [
-							/* @__PURE__ */ u(G, {
+							/* @__PURE__ */ u(K, {
 								tone: "slate",
-								title: R(e.id),
+								title: ir(e.id),
 								children: e.id
 							}),
-							/* @__PURE__ */ u(G, {
-								tone: j[e.remediation].tone,
-								children: j[e.remediation].label
+							/* @__PURE__ */ u(K, {
+								tone: M[e.remediation].tone,
+								children: M[e.remediation].label
 							}),
 							/* @__PURE__ */ u("span", { children: e.title })
-						] }, e.key) : /* @__PURE__ */ d("li", { children: [/* @__PURE__ */ u(G, {
+						] }, e.key) : /* @__PURE__ */ d("li", { children: [/* @__PURE__ */ u(K, {
 							tone: "gray",
 							symbol: "?",
 							children: "target-specific unconfirmed"
 						}), /* @__PURE__ */ u("span", { children: e.title })] }, e.key))
 					}),
-					/* @__PURE__ */ u(Y, { children: r.blurb }),
-					n.provisional && /* @__PURE__ */ u(Y, { children: "Provisional: static evaluation only. Nothing in the target was built, tested or run." }),
+					/* @__PURE__ */ u(X, { children: r.blurb }),
+					n.provisional && /* @__PURE__ */ u(X, { children: "Provisional: static evaluation only. Nothing in the target was built, tested or run." }),
 					/* @__PURE__ */ d("p", {
 						"data-testid": "measurement",
 						style: {
 							fontSize: 12.5,
-							color: V,
+							color: H,
 							margin: "12px 0 0",
-							fontFamily: H
+							fontFamily: U
 						},
 						children: [
 							e.meta.join(" · "),
@@ -13430,12 +13675,12 @@ function $n({ d: e, onCards: t }) {
 							e.measurement.targetCommit
 						]
 					}),
-					n.aidlc.present ? /* @__PURE__ */ d(Y, { children: [
+					n.aidlc.present ? /* @__PURE__ */ d(X, { children: [
 						"AI-DLC found in target:",
 						" ",
 						n.aidlc.versions.join(", ") || n.aidlc.version,
 						n.aidlc.note ? ` — ${n.aidlc.note}` : ""
-					] }) : /* @__PURE__ */ u(Y, { children: "No AI-DLC install found in the target." }),
+					] }) : /* @__PURE__ */ u(X, { children: "No AI-DLC install found in the target." }),
 					/* @__PURE__ */ d("details", {
 						style: { marginTop: 12 },
 						children: [
@@ -13443,13 +13688,13 @@ function $n({ d: e, onCards: t }) {
 							/* @__PURE__ */ u("ul", {
 								style: {
 									fontSize: 13,
-									color: B,
+									color: V,
 									lineHeight: 1.6,
 									paddingLeft: 18
 								},
 								children: n.verdictReasons.map((e) => /* @__PURE__ */ u("li", { children: e }, e))
 							}),
-							/* @__PURE__ */ u(Y, { children: n.decisionRule })
+							/* @__PURE__ */ u(X, { children: n.decisionRule })
 						]
 					})
 				]
@@ -13457,10 +13702,10 @@ function $n({ d: e, onCards: t }) {
 		]
 	});
 }
-function er({ label: e, name: t, children: n }) {
+function vr({ label: e, name: t, children: n }) {
 	return /* @__PURE__ */ d("li", { children: [/* @__PURE__ */ u("span", { children: e }), /* @__PURE__ */ d("div", { children: [/* @__PURE__ */ u("strong", { children: t }), n] })] });
 }
-function tr({ children: e }) {
+function yr({ children: e }) {
 	return /* @__PURE__ */ u("h3", {
 		style: {
 			fontSize: 15,
@@ -13469,61 +13714,61 @@ function tr({ children: e }) {
 		children: e
 	});
 }
-function nr({ d: e, live: t }) {
-	let n = Rn(e), r = In(e, t), i = Ln(r);
-	return /* @__PURE__ */ u(q, {
+function br({ d: e, live: t }) {
+	let n = tr(e), r = $n(e, t), i = er(r);
+	return /* @__PURE__ */ u(J, {
 		style: { marginBottom: 36 },
 		children: /* @__PURE__ */ d("details", {
 			"data-testid": "glossary",
 			children: [
 				/* @__PURE__ */ u("summary", { children: "What do these labels mean? Check ids (C2, R3, …) and treatment ids (t1, t2, …)" }),
-				/* @__PURE__ */ d(Y, { children: [
+				/* @__PURE__ */ d(X, { children: [
 					"A check id is an area letter plus a number. A barrier carries the id of the check that raised it. Ids marked “on this page” appear for",
 					" ",
 					e.targetName,
 					". Hover over an id elsewhere on the page for the same text."
 				] }),
-				/* @__PURE__ */ u(tr, { children: "Barrier labels" }),
-				/* @__PURE__ */ u(Y, {
+				/* @__PURE__ */ u(yr, { children: "Barrier labels" }),
+				/* @__PURE__ */ u(X, {
 					style: { marginTop: 0 },
 					children: "Only these checks can raise a barrier that blocks adoption."
 				}),
 				/* @__PURE__ */ u("ul", {
 					className: "wd-gloss",
 					"data-testid": "glossary-barriers",
-					children: zn().map((e) => /* @__PURE__ */ u(er, {
-						label: /* @__PURE__ */ u(G, {
+					children: nr().map((e) => /* @__PURE__ */ u(vr, {
+						label: /* @__PURE__ */ u(K, {
 							tone: "slate",
 							children: e.id
 						}),
 						name: e.name,
-						children: /* @__PURE__ */ u(Y, {
+						children: /* @__PURE__ */ u(X, {
 							style: {
 								marginTop: 2,
-								color: B
+								color: V
 							},
 							children: e.barrier
 						})
 					}, e.id))
 				}),
-				/* @__PURE__ */ u(tr, { children: "Check labels" }),
+				/* @__PURE__ */ u(yr, { children: "Check labels" }),
 				n.map((e) => /* @__PURE__ */ d("div", {
 					style: { marginTop: 12 },
 					children: [
-						/* @__PURE__ */ d(J, { children: [
+						/* @__PURE__ */ d(Y, { children: [
 							e.prefix,
 							" · ",
 							e.name
 						] }),
-						/* @__PURE__ */ u(Y, {
+						/* @__PURE__ */ u(X, {
 							style: { margin: "-4px 0 6px" },
 							children: e.summary
 						}),
 						/* @__PURE__ */ u("ul", {
 							className: "wd-gloss",
 							"data-testid": `glossary-${e.area}`,
-							children: e.checks.map((e) => /* @__PURE__ */ d(er, {
-								label: /* @__PURE__ */ u(G, {
+							children: e.checks.map((e) => /* @__PURE__ */ d(vr, {
+								label: /* @__PURE__ */ u(K, {
 									tone: e.shown ? "slate" : "gray",
 									symbol: e.shown ? "●" : "○",
 									children: e.id
@@ -13532,21 +13777,21 @@ function nr({ d: e, live: t }) {
 									style: {
 										fontWeight: 400,
 										fontSize: 12,
-										color: V
+										color: H
 									},
 									children: [" ", "· on this page"]
 								})] }),
 								children: [
-									/* @__PURE__ */ u(Y, {
+									/* @__PURE__ */ u(X, {
 										style: {
 											marginTop: 2,
-											color: B
+											color: V
 										},
 										children: e.summary
 									}),
 									/* @__PURE__ */ u("div", {
 										lang: "ja",
-										children: /* @__PURE__ */ u(Y, {
+										children: /* @__PURE__ */ u(X, {
 											style: {
 												marginTop: 2,
 												fontSize: 12
@@ -13554,7 +13799,7 @@ function nr({ d: e, live: t }) {
 											children: e.meaning
 										})
 									}),
-									Object.entries(e.branches ?? {}).map(([e, t]) => /* @__PURE__ */ d(Y, {
+									Object.entries(e.branches ?? {}).map(([e, t]) => /* @__PURE__ */ d(X, {
 										style: {
 											marginTop: 2,
 											fontSize: 12
@@ -13573,16 +13818,16 @@ function nr({ d: e, live: t }) {
 						})
 					]
 				}, e.area)),
-				/* @__PURE__ */ u(tr, { children: "Treatment labels" }),
-				/* @__PURE__ */ u(Y, {
+				/* @__PURE__ */ u(yr, { children: "Treatment labels" }),
+				/* @__PURE__ */ u(X, {
 					style: { marginTop: 0 },
-					children: jn
+					children: Jn
 				}),
 				/* @__PURE__ */ d("ul", {
 					className: "wd-gloss",
 					"data-testid": "glossary-treatments",
-					children: [r.map((e) => /* @__PURE__ */ u(er, {
-						label: /* @__PURE__ */ u(G, {
+					children: [r.map((e) => /* @__PURE__ */ u(vr, {
+						label: /* @__PURE__ */ u(K, {
 							tone: "slate",
 							children: e.id
 						}),
@@ -13591,27 +13836,27 @@ function nr({ d: e, live: t }) {
 							" ",
 							/* @__PURE__ */ u("code", {
 								style: {
-									fontFamily: H,
+									fontFamily: U,
 									fontWeight: 400
 								},
 								children: e.kind
 							})
 						] }),
-						children: e.def ? /* @__PURE__ */ d(l, { children: [/* @__PURE__ */ u(Y, {
+						children: e.def ? /* @__PURE__ */ d(l, { children: [/* @__PURE__ */ u(X, {
 							style: {
 								marginTop: 2,
-								color: B
+								color: V
 							},
 							children: e.def.summary
-						}), /* @__PURE__ */ d(Y, {
+						}), /* @__PURE__ */ d(X, {
 							style: { marginTop: 2 },
 							children: ["Removes: ", e.def.removes]
-						})] }) : /* @__PURE__ */ u(Y, {
+						})] }) : /* @__PURE__ */ u(X, {
 							style: { marginTop: 2 },
 							children: "The engine has no definition for this kind."
 						})
-					}, `${e.id}:${e.kind}`)), i.map((e) => /* @__PURE__ */ d(er, {
-						label: /* @__PURE__ */ u(G, {
+					}, `${e.id}:${e.kind}`)), i.map((e) => /* @__PURE__ */ d(vr, {
+						label: /* @__PURE__ */ u(K, {
 							tone: "gray",
 							symbol: "○",
 							children: "not proposed here"
@@ -13621,31 +13866,31 @@ function nr({ d: e, live: t }) {
 							" ",
 							/* @__PURE__ */ u("code", {
 								style: {
-									fontFamily: H,
+									fontFamily: U,
 									fontWeight: 400
 								},
 								children: e.kind
 							})
 						] }),
-						children: [/* @__PURE__ */ u(Y, {
+						children: [/* @__PURE__ */ u(X, {
 							style: {
 								marginTop: 2,
-								color: B
+								color: V
 							},
 							children: e.def.summary
-						}), /* @__PURE__ */ d(Y, {
+						}), /* @__PURE__ */ d(X, {
 							style: { marginTop: 2 },
 							children: ["Removes: ", e.def.removes]
 						})]
 					}, e.kind))]
 				}),
-				/* @__PURE__ */ u(Y, { children: Mn })
+				/* @__PURE__ */ u(X, { children: Yn })
 			]
 		})
 	});
 }
-function rr({ items: e }) {
-	return e.length === 0 ? /* @__PURE__ */ u(Y, { children: "No matching finding evidence in the data." }) : /* @__PURE__ */ u("ul", {
+function xr({ items: e }) {
+	return e.length === 0 ? /* @__PURE__ */ u(X, { children: "No matching finding evidence in the data." }) : /* @__PURE__ */ u("ul", {
 		style: {
 			margin: "8px 0 0",
 			padding: 0,
@@ -13655,31 +13900,31 @@ function rr({ items: e }) {
 		children: e.map((e, t) => /* @__PURE__ */ d("li", {
 			style: {
 				padding: "4px 0",
-				borderTop: t ? `1px solid ${z}` : "none"
+				borderTop: t ? `1px solid ${B}` : "none"
 			},
 			children: [
 				e.file && /* @__PURE__ */ u("code", {
 					style: {
-						fontFamily: H,
+						fontFamily: U,
 						color: "var(--accent)"
 					},
-					children: Nt(e)
+					children: Mt(e)
 				}),
 				e.value && /* @__PURE__ */ d("span", {
-					style: { fontFamily: H },
+					style: { fontFamily: U },
 					children: [" ", e.value]
 				}),
 				e.note && /* @__PURE__ */ d("span", {
-					style: { color: V },
+					style: { color: H },
 					children: [" — ", e.note]
 				})
 			]
 		}, t))
 	});
 }
-function ir({ b: e, d: t }) {
-	let n = j[e.remediation], r = mt(e, t.findings);
-	return /* @__PURE__ */ d(q, { children: [
+function Sr({ b: e, d: t }) {
+	let n = M[e.remediation], r = pt(e, t.findings);
+	return /* @__PURE__ */ d(J, { children: [
 		/* @__PURE__ */ d("div", {
 			style: {
 				display: "flex",
@@ -13689,27 +13934,27 @@ function ir({ b: e, d: t }) {
 				marginBottom: 8
 			},
 			children: [
-				/* @__PURE__ */ u(G, {
+				/* @__PURE__ */ u(K, {
 					tone: "slate",
-					title: R(e.id),
+					title: ir(e.id),
 					children: e.id
 				}),
-				Bn(e.id) && /* @__PURE__ */ u("span", {
+				rr(e.id) && /* @__PURE__ */ u("span", {
 					style: {
 						fontSize: 12.5,
 						fontWeight: 600
 					},
-					children: Bn(e.id)
+					children: rr(e.id)
 				}),
-				/* @__PURE__ */ u(G, {
+				/* @__PURE__ */ u(K, {
 					tone: n.tone,
 					children: n.label
 				}),
 				e.asset && /* @__PURE__ */ u("code", {
 					style: {
-						fontFamily: H,
+						fontFamily: U,
 						fontSize: 12,
-						color: V
+						color: H
 					},
 					children: e.asset
 				})
@@ -13723,18 +13968,18 @@ function ir({ b: e, d: t }) {
 			},
 			children: e.title
 		}),
-		/* @__PURE__ */ u(J, { children: "Evidence" }),
-		/* @__PURE__ */ u(rr, { items: r })
+		/* @__PURE__ */ u(Y, { children: "Evidence" }),
+		/* @__PURE__ */ u(xr, { items: r })
 	] });
 }
-function ar({ d: e }) {
+function Cr({ d: e }) {
 	let t = e.adoption, n = t.unconfirmed.filter((e) => e.scope === "target"), r = t.unconfirmed.filter((e) => e.scope === "tool");
-	return /* @__PURE__ */ d(X, {
+	return /* @__PURE__ */ d(Z, {
 		n: 1,
 		icon: "barrier",
 		title: "What blocks adoption?",
 		hint: "Barriers stop adoption until removed. Each shows its check id, who can fix it, and the evidence behind it.",
-		children: [t.barriers.length === 0 ? /* @__PURE__ */ u(q, { children: /* @__PURE__ */ u("p", {
+		children: [t.barriers.length === 0 ? /* @__PURE__ */ u(J, { children: /* @__PURE__ */ u("p", {
 			style: {
 				margin: 0,
 				fontSize: 14
@@ -13745,7 +13990,7 @@ function ar({ d: e }) {
 				display: "grid",
 				gap: 12
 			},
-			children: t.barriers.map((t) => /* @__PURE__ */ u(ir, {
+			children: t.barriers.map((t) => /* @__PURE__ */ u(Sr, {
 				b: t,
 				d: e
 			}, t.key))
@@ -13755,11 +14000,11 @@ function ar({ d: e }) {
 				marginTop: 14,
 				gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))"
 			},
-			children: [/* @__PURE__ */ d(q, { children: [/* @__PURE__ */ d(J, { children: [
+			children: [/* @__PURE__ */ d(J, { children: [/* @__PURE__ */ d(Y, { children: [
 				"Unconfirmed: specific to this target (",
 				n.length,
 				")"
-			] }), n.length === 0 ? /* @__PURE__ */ u(Y, { children: "None. Counted in the verdict only when present." }) : n.map((e) => /* @__PURE__ */ d("div", {
+			] }), n.length === 0 ? /* @__PURE__ */ u(X, { children: "None. Counted in the verdict only when present." }) : n.map((e) => /* @__PURE__ */ d("div", {
 				style: { marginBottom: 8 },
 				children: [/* @__PURE__ */ u("p", {
 					style: {
@@ -13767,20 +14012,20 @@ function ar({ d: e }) {
 						margin: 0
 					},
 					children: e.message
-				}), /* @__PURE__ */ u(Y, { children: e.assets.join(", ") })]
-			}, e.message))] }), /* @__PURE__ */ d(q, {
+				}), /* @__PURE__ */ u(X, { children: e.assets.join(", ") })]
+			}, e.message))] }), /* @__PURE__ */ d(J, {
 				style: {
 					background: "transparent",
 					boxShadow: "none",
 					borderStyle: "dashed"
 				},
 				children: [
-					/* @__PURE__ */ d(J, { children: [
+					/* @__PURE__ */ d(Y, { children: [
 						"Note: tool-side unknowns (",
 						r.length,
 						")"
 					] }),
-					/* @__PURE__ */ u(Y, {
+					/* @__PURE__ */ u(X, {
 						style: { marginTop: 0 },
 						children: "Unknown for every repository, so not used in the verdict."
 					}),
@@ -13790,10 +14035,10 @@ function ar({ d: e }) {
 							style: {
 								fontSize: 13,
 								margin: 0,
-								color: V
+								color: H
 							},
 							children: e.message
-						}), /* @__PURE__ */ u(Y, {
+						}), /* @__PURE__ */ u(X, {
 							style: { fontSize: 12 },
 							children: e.assets.join(", ")
 						})]
@@ -13803,7 +14048,7 @@ function ar({ d: e }) {
 		})]
 	});
 }
-var or = {
+var wr = {
 	"as-is": "green",
 	convert: "green",
 	memory: "yellow",
@@ -13811,26 +14056,26 @@ var or = {
 	manual: "yellow",
 	discard: "red"
 };
-function sr({ x: e }) {
+function Tr({ x: e }) {
 	let t = e.confidence !== "confirmed";
 	return /* @__PURE__ */ d("tr", { children: [
 		/* @__PURE__ */ d("td", { children: [/* @__PURE__ */ u("code", {
-			style: { fontFamily: H },
+			style: { fontFamily: U },
 			children: e.path
 		}), e.section && /* @__PURE__ */ u("div", {
-			style: { color: V },
+			style: { color: H },
 			children: e.section
 		})] }),
 		/* @__PURE__ */ u("td", { children: e.kind }),
 		/* @__PURE__ */ u("td", { children: e.receptacle }),
 		/* @__PURE__ */ u("td", { children: e.state }),
-		/* @__PURE__ */ d("td", { children: [/* @__PURE__ */ u(G, {
-			tone: or[e.displayClass] ?? "gray",
-			children: te[e.displayClass] ?? e.displayClass
+		/* @__PURE__ */ d("td", { children: [/* @__PURE__ */ u(K, {
+			tone: wr[e.displayClass] ?? "gray",
+			children: ee[e.displayClass] ?? e.displayClass
 		}), t && /* @__PURE__ */ d("span", {
 			style: {
 				marginLeft: 6,
-				color: V
+				color: H
 			},
 			children: [
 				"(",
@@ -13840,9 +14085,9 @@ function sr({ x: e }) {
 		})] })
 	] });
 }
-function cr({ d: e }) {
-	let t = e.adoption, n = ht(t.inventory), r = t.inventory.filter((e) => !e.outOfScope);
-	return /* @__PURE__ */ d(X, {
+function Er({ d: e }) {
+	let t = e.adoption, n = mt(t.inventory), r = t.inventory.filter((e) => !e.outOfScope);
+	return /* @__PURE__ */ d(Z, {
 		n: 2,
 		icon: "assets",
 		title: "What happens to its assets?",
@@ -13851,13 +14096,13 @@ function cr({ d: e }) {
 			/* @__PURE__ */ u("div", {
 				className: "wd-grid",
 				style: { gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" },
-				children: ee.map((e) => /* @__PURE__ */ u(q, { children: /* @__PURE__ */ u(Z, {
+				children: _.map((e) => /* @__PURE__ */ u(J, { children: /* @__PURE__ */ u(Q, {
 					value: n[e],
-					label: te[e],
-					tone: n[e] > 0 ? or[e] : void 0
+					label: ee[e],
+					tone: n[e] > 0 ? wr[e] : void 0
 				}) }, e))
 			}),
-			Mt(t.inventory) > 0 && /* @__PURE__ */ d(Y, { children: [Mt(t.inventory), " assets out of scope (not classified)"] }),
+			jt(t.inventory) > 0 && /* @__PURE__ */ d(X, { children: [jt(t.inventory), " assets out of scope (not classified)"] }),
 			/* @__PURE__ */ d("details", {
 				style: { marginTop: 14 },
 				children: [/* @__PURE__ */ d("summary", { children: [
@@ -13875,7 +14120,7 @@ function cr({ d: e }) {
 							/* @__PURE__ */ u("th", { children: "Receptacle" }),
 							/* @__PURE__ */ u("th", { children: "State" }),
 							/* @__PURE__ */ u("th", { children: "Class" })
-						] }) }), /* @__PURE__ */ u("tbody", { children: r.map((e, t) => /* @__PURE__ */ u(sr, { x: e }, `${e.path}#${e.section ?? ""}#${t}`)) })]
+						] }) }), /* @__PURE__ */ u("tbody", { children: r.map((e, t) => /* @__PURE__ */ u(Tr, { x: e }, `${e.path}#${e.section ?? ""}#${t}`)) })]
 					})
 				})]
 			}),
@@ -13890,11 +14135,11 @@ function cr({ d: e }) {
 					")"
 				]
 			}),
-			/* @__PURE__ */ u(Y, {
+			/* @__PURE__ */ u(X, {
 				style: { margin: "0 0 10px" },
 				children: "Separate from barriers: these do not block adoption, but they stop binding once adopted."
 			}),
-			t.lost.length === 0 ? /* @__PURE__ */ u(q, { children: /* @__PURE__ */ u("p", {
+			t.lost.length === 0 ? /* @__PURE__ */ u(J, { children: /* @__PURE__ */ u("p", {
 				style: {
 					margin: 0,
 					fontSize: 14
@@ -13909,7 +14154,7 @@ function cr({ d: e }) {
 						gap: 10,
 						padding: 10
 					},
-					children: t.lost.map((e, t) => /* @__PURE__ */ d(q, {
+					children: t.lost.map((e, t) => /* @__PURE__ */ d(J, {
 						style: { padding: 14 },
 						children: [
 							/* @__PURE__ */ d("div", {
@@ -13920,24 +14165,24 @@ function cr({ d: e }) {
 									alignItems: "center"
 								},
 								children: [
-									/* @__PURE__ */ u(G, {
+									/* @__PURE__ */ u(K, {
 										tone: "slate",
 										children: e.kind
 									}),
-									e.weight && /* @__PURE__ */ u(G, {
+									e.weight && /* @__PURE__ */ u(K, {
 										tone: "yellow",
 										children: e.weight
 									}),
 									/* @__PURE__ */ u("code", {
 										style: {
-											fontFamily: H,
+											fontFamily: U,
 											fontSize: 12.5
 										},
 										children: e.path
 									}),
 									e.section && /* @__PURE__ */ u("span", {
 										style: {
-											color: V,
+											color: H,
 											fontSize: 12.5
 										},
 										children: e.section
@@ -13954,7 +14199,7 @@ function cr({ d: e }) {
 							e.notes.length > 0 && /* @__PURE__ */ u("ul", {
 								style: {
 									fontSize: 12.5,
-									color: V,
+									color: H,
 									margin: "6px 0 0",
 									paddingLeft: 18
 								},
@@ -13967,22 +14212,22 @@ function cr({ d: e }) {
 		]
 	});
 }
-function lr() {
+function Dr() {
 	try {
 		return i();
 	} catch {
 		return null;
 	}
 }
-function ur() {
+function Or() {
 	try {
 		return typeof window < "u" ? window.localStorage : null;
 	} catch {
 		return null;
 	}
 }
-function dr() {
-	let i = lr(), [o] = n(() => lt(i ? ye(i) : null, void 0, tt(ur()))), s = r(o.subscribe, o.getState, o.getState), c = e(() => {
+function kr() {
+	let i = Dr(), [o] = n(() => st(i ? _e(i) : null, void 0, et(Or()))), s = r(o.subscribe, o.getState, o.getState), c = e(() => {
 		o.refresh();
 	}, [o]);
 	return t(() => {
@@ -13996,23 +14241,25 @@ function dr() {
 		state: s
 	};
 }
-function fr() {
-	let i = lr(), [o] = n(() => wn(i ? ye(i) : null)), s = r(o.subscribe, o.getState, o.getState), c = e(() => {
-		o.refresh();
-	}, [o]);
-	a("approval", c), a("slots", c);
-	let l = s.phase === "starting" || s.phase === "waiting";
+function Ar() {
+	let i = Dr(), [o] = n(() => Vn(i ? _e(i) : null)), [s] = n(() => xn(i ? _e(i) : null)), c = r(o.subscribe, o.getState, o.getState), l = r(s.subscribe, s.getState, s.getState), u = e(() => {
+		o.refresh(), s.refresh();
+	}, [o, s]);
+	a("approval", u), a("slots", u);
+	let d = c.phase === "starting" || c.phase === "waiting" || l.phase === "starting" || l.phase === "waiting";
 	return t(() => {
-		if (!l) return;
-		let e = setInterval(c, 2e3);
+		if (!d) return;
+		let e = setInterval(u, 2e3);
 		return () => clearInterval(e);
-	}, [l, c]), {
+	}, [d, u]), {
 		live: o,
-		state: s
+		state: c,
+		picker: s,
+		pickerState: l
 	};
 }
-function Q({ tone: e, children: t }) {
-	let n = W[e];
+function $({ tone: e, children: t }) {
+	let n = G[e];
 	return /* @__PURE__ */ u("p", {
 		style: {
 			fontSize: 12.5,
@@ -14026,12 +14273,12 @@ function Q({ tone: e, children: t }) {
 		children: t
 	});
 }
-function $({ label: e, value: t, onChange: n, placeholder: r }) {
+function jr({ label: e, value: t, onChange: n, placeholder: r }) {
 	return /* @__PURE__ */ d("label", {
 		style: {
 			display: "block",
 			fontSize: 12.5,
-			color: V
+			color: H
 		},
 		children: [e, /* @__PURE__ */ u("input", {
 			value: t,
@@ -14045,26 +14292,26 @@ function $({ label: e, value: t, onChange: n, placeholder: r }) {
 				marginTop: 4,
 				padding: "6px 8px",
 				borderRadius: 8,
-				border: `1px solid ${z}`,
+				border: `1px solid ${B}`,
 				background: "var(--bg)",
-				color: B,
-				fontFamily: H,
+				color: V,
+				fontFamily: U,
 				fontSize: 12.5
 			}
 		})]
 	});
 }
-var pr = {
+var Mr = {
 	"dry-run": "Dry run (read-only: diagnose and list proposals; nothing copied)",
 	apply: "Apply treatments to the copy, then measure build and test",
 	other: "Unexpected tool action"
 };
-function mr({ p: e, state: t, live: n }) {
+function Nr({ p: e, state: t, live: n }) {
 	let r = new Map(t.proposals.map((e) => [e.id, e.kind])), i = t.deciding !== void 0;
-	return /* @__PURE__ */ d(q, {
+	return /* @__PURE__ */ d(J, {
 		style: {
 			padding: 14,
-			borderColor: W.yellow.border
+			borderColor: G.yellow.border
 		},
 		children: [
 			/* @__PURE__ */ d("div", {
@@ -14074,15 +14321,15 @@ function mr({ p: e, state: t, live: n }) {
 					flexWrap: "wrap"
 				},
 				children: [
-					/* @__PURE__ */ u(G, {
+					/* @__PURE__ */ u(K, {
 						tone: "yellow",
 						children: "Waiting for approval"
 					}),
-					/* @__PURE__ */ u(G, {
+					/* @__PURE__ */ u(K, {
 						tone: e.command.kind === "other" ? "red" : "slate",
 						children: e.approval.source === "slot-list" ? `Title: ${e.approval.title || "(none)"}` : e.approval.title || e.approval.tool || "tool"
 					}),
-					e.approval.source === "slot-list" && /* @__PURE__ */ u(G, {
+					e.approval.source === "slot-list" && /* @__PURE__ */ u(K, {
 						tone: "gray",
 						children: "from the slot list (no history row)"
 					})
@@ -14093,13 +14340,13 @@ function mr({ p: e, state: t, live: n }) {
 					fontSize: 14,
 					margin: "8px 0 0"
 				},
-				children: pr[e.command.kind]
+				children: Mr[e.command.kind]
 			}),
-			e.command.kind === "apply" && /* @__PURE__ */ u(Q, {
+			e.command.kind === "apply" && /* @__PURE__ */ u($, {
 				tone: "yellow",
 				children: "Approving runs the patient repo's own build and test scripts (and an install with scripts disabled) inside the copy."
 			}),
-			e.command.ids.length > 0 && /* @__PURE__ */ d(Y, { children: [
+			e.command.ids.length > 0 && /* @__PURE__ */ d(X, { children: [
 				"Treatments:",
 				" ",
 				e.command.ids.map((e) => r.has(e) ? `${e} (${r.get(e)})` : e).join(", ")
@@ -14108,21 +14355,21 @@ function mr({ p: e, state: t, live: n }) {
 				style: {
 					display: "block",
 					marginTop: 8,
-					fontFamily: H,
+					fontFamily: U,
 					fontSize: 12,
 					whiteSpace: "pre-wrap",
 					wordBreak: "break-all"
 				},
 				children: e.approval.input || "(no input shown)"
 			}),
-			e.approval.decidable ? !e.command.approvable && /* @__PURE__ */ d(Q, {
+			e.approval.decidable ? !e.command.approvable && /* @__PURE__ */ d($, {
 				tone: "red",
 				children: [
 					"Approve is not offered here: ",
 					e.command.reason,
 					". Reject it, or decide in the Crew chat."
 				]
-			}) : /* @__PURE__ */ d(Q, {
+			}) : /* @__PURE__ */ d($, {
 				tone: "yellow",
 				children: [
 					"Shown for information: this ",
@@ -14149,22 +14396,127 @@ function mr({ p: e, state: t, live: n }) {
 		]
 	});
 }
-function hr({ imp: e, appDir: t }) {
-	let [r, i] = n(""), a = e.state, s = dn(r), c = a.phase === "starting" || a.phase === "waiting" || a.deciding !== void 0;
+function Pr({ imp: e, appDir: t, target: n, onPick: r }) {
+	let i = e.pickerState, a = i.list, s = _n(a, n), c = i.phase === "starting" || i.phase === "waiting" || i.deciding !== void 0;
+	return /* @__PURE__ */ d("div", {
+		style: {
+			fontSize: 12.5,
+			color: H
+		},
+		children: [
+			/* @__PURE__ */ d("label", {
+				style: { display: "block" },
+				children: ["Imported projects", /* @__PURE__ */ d("select", {
+					value: s.selected,
+					disabled: s.disabled,
+					onChange: (e) => r(vn(a, e.target.value, n)),
+					style: {
+						display: "block",
+						width: "100%",
+						boxSizing: "border-box",
+						marginTop: 4,
+						padding: "6px 8px",
+						borderRadius: 8,
+						border: `1px solid ${B}`,
+						background: "var(--bg)",
+						color: V,
+						fontFamily: U,
+						fontSize: 12.5
+					},
+					children: [/* @__PURE__ */ u("option", {
+						value: "",
+						children: s.disabled ? "(none to pick)" : "Choose an imported project…"
+					}), s.options.map((e) => /* @__PURE__ */ u("option", {
+						value: e.path,
+						children: e.name
+					}, e.path))]
+				})]
+			}),
+			/* @__PURE__ */ d("div", {
+				style: {
+					display: "flex",
+					gap: 8,
+					alignItems: "center",
+					flexWrap: "wrap",
+					marginTop: 6
+				},
+				children: [/* @__PURE__ */ u(o, {
+					onClick: () => void e.picker.start(t),
+					disabled: !t || c,
+					children: a ? "Reload imported projects" : "Load imported projects"
+				}), /* @__PURE__ */ u("span", { children: t ? s.label : "Enter the Wall Doctor checkout first." })]
+			}),
+			i.pending.map((t) => /* @__PURE__ */ d(J, {
+				style: {
+					padding: 12,
+					marginTop: 10,
+					borderColor: G.yellow.border
+				},
+				children: [
+					/* @__PURE__ */ u(K, {
+						tone: "yellow",
+						children: "Listing waiting for approval (read-only)"
+					}),
+					/* @__PURE__ */ u("code", {
+						style: {
+							display: "block",
+							marginTop: 8,
+							fontFamily: U,
+							fontSize: 12,
+							wordBreak: "break-all"
+						},
+						children: t.approval.input || "(no input shown)"
+					}),
+					!t.approvable && /* @__PURE__ */ d($, {
+						tone: "red",
+						children: [
+							"Approve is not offered here: ",
+							t.reason,
+							"."
+						]
+					}),
+					/* @__PURE__ */ d("div", {
+						style: {
+							display: "flex",
+							gap: 8,
+							marginTop: 10
+						},
+						children: [/* @__PURE__ */ u(o, {
+							onClick: () => void e.picker.approve(t.key),
+							disabled: i.deciding !== void 0 || !t.approvable,
+							children: "Approve"
+						}), /* @__PURE__ */ u(o, {
+							onClick: () => void e.picker.reject(t.key),
+							disabled: i.deciding !== void 0,
+							children: "Reject"
+						})]
+					})
+				]
+			}, t.key)),
+			i.phase === "waiting" && i.pending.length === 0 && /* @__PURE__ */ u(X, { children: "Waiting for the listing command…" }),
+			i.error && /* @__PURE__ */ u($, {
+				tone: "red",
+				children: i.error
+			})
+		]
+	});
+}
+function Fr({ imp: e, appDir: t }) {
+	let [r, i] = n(""), a = e.state, s = kn(r), c = a.phase === "starting" || a.phase === "waiting" || a.deciding !== void 0;
 	return /* @__PURE__ */ d("div", {
 		style: {
 			padding: 10,
 			borderRadius: 8,
-			border: `1px dashed ${z}`
+			border: `1px dashed ${B}`
 		},
 		children: [
-			/* @__PURE__ */ u($, {
+			/* @__PURE__ */ u(jr, {
 				label: "Or import a repository by URL (shallow clone into Wall Doctor's imports area; the clone is only read)",
 				placeholder: "https://github.com/owner/repo",
 				value: r,
 				onChange: i
 			}),
-			r && !s.ok && /* @__PURE__ */ u(Q, {
+			r && !s.ok && /* @__PURE__ */ u($, {
 				tone: "red",
 				children: s.error
 			}),
@@ -14176,14 +14528,14 @@ function hr({ imp: e, appDir: t }) {
 					children: "Import from URL"
 				})
 			}),
-			a.pending.map((t) => /* @__PURE__ */ d(q, {
+			a.pending.map((t) => /* @__PURE__ */ d(J, {
 				style: {
 					padding: 12,
 					marginTop: 10,
-					borderColor: W.yellow.border
+					borderColor: G.yellow.border
 				},
 				children: [
-					/* @__PURE__ */ u(G, {
+					/* @__PURE__ */ u(K, {
 						tone: "yellow",
 						children: "Import waiting for approval"
 					}),
@@ -14191,13 +14543,13 @@ function hr({ imp: e, appDir: t }) {
 						style: {
 							display: "block",
 							marginTop: 8,
-							fontFamily: H,
+							fontFamily: U,
 							fontSize: 12,
 							wordBreak: "break-all"
 						},
 						children: t.approval.input || "(no input shown)"
 					}),
-					!t.approvable && /* @__PURE__ */ d(Q, {
+					!t.approvable && /* @__PURE__ */ d($, {
 						tone: "red",
 						children: [
 							"Approve is not offered here: ",
@@ -14223,8 +14575,8 @@ function hr({ imp: e, appDir: t }) {
 					})
 				]
 			}, t.key)),
-			a.phase === "waiting" && a.pending.length === 0 && !a.relayed && /* @__PURE__ */ u(Y, { children: "Waiting for the import command…" }),
-			a.phase === "imported" && a.imported && /* @__PURE__ */ d(Q, {
+			a.phase === "waiting" && a.pending.length === 0 && !a.relayed && /* @__PURE__ */ u(X, { children: "Waiting for the import command…" }),
+			a.phase === "imported" && a.imported && /* @__PURE__ */ d($, {
 				tone: "green",
 				children: [
 					"Imported ",
@@ -14234,7 +14586,7 @@ function hr({ imp: e, appDir: t }) {
 					". It is now the patient repo below."
 				]
 			}),
-			a.relayed && !a.imported && /* @__PURE__ */ d(Q, {
+			a.relayed && !a.imported && /* @__PURE__ */ d($, {
 				tone: "yellow",
 				children: [
 					"The agent reported ",
@@ -14242,15 +14594,15 @@ function hr({ imp: e, appDir: t }) {
 					", but not from the command's own output, so it was not used. Check it and enter it as the patient repo yourself."
 				]
 			}),
-			a.error && /* @__PURE__ */ u(Q, {
+			a.error && /* @__PURE__ */ u($, {
 				tone: "red",
 				children: a.error
 			})
 		]
 	});
 }
-function gr({ state: e, live: r, imp: i }) {
-	let [a] = n(() => rt(ur())), [s, c] = n(() => e.config ?? a.load() ?? {
+function Ir({ state: e, live: r, imp: i }) {
+	let [a] = n(() => nt(Or())), [s, c] = n(() => e.config ?? a.load() ?? {
 		appDir: "",
 		target: "",
 		copyDir: ""
@@ -14260,20 +14612,20 @@ function gr({ state: e, live: r, imp: i }) {
 	}, [a, s]);
 	let [l, f] = n(e.config);
 	e.config !== l && (f(e.config), e.config && c(e.config));
-	let p = i?.live;
+	let p = i?.live, m = i?.picker;
 	t(() => {
 		if (!p) return;
 		let e = p.getState().imported?.path;
 		return p.subscribe(() => {
-			let t = p.getState().imported?.path;
-			t && t !== e && (e = t, c((e) => ({
+			let t = p.getState(), n = t.imported?.path;
+			n && n !== e && (e = n, c((e) => ({
 				...e,
-				target: t
-			})));
+				target: n
+			})), t.list ? m?.adopt(t.list) : t.appDir && m?.start(t.appDir));
 		});
-	}, [p]);
-	let m = S(s), h = s.appDir && s.target && s.copyDir, g = Je[Ft(e).status];
-	return /* @__PURE__ */ d(q, {
+	}, [p, m]);
+	let h = Se(s), g = s.appDir && s.target && s.copyDir, _ = qe[Pt(e).status];
+	return /* @__PURE__ */ d(J, {
 		style: { marginTop: 14 },
 		children: [
 			/* @__PURE__ */ d("div", {
@@ -14284,20 +14636,20 @@ function gr({ state: e, live: r, imp: i }) {
 					flexWrap: "wrap"
 				},
 				children: [
-					/* @__PURE__ */ u(G, {
+					/* @__PURE__ */ u(K, {
 						tone: "green",
 						children: "Gateway connected"
 					}),
-					/* @__PURE__ */ u(G, {
-						tone: g.tone,
-						children: g.label
+					/* @__PURE__ */ u(K, {
+						tone: _.tone,
+						children: _.label
 					}),
-					/* @__PURE__ */ u(J, { children: "Live treatment (Kiro Crew)" })
+					/* @__PURE__ */ u(Y, { children: "Live treatment (Kiro Crew)" })
 				]
 			}),
-			/* @__PURE__ */ d(Y, { children: [
+			/* @__PURE__ */ d(X, { children: [
 				"Starts a session run by the ",
-				Ft(e).operator,
+				Pt(e).operator,
 				". It diagnoses the patient read-only, prints the adoption diagnosis, and proposes treatments. Every command it wants to run waits here for your decision. Approved treatments run only in the copy directory. The Gateway approval mode must be interactive; this page does not change it."
 			] }),
 			/* @__PURE__ */ d("div", {
@@ -14307,7 +14659,7 @@ function gr({ state: e, live: r, imp: i }) {
 					marginTop: 12
 				},
 				children: [
-					/* @__PURE__ */ u($, {
+					/* @__PURE__ */ u(jr, {
 						label: "Wall Doctor checkout on the Crew host",
 						placeholder: "/path/to/kiro-crew-aidlc-wall-doctor",
 						value: s.appDir,
@@ -14316,7 +14668,7 @@ function gr({ state: e, live: r, imp: i }) {
 							appDir: e
 						})
 					}),
-					/* @__PURE__ */ u($, {
+					/* @__PURE__ */ u(jr, {
 						label: "Patient repo (read-only, never modified)",
 						placeholder: "/path/to/dead-memo-cli",
 						value: s.target,
@@ -14325,11 +14677,20 @@ function gr({ state: e, live: r, imp: i }) {
 							target: e
 						})
 					}),
-					i && /* @__PURE__ */ u(hr, {
+					i && /* @__PURE__ */ u(Pr, {
+						imp: i,
+						appDir: s.appDir,
+						target: s.target,
+						onPick: (e) => c((t) => ({
+							...t,
+							target: e
+						}))
+					}),
+					i && /* @__PURE__ */ u(Fr, {
 						imp: i,
 						appDir: s.appDir
 					}),
-					/* @__PURE__ */ u($, {
+					/* @__PURE__ */ u(jr, {
 						label: "Copy directory (empty or new; treatments run only here)",
 						placeholder: "/tmp/wall-doctor-dead-memo-cli-copy",
 						value: s.copyDir,
@@ -14340,17 +14701,17 @@ function gr({ state: e, live: r, imp: i }) {
 					})
 				]
 			}),
-			h && m.length > 0 && /* @__PURE__ */ u(Q, {
+			g && h.length > 0 && /* @__PURE__ */ u($, {
 				tone: "red",
-				children: m.join(". ")
+				children: h.join(". ")
 			}),
 			/* @__PURE__ */ d("div", {
 				style: { marginTop: 12 },
 				children: [/* @__PURE__ */ u(o, {
 					onClick: () => void r.start(s),
-					disabled: !h || m.length > 0 || e.phase !== "idle",
+					disabled: !g || h.length > 0 || e.phase !== "idle",
 					children: e.phase === "starting" ? "Starting…" : "Start diagnostician session"
-				}), e.phase === "active" && /* @__PURE__ */ u(Y, {
+				}), e.phase === "active" && /* @__PURE__ */ u(X, {
 					style: {
 						display: "inline",
 						marginLeft: 10
@@ -14358,9 +14719,9 @@ function gr({ state: e, live: r, imp: i }) {
 					children: "One session per live entry: Discard it to start another."
 				})]
 			}),
-			e.slot && /* @__PURE__ */ d(Y, {
+			e.slot && /* @__PURE__ */ d(X, {
 				style: {
-					fontFamily: H,
+					fontFamily: U,
 					fontSize: 12
 				},
 				children: [
@@ -14370,11 +14731,11 @@ function gr({ state: e, live: r, imp: i }) {
 					e.stats ? ` · last read: ${e.stats.rows} rows, ${e.stats.permissionRows} approval rows (${e.stats.pendingRows} open)` : ""
 				]
 			}),
-			e.error && /* @__PURE__ */ u(Q, {
+			e.error && /* @__PURE__ */ u($, {
 				tone: "red",
 				children: e.error
 			}),
-			e.unboundResults > 0 && /* @__PURE__ */ d(Q, {
+			e.unboundResults > 0 && /* @__PURE__ */ d($, {
 				tone: "red",
 				children: [e.unboundResults, " treatment result(s) appeared that no approval on this page explains. They are not shown as live. Check that the Gateway approval mode is interactive."]
 			}),
@@ -14384,14 +14745,14 @@ function gr({ state: e, live: r, imp: i }) {
 					gap: 10,
 					marginTop: 14
 				},
-				children: [/* @__PURE__ */ d(J, { children: [
+				children: [/* @__PURE__ */ d(Y, { children: [
 					"Pending approvals (",
 					e.pending.length,
 					")"
-				] }), e.pending.length === 0 ? /* @__PURE__ */ u(Y, {
+				] }), e.pending.length === 0 ? /* @__PURE__ */ u(X, {
 					style: { marginTop: 0 },
 					children: "Nothing is waiting. The agent may still be working."
-				}) : e.pending.map((t) => /* @__PURE__ */ u(mr, {
+				}) : e.pending.map((t) => /* @__PURE__ */ u(Nr, {
 					p: t,
 					state: e,
 					live: r
@@ -14399,7 +14760,7 @@ function gr({ state: e, live: r, imp: i }) {
 			}),
 			e.decisions.length > 0 && /* @__PURE__ */ d("div", {
 				style: { marginTop: 14 },
-				children: [/* @__PURE__ */ d(J, { children: [
+				children: [/* @__PURE__ */ d(Y, { children: [
 					"Decisions sent (",
 					e.decisions.length,
 					")"
@@ -14411,7 +14772,7 @@ function gr({ state: e, live: r, imp: i }) {
 					},
 					children: e.decisions.map((e) => /* @__PURE__ */ d("li", { children: [
 						/* @__PURE__ */ u("span", {
-							style: { color: e.decision === "approved" ? W.green.fg : W.red.fg },
+							style: { color: e.decision === "approved" ? G.green.fg : G.red.fg },
 							children: e.decision
 						}),
 						" ",
@@ -14419,7 +14780,7 @@ function gr({ state: e, live: r, imp: i }) {
 						e.ids.length > 0 ? ` ${e.ids.join(",")}` : "",
 						" ",
 						/* @__PURE__ */ u("span", {
-							style: { color: V },
+							style: { color: H },
 							children: e.at
 						})
 					] }, e.key))
@@ -14428,19 +14789,19 @@ function gr({ state: e, live: r, imp: i }) {
 		]
 	});
 }
-function _r({ d: e, reason: t }) {
+function Lr({ d: e, reason: t }) {
 	let [r, i] = n({}), a = e.treatment?.proposals ?? [];
-	return /* @__PURE__ */ d(q, {
+	return /* @__PURE__ */ d(J, {
 		style: {
 			marginTop: 14,
 			borderStyle: "dashed"
 		},
 		children: [
-			/* @__PURE__ */ u(G, {
+			/* @__PURE__ */ u(K, {
 				tone: "gray",
 				children: "Local display (Gateway not connected)"
 			}),
-			/* @__PURE__ */ d(Y, { children: ["Approve and Reject here only change this page. Nothing is sent and nothing runs. Section 4 shows the recorded result.", t ? ` Reason: ${t}` : ""] }),
+			/* @__PURE__ */ d(X, { children: ["Approve and Reject here only change this page. Nothing is sent and nothing runs. Section 4 shows the recorded result.", t ? ` Reason: ${t}` : ""] }),
 			a.map((e) => /* @__PURE__ */ d("div", {
 				style: {
 					display: "flex",
@@ -14450,7 +14811,7 @@ function _r({ d: e, reason: t }) {
 					marginTop: 10
 				},
 				children: [
-					/* @__PURE__ */ u(G, {
+					/* @__PURE__ */ u(K, {
 						tone: "slate",
 						children: e.id
 					}),
@@ -14477,7 +14838,7 @@ function _r({ d: e, reason: t }) {
 					r[e.id] && /* @__PURE__ */ d("span", {
 						style: {
 							fontSize: 12.5,
-							color: V
+							color: H
 						},
 						children: [r[e.id], " (local only, not run)"]
 					})
@@ -14486,38 +14847,38 @@ function _r({ d: e, reason: t }) {
 		]
 	});
 }
-function vr({ lt: e }) {
+function Rr({ lt: e }) {
 	let t = e.state;
-	return t.connection === "checking" ? /* @__PURE__ */ u(Y, {
+	return t.connection === "checking" ? /* @__PURE__ */ u(X, {
 		style: { marginTop: 14 },
 		children: "Checking the Gateway…"
-	}) : t.connection === "unavailable" ? /* @__PURE__ */ d(q, {
+	}) : t.connection === "unavailable" ? /* @__PURE__ */ d(J, {
 		style: {
 			marginTop: 14,
 			borderStyle: "dashed"
 		},
-		children: [/* @__PURE__ */ u(G, {
+		children: [/* @__PURE__ */ u(K, {
 			tone: "gray",
 			children: "Gateway not connected"
-		}), /* @__PURE__ */ d(Y, { children: ["A live session needs the Kiro Crew Gateway. Nothing is sent and nothing runs.", t.connectionError ? ` Reason: ${t.connectionError}` : ""] })]
-	}) : /* @__PURE__ */ u(gr, {
+		}), /* @__PURE__ */ d(X, { children: ["A live session needs the Kiro Crew Gateway. Nothing is sent and nothing runs.", t.connectionError ? ` Reason: ${t.connectionError}` : ""] })]
+	}) : /* @__PURE__ */ u(Ir, {
 		state: t,
 		live: e.live,
 		imp: e.imp
 	});
 }
-function yr({ d: e, lt: t }) {
+function zr({ d: e, lt: t }) {
 	let n = e.treatment;
-	return /* @__PURE__ */ d(X, {
+	return /* @__PURE__ */ d(Z, {
 		n: 3,
 		icon: "try",
 		title: "What can be tried?",
 		hint: "Treatments that try to remove barriers. Shown only where a treatment record exists.",
 		children: [
-			n ? /* @__PURE__ */ u(q, { children: n.proposals.map((e, t) => /* @__PURE__ */ d("div", {
+			n ? /* @__PURE__ */ u(J, { children: n.proposals.map((e, t) => /* @__PURE__ */ d("div", {
 				style: {
 					padding: "10px 0",
-					borderTop: t ? `1px solid ${z}` : "none"
+					borderTop: t ? `1px solid ${B}` : "none"
 				},
 				children: [/* @__PURE__ */ d("p", {
 					style: {
@@ -14525,34 +14886,34 @@ function yr({ d: e, lt: t }) {
 						margin: 0
 					},
 					children: [
-						/* @__PURE__ */ u(G, {
+						/* @__PURE__ */ u(K, {
 							tone: "slate",
-							title: Vn(e.id, e.name),
+							title: ar(e.id, e.name),
 							children: e.id
 						}),
 						" ",
 						/* @__PURE__ */ u("strong", { children: e.name })
 					]
-				}), /* @__PURE__ */ u(Y, { children: e.detail })]
-			}, e.id)) }) : /* @__PURE__ */ d(q, { children: [/* @__PURE__ */ u("p", {
+				}), /* @__PURE__ */ u(X, { children: e.detail })]
+			}, e.id)) }) : /* @__PURE__ */ d(J, { children: [/* @__PURE__ */ u("p", {
 				style: {
 					margin: 0,
 					fontSize: 14
 				},
 				children: "No treatment record for this dataset."
-			}), /* @__PURE__ */ u(Y, { children: "No proposals are shown because none were produced." })] }),
-			n && t?.state.connection === "unavailable" && /* @__PURE__ */ u(_r, {
+			}), /* @__PURE__ */ u(X, { children: "No proposals are shown because none were produced." })] }),
+			n && t?.state.connection === "unavailable" && /* @__PURE__ */ u(Lr, {
 				d: e,
 				reason: t.state.connectionError
 			}),
-			t?.state.connection === "connected" && /* @__PURE__ */ u(Y, {
+			t?.state.connection === "connected" && /* @__PURE__ */ u(X, {
 				style: { marginTop: 10 },
 				children: "To run a live session on a patient of your choice, open the Live session entry in the dataset switcher. This built-in example stays as recorded."
 			})
 		]
 	});
 }
-function br() {
+function Br() {
 	return /* @__PURE__ */ d("div", {
 		"data-testid": "trust-legend",
 		role: "note",
@@ -14562,20 +14923,20 @@ function br() {
 			gap: 6,
 			marginBottom: 14,
 			padding: "10px 12px",
-			border: `1px solid ${z}`,
+			border: `1px solid ${B}`,
 			borderRadius: 10,
 			fontSize: 12.5
 		},
-		children: [ut.map((e) => /* @__PURE__ */ d("div", {
+		children: [lt.map((e) => /* @__PURE__ */ d("div", {
 			style: {
 				display: "flex",
 				gap: 10,
 				alignItems: "center",
 				flexWrap: "wrap"
 			},
-			children: [/* @__PURE__ */ u(K, { trust: e }), /* @__PURE__ */ u("span", {
-				style: { color: V },
-				children: A[e].meaning
+			children: [/* @__PURE__ */ u(q, { trust: e }), /* @__PURE__ */ u("span", {
+				style: { color: H },
+				children: j[e].meaning
 			})]
 		}, e)), /* @__PURE__ */ d("div", {
 			style: {
@@ -14584,51 +14945,51 @@ function br() {
 				alignItems: "center",
 				flexWrap: "wrap"
 			},
-			children: [/* @__PURE__ */ u(xr, {}), /* @__PURE__ */ u("span", {
-				style: { color: V },
-				children: M.meaning
+			children: [/* @__PURE__ */ u(Vr, {}), /* @__PURE__ */ u("span", {
+				style: { color: H },
+				children: N.meaning
 			})]
 		})]
 	});
 }
-function xr() {
+function Vr() {
 	return /* @__PURE__ */ u("span", {
 		"data-source": "reference",
-		title: M.meaning,
+		title: N.meaning,
 		style: {
 			fontSize: 12,
 			fontWeight: 600,
-			color: V
+			color: H
 		},
-		children: M.label
+		children: N.label
 	});
 }
-function Sr({ source: e }) {
-	return e === "reference" ? /* @__PURE__ */ u(xr, {}) : /* @__PURE__ */ u(K, { trust: e });
+function Hr({ source: e }) {
+	return e === "reference" ? /* @__PURE__ */ u(Vr, {}) : /* @__PURE__ */ u(q, { trust: e });
 }
-function Cr({ row: e }) {
+function Ur({ row: e }) {
 	if (!e.direction) return /* @__PURE__ */ u("span", {
-		style: { color: V },
+		style: { color: H },
 		children: e.delta
 	});
-	let t = W[xt[e.direction]];
+	let t = G[bt[e.direction]];
 	return /* @__PURE__ */ d("span", {
 		"data-direction": e.direction,
 		style: { color: t.fg },
 		children: [
 			/* @__PURE__ */ d("span", {
 				"aria-hidden": "true",
-				children: [Ct[e.direction], " "]
+				children: [St[e.direction], " "]
 			}),
 			e.delta && /* @__PURE__ */ d("span", {
 				className: "wd-num",
 				children: [e.delta, " "]
 			}),
-			St[e.direction]
+			xt[e.direction]
 		]
 	});
 }
-function wr({ rows: e }) {
+function Wr({ rows: e }) {
 	return /* @__PURE__ */ u("div", {
 		className: "wd-scroll",
 		style: { maxHeight: "none" },
@@ -14663,13 +15024,13 @@ function wr({ rows: e }) {
 					scope: "col",
 					children: "Where the values come from"
 				})
-			] }) }), /* @__PURE__ */ u("tbody", { children: Tt.flatMap((t) => {
+			] }) }), /* @__PURE__ */ u("tbody", { children: wt.flatMap((t) => {
 				let n = e.filter((e) => e.group === t);
 				return n.length === 0 ? [] : [/* @__PURE__ */ u("tr", {
 					className: "wd-group",
 					children: /* @__PURE__ */ u("td", {
 						colSpan: 6,
-						children: Et[t]
+						children: Tt[t]
 					})
 				}, `g-${t}`), ...n.map((e) => /* @__PURE__ */ d("tr", {
 					"data-source": e.source,
@@ -14678,10 +15039,10 @@ function wr({ rows: e }) {
 							scope: "row",
 							children: e.metric
 						}),
-						/* @__PURE__ */ u("td", { children: /* @__PURE__ */ u(Sr, { source: e.source }) }),
+						/* @__PURE__ */ u("td", { children: /* @__PURE__ */ u(Hr, { source: e.source }) }),
 						/* @__PURE__ */ u("td", {
 							className: "wd-n",
-							style: { color: V },
+							style: { color: H },
 							children: e.before
 						}),
 						/* @__PURE__ */ u("td", {
@@ -14691,13 +15052,13 @@ function wr({ rows: e }) {
 						}),
 						/* @__PURE__ */ u("td", {
 							className: "wd-n",
-							children: /* @__PURE__ */ u(Cr, { row: e })
+							children: /* @__PURE__ */ u(Ur, { row: e })
 						}),
 						/* @__PURE__ */ u("td", {
 							style: {
-								fontFamily: H,
+								fontFamily: U,
 								fontSize: 12,
-								color: V
+								color: H
 							},
 							children: e.provenance
 						})
@@ -14707,12 +15068,12 @@ function wr({ rows: e }) {
 		})
 	});
 }
-function Tr({ r: e }) {
+function Gr({ r: e }) {
 	let t = e.result;
-	return /* @__PURE__ */ d(q, {
+	return /* @__PURE__ */ d(J, {
 		style: {
 			marginBottom: 14,
-			borderColor: W.green.border
+			borderColor: G.green.border
 		},
 		children: [/* @__PURE__ */ d("div", {
 			style: {
@@ -14721,19 +15082,19 @@ function Tr({ r: e }) {
 				alignItems: "center",
 				flexWrap: "wrap"
 			},
-			children: [/* @__PURE__ */ u(K, { trust: "live" }), /* @__PURE__ */ u(G, {
+			children: [/* @__PURE__ */ u(q, { trust: "live" }), /* @__PURE__ */ u(K, {
 				tone: t.revivalVerified ? "green" : "red",
 				symbol: t.revivalVerified ? "✓" : "✕",
 				children: t.revivalVerified ? "Build + test pass in the treated copy" : "Not verified: build or test did not exit 0"
 			})]
-		}), /* @__PURE__ */ d(Y, { children: [
+		}), /* @__PURE__ */ d(X, { children: [
 			"Measured by the run you approved on this page: treatments",
 			" ",
 			t.applied.join(", "),
 			" applied in",
 			" ",
 			/* @__PURE__ */ u("code", {
-				style: { fontFamily: H },
+				style: { fontFamily: U },
 				children: t.copyDir
 			}),
 			t.generatedAt ? ` at ${t.generatedAt}` : "",
@@ -14741,34 +15102,34 @@ function Tr({ r: e }) {
 		] })]
 	});
 }
-function Er({ r: e }) {
+function Kr({ r: e }) {
 	let t = e.result;
-	return /* @__PURE__ */ d(q, {
+	return /* @__PURE__ */ d(J, {
 		style: {
 			marginBottom: 14,
 			borderStyle: "dashed",
 			background: "transparent",
 			boxShadow: "none"
 		},
-		children: [/* @__PURE__ */ u(K, { trust: "relayed" }), /* @__PURE__ */ d(Y, { children: [
+		children: [/* @__PURE__ */ u(q, { trust: "relayed" }), /* @__PURE__ */ d(X, { children: [
 			"The agent's reply contains a result line for the run you approved (",
 			t.applied.join(", ") || "no treatments applied",
 			"), but the command's own output was not found in the session history. Its values are not shown here because nothing measured them. Check the session transcript."
 		] })]
 	});
 }
-function Dr({ d: e, live: t, relayed: n }) {
-	let r = e.treatment, i = r?.after, a = Ot(e, t, n);
-	return /* @__PURE__ */ d(X, {
+function qr({ d: e, live: t, relayed: n }) {
+	let r = e.treatment, i = r?.after, a = Dt(e, t, n);
+	return /* @__PURE__ */ d(Z, {
 		n: 4,
 		icon: "result",
 		title: "Did it work?",
 		hint: "Before | After | Δ for each value, with its source. ▲ improved, ▼ worse, ◆ changed with no clear direction, = unchanged.",
 		children: [
-			/* @__PURE__ */ u(br, {}),
-			t && /* @__PURE__ */ u(Tr, { r: t }),
-			!t && n && /* @__PURE__ */ u(Er, { r: n }),
-			!r || !i ? /* @__PURE__ */ u(q, {
+			/* @__PURE__ */ u(Br, {}),
+			t && /* @__PURE__ */ u(Gr, { r: t }),
+			!t && n && /* @__PURE__ */ u(Kr, { r: n }),
+			!r || !i ? /* @__PURE__ */ u(J, {
 				style: { marginBottom: 14 },
 				children: /* @__PURE__ */ u("p", {
 					style: {
@@ -14777,7 +15138,7 @@ function Dr({ d: e, live: t, relayed: n }) {
 					},
 					children: "No measurement: this dataset has no treatment record."
 				})
-			}) : /* @__PURE__ */ d(q, {
+			}) : /* @__PURE__ */ d(J, {
 				style: { marginBottom: 14 },
 				children: [
 					/* @__PURE__ */ d("div", {
@@ -14788,8 +15149,8 @@ function Dr({ d: e, live: t, relayed: n }) {
 							flexWrap: "wrap"
 						},
 						children: [
-							/* @__PURE__ */ u(K, { trust: "recorded" }),
-							/* @__PURE__ */ u(G, {
+							/* @__PURE__ */ u(q, { trust: "recorded" }),
+							/* @__PURE__ */ u(K, {
 								tone: r.revival.verified ? "green" : "red",
 								symbol: r.revival.verified ? "✓" : "✕",
 								children: r.revival.verified ? "Build + test pass (verified)" : "Not verified"
@@ -14797,13 +15158,13 @@ function Dr({ d: e, live: t, relayed: n }) {
 							i.build.after === 0 && i.test.after === 0 && /* @__PURE__ */ u("span", {
 								style: {
 									fontSize: 13,
-									color: V
+									color: H
 								},
 								children: "Legacy revival check: build and test both exit 0 on the treated copy."
 							})
 						]
 					}),
-					/* @__PURE__ */ u(Y, { children: r.revival.note }),
+					/* @__PURE__ */ u(X, { children: r.revival.note }),
 					/* @__PURE__ */ u("p", {
 						"data-testid": "legacy-caveat",
 						style: {
@@ -14811,25 +15172,25 @@ function Dr({ d: e, live: t, relayed: n }) {
 							margin: "10px 0 0",
 							padding: "6px 10px",
 							borderRadius: 8,
-							background: W.slate.bg,
-							border: `1px solid ${W.slate.border}`,
-							color: W.slate.fg
+							background: G.slate.bg,
+							border: `1px solid ${G.slate.border}`,
+							color: G.slate.fg
 						},
 						children: "This record was measured under the earlier (legacy axis-score) premise. It does not verify the adoption verdict above, which remains a static, provisional evaluation."
 					})
 				]
 			}),
-			a.length > 0 && /* @__PURE__ */ u(wr, { rows: a }),
-			r && i && /* @__PURE__ */ u(Y, { children: "Inside the treatment record, the build and test exit codes and, when shown, the adoption barrier counts are pairs from the same run (pristine copy → treated copy). Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better." })
+			a.length > 0 && /* @__PURE__ */ u(Wr, { rows: a }),
+			r && i && /* @__PURE__ */ u(X, { children: "Inside the treatment record, the build and test exit codes and, when shown, the adoption barrier counts are pairs from the same run (pristine copy → treated copy). Barrier counts come from re-running the static diagnosis on the treated copy: they are provisional, and AI-DLC itself was not run. A kind is listed when it is non-zero on either side, and a lower count is better. A barrier that needs a human decision (such as C3) can also drop, because the tech.md rewrite removed the lines it pointed at. That is a static result, not a decision someone made: the treatment report lists the superseded and deleted lines to review. The legacy rows compare the current untreated diagnosis with the recorded outcome. Axes not listed were not re-measured. Exit codes: 0 is success, so a lower code is better." })
 		]
 	});
 }
-function Or({ axis: e, score: t }) {
-	let n = jt(t), r = m[e];
-	return /* @__PURE__ */ d(q, {
+function Jr({ axis: e, score: t }) {
+	let n = At(t), r = m[e];
+	return /* @__PURE__ */ d(J, {
 		style: { padding: 14 },
 		children: [
-			/* @__PURE__ */ d(J, { children: [r, /* @__PURE__ */ d("span", {
+			/* @__PURE__ */ d(Y, { children: [r, /* @__PURE__ */ d("span", {
 				style: {
 					textTransform: "none",
 					letterSpacing: 0
@@ -14846,7 +15207,7 @@ function Or({ axis: e, score: t }) {
 			}),
 			/* @__PURE__ */ u("div", {
 				role: "img",
-				"aria-label": At(r, t),
+				"aria-label": kt(r, t),
 				style: {
 					height: 6,
 					borderRadius: 999,
@@ -14857,18 +15218,18 @@ function Or({ axis: e, score: t }) {
 				children: /* @__PURE__ */ u("div", { style: {
 					width: `${t ?? 0}%`,
 					height: "100%",
-					background: Gn[n === "green" || n === "yellow" || n === "red" ? n : "gray"]
+					background: lr[n === "green" || n === "yellow" || n === "red" ? n : "gray"]
 				} })
 			}),
-			t === null && /* @__PURE__ */ u(Y, {
+			t === null && /* @__PURE__ */ u(X, {
 				style: { fontSize: 12 },
-				children: Hn
+				children: or
 			})
 		]
 	});
 }
-function kr({ d: e }) {
-	return /* @__PURE__ */ d(X, {
+function Yr({ d: e }) {
+	return /* @__PURE__ */ d(Z, {
 		n: 5,
 		icon: "ref",
 		title: "Reference: legacy scores",
@@ -14877,12 +15238,12 @@ function kr({ d: e }) {
 			/* @__PURE__ */ u("div", {
 				className: "wd-grid",
 				style: { gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" },
-				children: p.map((t) => /* @__PURE__ */ u(Or, {
+				children: p.map((t) => /* @__PURE__ */ u(Jr, {
 					axis: t,
 					score: e.scores[t]
 				}, t))
 			}),
-			/* @__PURE__ */ d(q, {
+			/* @__PURE__ */ d(J, {
 				style: { marginTop: 14 },
 				children: [/* @__PURE__ */ d("div", {
 					style: {
@@ -14892,35 +15253,35 @@ function kr({ d: e }) {
 					},
 					children: [
 						/* @__PURE__ */ d("div", { children: [
-							/* @__PURE__ */ u(J, { children: "Legacy verdict" }),
-							/* @__PURE__ */ u(G, {
+							/* @__PURE__ */ u(Y, { children: "Legacy verdict" }),
+							/* @__PURE__ */ u(K, {
 								tone: "gray",
 								children: e.verdict
 							}),
-							e.migrationDifficulty && /* @__PURE__ */ d(Y, { children: ["Migration difficulty: ", e.migrationDifficulty] })
+							e.migrationDifficulty && /* @__PURE__ */ d(X, { children: ["Migration difficulty: ", e.migrationDifficulty] })
 						] }),
-						/* @__PURE__ */ u(Z, {
+						/* @__PURE__ */ u(Q, {
 							value: e.counts.death,
 							label: "death cause"
 						}),
-						/* @__PURE__ */ u(Z, {
+						/* @__PURE__ */ u(Q, {
 							value: e.counts.sign,
 							label: "sign"
 						}),
-						/* @__PURE__ */ u(Z, {
+						/* @__PURE__ */ u(Q, {
 							value: e.counts.info,
 							label: "info"
 						}),
-						/* @__PURE__ */ u(Z, {
+						/* @__PURE__ */ u(Q, {
 							value: e.counts.noMaterial,
 							label: "no material"
 						})
 					]
-				}), /* @__PURE__ */ d(Y, { children: ["Duplicates excluded from scores: ", e.excluded] })]
+				}), /* @__PURE__ */ d(X, { children: ["Duplicates excluded from scores: ", e.excluded] })]
 			}),
-			e.notes && /* @__PURE__ */ d(q, {
+			e.notes && /* @__PURE__ */ d(J, {
 				style: { marginTop: 14 },
-				children: [/* @__PURE__ */ u(J, { children: "Notes" }), e.notes.map((e) => /* @__PURE__ */ u("p", {
+				children: [/* @__PURE__ */ u(Y, { children: "Notes" }), e.notes.map((e) => /* @__PURE__ */ u("p", {
 					style: {
 						fontSize: 13,
 						margin: "4px 0"
@@ -14946,41 +15307,41 @@ function kr({ d: e }) {
 						lineHeight: 1.6
 					},
 					children: [
-						/* @__PURE__ */ u(J, { children: "Auxiliary (not barriers)" }),
+						/* @__PURE__ */ u(Y, { children: "Auxiliary (not barriers)" }),
 						/* @__PURE__ */ u("ul", {
 							style: { paddingLeft: 18 },
 							children: e.adoption.auxiliary.map((e, t) => /* @__PURE__ */ d("li", { children: [
 								/* @__PURE__ */ u("strong", {
-									title: R(e.id),
+									title: ir(e.id),
 									children: e.id
 								}),
 								" ",
 								e.title,
 								" ",
 								/* @__PURE__ */ d("span", {
-									style: { color: V },
+									style: { color: H },
 									children: ["— ", e.note]
 								})
 							] }, t))
 						}),
-						/* @__PURE__ */ u(J, { children: "Kiro follow-up (separate from adoption)" }),
+						/* @__PURE__ */ u(Y, { children: "Kiro follow-up (separate from adoption)" }),
 						/* @__PURE__ */ u("ul", {
 							style: { paddingLeft: 18 },
 							children: e.adoption.kiroFollow.map((e, t) => /* @__PURE__ */ d("li", { children: [
 								/* @__PURE__ */ u("strong", {
-									title: R(e.id),
+									title: ir(e.id),
 									children: e.id
 								}),
 								" ",
 								e.title,
 								" ",
 								/* @__PURE__ */ d("span", {
-									style: { color: V },
+									style: { color: H },
 									children: ["— ", e.note]
 								})
 							] }, t))
 						}),
-						/* @__PURE__ */ u(J, { children: "Construction phase notes (build/test not run)" }),
+						/* @__PURE__ */ u(Y, { children: "Construction phase notes (build/test not run)" }),
 						/* @__PURE__ */ u("ul", {
 							style: { paddingLeft: 18 },
 							children: e.adoption.construction.notes.map((e) => /* @__PURE__ */ u("li", { children: e }, e))
@@ -14991,7 +15352,7 @@ function kr({ d: e }) {
 		]
 	});
 }
-function Ar({ onDiscard: e }) {
+function Xr({ onDiscard: e }) {
 	let [t, r] = n(!1);
 	return t ? /* @__PURE__ */ d("div", {
 		role: "group",
@@ -15023,7 +15384,7 @@ function Ar({ onDiscard: e }) {
 		children: "Discard live result"
 	});
 }
-function jr({ v: e }) {
+function Zr({ v: e }) {
 	return /* @__PURE__ */ d("span", {
 		"data-testid": "live-chip",
 		style: {
@@ -15032,9 +15393,9 @@ function jr({ v: e }) {
 			gap: 6,
 			padding: "2px 9px",
 			borderRadius: 999,
-			border: `1px solid ${W.green.border}`,
-			background: W.green.bg,
-			color: W.green.fg,
+			border: `1px solid ${G.green.border}`,
+			background: G.green.bg,
+			color: G.green.fg,
 			fontSize: 12,
 			fontWeight: 700,
 			whiteSpace: "nowrap"
@@ -15049,10 +15410,10 @@ function jr({ v: e }) {
 		]
 	});
 }
-function Mr({ v: e, lt: t }) {
+function Qr({ v: e, lt: t }) {
 	let n = e.diagnosis;
 	if (!n) return null;
-	let r = Lt(n), i = k[n.verdictKey], a = dt(r), o = It(n);
+	let r = It(n), i = ct[n.verdictKey], a = ut(r), o = Ft(n);
 	return /* @__PURE__ */ d(l, { children: [/* @__PURE__ */ d("section", {
 		"aria-labelledby": "live-hero-title",
 		style: { marginBottom: 36 },
@@ -15064,7 +15425,7 @@ function Mr({ v: e, lt: t }) {
 					margin: "0 0 10px",
 					fontSize: 13,
 					fontWeight: 600,
-					color: V
+					color: H
 				},
 				children: [
 					"Live adoption verdict for",
@@ -15076,7 +15437,7 @@ function Mr({ v: e, lt: t }) {
 					" ",
 					/* @__PURE__ */ u("code", {
 						style: {
-							fontFamily: H,
+							fontFamily: U,
 							fontSize: 12
 						},
 						children: e.targetPath
@@ -15092,16 +15453,16 @@ function Mr({ v: e, lt: t }) {
 					marginBottom: 12
 				},
 				children: [
-					/* @__PURE__ */ u(jr, { v: e }),
+					/* @__PURE__ */ u(Zr, { v: e }),
 					/* @__PURE__ */ d("span", {
 						"data-testid": "baseline",
 						style: {
 							fontSize: 12.5,
 							padding: "2px 9px",
 							borderRadius: 999,
-							border: `1px solid ${z}`,
+							border: `1px solid ${B}`,
 							background: "var(--bg-elevated)",
-							fontFamily: H
+							fontFamily: U
 						},
 						children: [
 							"Baseline: AI-DLC ",
@@ -15111,7 +15472,7 @@ function Mr({ v: e, lt: t }) {
 							n.baseline.harness
 						]
 					}),
-					n.provisional && /* @__PURE__ */ u(Jn, {})
+					n.provisional && /* @__PURE__ */ u(fr, {})
 				]
 			}),
 			/* @__PURE__ */ d("div", {
@@ -15122,13 +15483,13 @@ function Mr({ v: e, lt: t }) {
 						"data-tone": i.tone,
 						label: "Adoption verdict",
 						value: `${i.symbol} ${i.label}`,
-						colorClass: Wn[i.tone],
+						colorClass: cr[i.tone],
 						title: i.blurb
 					}),
 					/* @__PURE__ */ u(c, {
 						label: "Barriers blocking adoption",
 						value: n.counts.total,
-						colorClass: n.counts.total > 0 ? Wn.yellow : void 0
+						colorClass: n.counts.total > 0 ? cr.yellow : void 0
 					}),
 					/* @__PURE__ */ u(c, {
 						label: "Auto-fixable",
@@ -15140,10 +15501,10 @@ function Mr({ v: e, lt: t }) {
 					})
 				]
 			}),
-			/* @__PURE__ */ d(q, {
+			/* @__PURE__ */ d(J, {
 				style: { marginTop: 12 },
 				children: [
-					/* @__PURE__ */ d(J, { children: [
+					/* @__PURE__ */ d(Y, { children: [
 						"Decided by (",
 						a.length,
 						a.length === 1 ? " item" : " items",
@@ -15158,30 +15519,30 @@ function Mr({ v: e, lt: t }) {
 					}) : /* @__PURE__ */ u("ol", {
 						className: "wd-drivers",
 						children: a.map((e) => e.kind === "barrier" ? /* @__PURE__ */ d("li", { children: [
-							/* @__PURE__ */ u(G, {
+							/* @__PURE__ */ u(K, {
 								tone: "slate",
 								children: e.id
 							}),
-							/* @__PURE__ */ u(G, {
-								tone: j[e.remediation].tone,
-								children: j[e.remediation].label
+							/* @__PURE__ */ u(K, {
+								tone: M[e.remediation].tone,
+								children: M[e.remediation].label
 							}),
 							/* @__PURE__ */ u("span", { children: e.title })
-						] }, e.key) : /* @__PURE__ */ d("li", { children: [/* @__PURE__ */ u(G, {
+						] }, e.key) : /* @__PURE__ */ d("li", { children: [/* @__PURE__ */ u(K, {
 							tone: "gray",
 							symbol: "?",
 							children: "target-specific unconfirmed"
 						}), /* @__PURE__ */ u("span", { children: e.title })] }, e.key))
 					}),
-					/* @__PURE__ */ u(Y, { children: i.blurb }),
-					/* @__PURE__ */ u(Y, { children: "Provisional: static evaluation only. Nothing in the target was built, tested or run to reach this verdict." }),
+					/* @__PURE__ */ u(X, { children: i.blurb }),
+					/* @__PURE__ */ u(X, { children: "Provisional: static evaluation only. Nothing in the target was built, tested or run to reach this verdict." }),
 					/* @__PURE__ */ d("p", {
 						"data-testid": "live-provenance",
 						style: {
 							fontSize: 12.5,
-							color: V,
+							color: H,
 							margin: "12px 0 0",
-							fontFamily: H
+							fontFamily: U
 						},
 						children: [
 							"Run by the ",
@@ -15191,13 +15552,13 @@ function Mr({ v: e, lt: t }) {
 							t.state.slot ? ` · session ${t.state.slot}` : ""
 						]
 					}),
-					n.aidlc.present ? /* @__PURE__ */ d(Y, { children: ["AI-DLC found in target: ", n.aidlc.versions.join(", ")] }) : /* @__PURE__ */ u(Y, { children: "No AI-DLC install found in the target." }),
+					n.aidlc.present ? /* @__PURE__ */ d(X, { children: ["AI-DLC found in target: ", n.aidlc.versions.join(", ")] }) : /* @__PURE__ */ u(X, { children: "No AI-DLC install found in the target." }),
 					/* @__PURE__ */ d("details", {
 						style: { marginTop: 12 },
 						children: [/* @__PURE__ */ u("summary", { children: "Why this verdict (engine reasons, as printed)" }), /* @__PURE__ */ u("ul", {
 							style: {
 								fontSize: 13,
-								color: B,
+								color: V,
 								lineHeight: 1.6,
 								paddingLeft: 18
 							},
@@ -15207,13 +15568,13 @@ function Mr({ v: e, lt: t }) {
 				]
 			})
 		]
-	}), /* @__PURE__ */ d(X, {
+	}), /* @__PURE__ */ d(Z, {
 		n: 1,
 		icon: "barrier",
 		title: "What blocks adoption?",
 		hint: "Barriers from the live diagnosis, by check id and by who can fix them.",
 		children: [
-			/* @__PURE__ */ d(q, { children: [/* @__PURE__ */ u(J, { children: "Barriers by kind" }), o.length === 0 ? /* @__PURE__ */ u("p", {
+			/* @__PURE__ */ d(J, { children: [/* @__PURE__ */ u(Y, { children: "Barriers by kind" }), o.length === 0 ? /* @__PURE__ */ u("p", {
 				style: {
 					margin: 0,
 					fontSize: 14
@@ -15228,7 +15589,7 @@ function Mr({ v: e, lt: t }) {
 					/* @__PURE__ */ u("th", { children: "Auto-fixable" }),
 					/* @__PURE__ */ u("th", { children: "Need human work" })
 				] }) }), /* @__PURE__ */ u("tbody", { children: o.map((e) => /* @__PURE__ */ d("tr", { children: [
-					/* @__PURE__ */ u("td", { children: /* @__PURE__ */ u(G, {
+					/* @__PURE__ */ u("td", { children: /* @__PURE__ */ u(K, {
 						tone: "slate",
 						children: e.id
 					}) }),
@@ -15252,7 +15613,7 @@ function Mr({ v: e, lt: t }) {
 					gap: 12,
 					marginTop: 12
 				},
-				children: n.barriers.map((e) => /* @__PURE__ */ d(q, { children: [/* @__PURE__ */ d("div", {
+				children: n.barriers.map((e) => /* @__PURE__ */ d(J, { children: [/* @__PURE__ */ d("div", {
 					style: {
 						display: "flex",
 						gap: 8,
@@ -15261,19 +15622,19 @@ function Mr({ v: e, lt: t }) {
 						marginBottom: 8
 					},
 					children: [
-						/* @__PURE__ */ u(G, {
+						/* @__PURE__ */ u(K, {
 							tone: "slate",
 							children: e.id
 						}),
-						/* @__PURE__ */ u(G, {
-							tone: j[e.remediation].tone,
-							children: j[e.remediation].label
+						/* @__PURE__ */ u(K, {
+							tone: M[e.remediation].tone,
+							children: M[e.remediation].label
 						}),
 						e.asset && /* @__PURE__ */ u("code", {
 							style: {
-								fontFamily: H,
+								fontFamily: U,
 								fontSize: 12,
-								color: V
+								color: H
 							},
 							children: e.asset
 						})
@@ -15287,11 +15648,11 @@ function Mr({ v: e, lt: t }) {
 					children: e.title
 				})] }, e.key))
 			}),
-			/* @__PURE__ */ d(Y, { children: [
+			/* @__PURE__ */ d(X, { children: [
 				"The live line carries no finding evidence. Run",
 				" ",
 				/* @__PURE__ */ u("code", {
-					style: { fontFamily: H },
+					style: { fontFamily: U },
 					children: "npm run evaluate"
 				}),
 				" on the patient for file and line evidence."
@@ -15299,8 +15660,8 @@ function Mr({ v: e, lt: t }) {
 		]
 	})] });
 }
-function Nr({ lt: e }) {
-	let t = Ft(e.state), n = e.state;
+function $r({ lt: e }) {
+	let t = Pt(e.state), n = e.state;
 	return /* @__PURE__ */ d("div", {
 		"data-testid": "live-entry",
 		children: [
@@ -15313,44 +15674,44 @@ function Nr({ lt: e }) {
 					flexWrap: "wrap",
 					marginBottom: 16
 				},
-				children: [/* @__PURE__ */ d(Y, {
+				children: [/* @__PURE__ */ d(X, {
 					style: { margin: 0 },
 					children: [
 						"Live entry: run by the ",
 						t.operator,
 						" in a Kiro Crew session on the patient you name below. The built-in datasets are recorded examples and do not change."
 					]
-				}), t.discardable && /* @__PURE__ */ u(Ar, { onDiscard: () => e.live.discard() })]
+				}), t.discardable && /* @__PURE__ */ u(Xr, { onDiscard: () => e.live.discard() })]
 			}),
-			/* @__PURE__ */ u(Mr, {
+			/* @__PURE__ */ u(Qr, {
 				v: t,
 				lt: e
 			}),
-			!t.diagnosis && t.relayedOnly && /* @__PURE__ */ u(Q, {
+			!t.diagnosis && t.relayedOnly && /* @__PURE__ */ u($, {
 				tone: "gray",
 				children: "○ Unverified (relayed): a diagnosis line appears only in the agent's reply, not in the command's own output. Its values are not shown."
 			}),
-			!t.diagnosis && !t.relayedOnly && n.slot && /* @__PURE__ */ u(Y, { children: "Waiting for the session's diagnosis line." }),
-			n.ignoredDiagnoses > 0 && /* @__PURE__ */ d(Q, {
+			!t.diagnosis && !t.relayedOnly && n.slot && /* @__PURE__ */ u(X, { children: "Waiting for the session's diagnosis line." }),
+			n.ignoredDiagnoses > 0 && /* @__PURE__ */ d($, {
 				tone: "red",
 				children: [n.ignoredDiagnoses, " diagnosis line(s) were ignored: another schema version, a malformed line, or another patient than the one configured."]
 			}),
-			/* @__PURE__ */ d(X, {
+			/* @__PURE__ */ d(Z, {
 				n: t.diagnosis ? 2 : 1,
 				icon: "try",
 				title: "Live session",
 				hint: "Start the session, follow its approvals, and see the measured result.",
 				children: [
-					/* @__PURE__ */ u(vr, { lt: e }),
-					n.live && /* @__PURE__ */ u(Tr, { r: n.live }),
-					!n.live && n.relayed && /* @__PURE__ */ u(Er, { r: n.relayed })
+					/* @__PURE__ */ u(Rr, { lt: e }),
+					n.live && /* @__PURE__ */ u(Gr, { r: n.live }),
+					!n.live && n.relayed && /* @__PURE__ */ u(Kr, { r: n.relayed })
 				]
 			})
 		]
 	});
 }
-function Pr({ d: e, live: t, relayed: r }) {
-	let [i, a] = n(""), s = () => en(e, {
+function ei({ d: e, live: t, relayed: r }) {
+	let [i, a] = n(""), s = () => $t(e, {
 		live: t,
 		relayed: r
 	}), c = async () => {
@@ -15380,7 +15741,7 @@ function Pr({ d: e, live: t, relayed: r }) {
 				onClick: () => {
 					try {
 						let n = URL.createObjectURL(new Blob([s()], { type: "text/markdown;charset=utf-8" })), i = document.createElement("a");
-						i.href = n, i.download = tn(e, {
+						i.href = n, i.download = en(e, {
 							live: t,
 							relayed: r
 						}), i.click(), setTimeout(() => URL.revokeObjectURL(n), 0), a(`Downloaded ${i.download}.`);
@@ -15394,19 +15755,19 @@ function Pr({ d: e, live: t, relayed: r }) {
 				role: "status",
 				style: {
 					fontSize: 12.5,
-					color: V
+					color: H
 				},
 				children: i || (t || r ? "Includes the live result shown below." : "Exports what this view shows.")
 			})
 		]
 	});
 }
-function Fr() {
-	let [e, t] = n(f[0].id), r = dr(), i = Ft(r.state), a = e === Pt, c = f.find((t) => t.id === e) ?? f[0], p = fr(), [m, h] = n(null), g = Zn(m);
+function ti() {
+	let [e, t] = n(f[0].id), r = kr(), i = Pt(r.state), a = e === Nt, c = f.find((t) => t.id === e) ?? f[0], p = Ar(), [m, h] = n(null), g = hr(m);
 	return /* @__PURE__ */ d("div", {
 		className: "wd-root",
 		children: [
-			/* @__PURE__ */ u("style", { children: Kn }),
+			/* @__PURE__ */ u("style", { children: ur }),
 			/* @__PURE__ */ u(s, {
 				title: "AI-DLC Wall Doctor",
 				subtitle: a ? `Live session${i.targetName ? ` on ${i.targetName}` : ""}: barriers, approvals, treatment.` : `Can ${c.targetName} adopt AI-DLC? Barriers, assets, treatment.`,
@@ -15423,7 +15784,7 @@ function Fr() {
 						disabled: n.id === e,
 						children: n.tabLabel
 					}, n.id)), /* @__PURE__ */ u(o, {
-						onClick: () => t(Pt),
+						onClick: () => t(Nt),
 						disabled: a,
 						children: i.tabLabel
 					})]
@@ -15432,33 +15793,33 @@ function Fr() {
 			/* @__PURE__ */ u("div", {
 				className: "px-6 pb-8 overflow-y-auto flex-1 min-h-0",
 				style: { maxWidth: 1100 },
-				children: a ? /* @__PURE__ */ u(Nr, { lt: {
+				children: a ? /* @__PURE__ */ u($r, { lt: {
 					...r,
 					imp: p
-				} }) : /* @__PURE__ */ d(l, { children: [/* @__PURE__ */ u(Qn, {
+				} }) : /* @__PURE__ */ d(l, { children: [/* @__PURE__ */ u(gr, {
 					d: c,
 					visible: g
 				}), /* @__PURE__ */ d("div", { children: [
-					/* @__PURE__ */ u(Pr, { d: c }),
-					/* @__PURE__ */ u($n, {
+					/* @__PURE__ */ u(ei, { d: c }),
+					/* @__PURE__ */ u(_r, {
 						d: c,
 						onCards: h
 					}),
-					/* @__PURE__ */ u(nr, {
+					/* @__PURE__ */ u(br, {
 						d: c,
 						live: []
 					}),
-					/* @__PURE__ */ u(ar, { d: c }),
-					/* @__PURE__ */ u(cr, { d: c }),
-					/* @__PURE__ */ u(yr, {
+					/* @__PURE__ */ u(Cr, { d: c }),
+					/* @__PURE__ */ u(Er, { d: c }),
+					/* @__PURE__ */ u(zr, {
 						d: c,
 						lt: r
 					}),
-					/* @__PURE__ */ u(Dr, { d: c }),
-					/* @__PURE__ */ u(kr, { d: c })
+					/* @__PURE__ */ u(qr, { d: c }),
+					/* @__PURE__ */ u(Yr, { d: c })
 				] }, c.id)] })
 			})
 		]
 	});
 }
-export { Fr as default };
+export { ti as default };
