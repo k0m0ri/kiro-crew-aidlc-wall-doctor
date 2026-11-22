@@ -19,7 +19,13 @@
     ]
   },
   "permissions": {
-    "api": ["/api/chat", "/api/chat/*", "/api/approvals", "/api/approvals/*"],
+    "api": [
+      "/api/chat",
+      "/api/chat/*",
+      "/api/approvals",
+      "/api/approvals/*",
+      "=/api/apps/kiro-crew-aidlc-wall-doctor"
+    ],
     "events": ["approval", "slots"],
     "sessionApproval": true
   }
