@@ -5,7 +5,7 @@ Imported projects go under the wall-doctor Bot's weekly watch after their one-sh
 - **Dashboard → Bot:** the watch registry `~/.wall-doctor/watch.json`. The dashboard writes it through a pinned CLI; the Bot only reads it.
 - **Bot → dashboard:** the check-in inbox `~/.wall-doctor/checkins/`. The Bot's worker writes one record per watched project per check-in through a pinned CLI; the dashboard lists it through another.
 
-This note covers step 1 part A: the core modules, the CLIs and the UI logic modules. Nothing is wired into `App.tsx` yet, and the agent config (`agents/diagnostician.json`) and `docs/bot-setup.md` are unchanged. Both wait for the open owner decisions listed at the end.
+This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent config (`agents/diagnostician.json`) and `docs/bot-setup.md` are unchanged; they wait for the open owner decision listed at the end.
 
 ## Layout
 
@@ -135,7 +135,7 @@ npm run remove-import -- <importPath> [--nonce <hex>]
 - It prints `WALL_DOCTOR_REMOVE_IMPORT {"schema":"wall-doctor/remove-import@1","nonce","area","path","projectKey","removed":{"importDir","watchEntry","checkins"},"watchError"}` (`watchError` is null when the watch step succeeded), or `WALL_DOCTOR_REMOVE_IMPORT_FAILED {"schema","nonce","error"}`. Exit codes: 0 removed (also when parts were already gone, or when only the watch step failed), 2 usage or not an import directory, 1 IO error (including an unsafe inbox or a failed directory removal).
 - `import-repo -- --discard` is unchanged.
 
-## UI logic modules (not wired)
+## UI logic modules
 
 `ui/src/watch.ts`:
 
@@ -151,10 +151,59 @@ npm run remove-import -- <importPath> [--nonce <hex>]
 - The ledger cache lives under `kiro-crew-aidlc-wall-doctor.ledger.v1` (owner decision 1, approved). It stores the records and re-validates each one on load. It keeps 20 per project and 200 in total. The inbox files remain the source of truth.
 - Data intake only: the module imports no command classifier, and its entries carry no command, nonce, slot or approval field. A test feeds record strings to every classifier and checks that none is approvable.
 
+## Dashboard wiring (step 1 part B)
+
+The controllers are in `ui/src/bot-watch.ts` (no React, tested in `ui/src/bot-watch.test.ts`); the pulldown logic is in `ui/src/recorded-results.ts`; `ui/src/App.tsx` renders both. They run part A's pinned shapes, classifiers and parsers (`watch.ts`, `checkins.ts`) unchanged.
+
+### One session and one approval card per command
+
+Every page-side command (`list-checkins`, `watch list`, `watch set`, `watch add`, `remove-import`) runs the same way as the imports listing:
+
+- An explicit click starts one diagnostician session for it (`wall-doctor-checkins-list-<ms>`, `wall-doctor-watch-<ms>`, `wall-doctor-remove-import-<ms>`). Its prompt carries exactly `pinnedCommand(...)` with a fresh 128-bit nonce and asks the agent to run that command only. The command then waits for one approval card on the page; only the pinned command is approvable there (`classifyPinnedCommand`).
+- The result is read with `pinnedResult`: only tool-output rows, only lines with the run's nonce, only when the pinned command was approved here or a resolved pinned permission row is in the history. A permission row for any other command, seen in any read of the run, voids the result; its card stays visible (not approvable) so it can still be rejected. Two different results are a conflict. The result must also answer the request (`resultMatches`: the requested action, project key and path).
+- A run ends adopted, failed (the CLI's `…_FAILED` line, a rejection, a conflict, a foreign row, a mismatch), or failed on the wait: the agent's closing reply ("Command done.") seen on two reads with no adopted result, or 3 minutes with no approval card and no result.
+- One run per kind at a time: the check-in listing, the watch commands (list / set / add share one) and Delete each have their own run.
+- `record-checkin` and `watch remove` are never requested from the page: `PinnedRequest` has no such kind and a test checks the prompts.
+- A run's session is not picked up again after a reload. A listing or watch command still waiting when the page reloads is lost; click again (one new approval card). No session-pointer store was added for these runs.
+
+### Bot check-in entries in the recorded-results pulldown
+
+- The pulldown's third group, **Bot check-ins**, follows the built-in datasets and the imported result. It shows the **newest check-in per project** (`checkinProjects`), labelled `<project name> · Bot check-in · YYYY-MM-DD` (the name is the diagnosis's `targetName`, the date its `generatedAt`). Several check-ins of a project do not add options.
+- Selecting one shows the recorded diagnosis read-only through the live diagnosis view (verdict, barriers), with a **Bot check-in · weekly watch** chip and a provenance line naming the Bot's weekly check-in (`source: bot-checkin`), the project key, `generatedAt` and `recordedAt`. The Live chip and the session line are not shown: a check-in never came from a panel session. No session controls, no Live form, no approval.
+- The project's other check-ins in the ledger are listed above the verdict as a short history (date + verdict), newest first. Each opens read-only; the pulldown keeps showing the project's option. The same history is shown on the imported project's recorded result when the ledger has check-ins for its key.
+- Selection ids are `checkin:<projectKey>:<generatedAt>`. An id whose entry left the ledger (Delete) falls back to the first built-in dataset.
+
+### Mount and "Check for Bot results"
+
+- On mount, after the live entry has reattached (`live.connect()`), the page reads the ledger cache (`kiro-crew-aidlc-wall-doctor.ledger.v1`) into the pulldown. This starts no session, approves nothing and calls nothing on the Gateway. The bar under the header says the entries come from the cache and that no listing ran on this load.
+- **Check for Bot results** runs the pinned `list-checkins` (one approval card). The adopted list is merged into the ledger with `adoptCheckins` (an id already held is a no-op; caps 20 per project, 200 in total) and the cache is saved. The bar then shows how many were listed, how many were new, and how many the CLI or the parser skipped or left out.
+- Adopting a listing is data intake only: it never starts a session, never fills the Live form, never approves anything and never changes the watch state.
+
+### Watch state and opt-out per imported project
+
+- Each imported project shows its watch state in the Live panel's import list (under **Load imported projects**) and on its recorded result (the pulldown's import entry). A Bot check-in view has no watch or Delete controls: their path would come from the inbox record, and inbox content never becomes a path a command runs on.
+- The state comes only from a `WALL_DOCTOR_WATCH` result line adopted in this page: `watch list`, `watch set` or `watch add`. Until one is adopted the row says the watch state is not loaded and offers **Load watch state** (the pinned `watch list`, one approval card). It is never guessed and never read from the cache. `registry: null` (no `watch.json` yet) reads as "not watched".
+- **Opt out of Bot watch** / **Opt in to Bot watch** runs the pinned `watch set <projectKey> --watched false|true` (one approval card), and the row then shows the registry that result line reports.
+
+### Post-adoption registration offer
+
+- When a Live diagnosis of an imported project is adopted (the moment it joins the pulldown as a recorded import), the Live entry and the recorded import offer **Register for Bot watch**. One click runs the pinned `watch add <path> --diagnosed-at <generatedAt> --nonce N` (one approval card); the result line's registry becomes the page's watch state.
+- **Not now** registers nothing, and the offer does not come back for that project in this page session (kept in memory; a reload offers it again).
+- No offer for a project registered from this page, a project the loaded registry already lists (watched or opted out; `add` never undoes an opt-out), a diagnosis time the pin refuses, or a patient outside the imports area.
+
+### Delete
+
+- Imported projects only (a path directly in `.../wall-doctor-imports`), in the Live panel's import list and on the project's recorded result. **Delete…** first asks for confirmation, naming the project, its path and what goes: the clone, its check-in records and its watch entry on the host, and its recorded result and check-in entries on the dashboard. **Confirm delete of <name>** runs the pinned `remove-import` (one approval card).
+- On an adopted result line: the project's check-in entries leave the ledger (`dropProject`, cache saved); its watch entry leaves the page's registry view when `removed.watchEntry` is true; the project leaves the import list; and the live entry is discarded when its patient is that project (its recorded import entry goes with it). Matching is by project key (the import directory name).
+- With `watchError` set, the page says plainly that the directory was removed but the watch entry could not be dropped, with the reason, and that it can be retried once the registry is fixed; **Retry the delete** runs the same pinned `remove-import` again (the CLI is a no-op for the parts already gone).
+- A failed line (`WALL_DOCTOR_REMOVE_IMPORT_FAILED`, exit 1: an unsafe inbox or an IO error) changes nothing on the page and shows the error.
+
+### Bot-side approval (owner decision, 2026-11-23)
+
+The Bot's `npm run record-checkin -- <target>` is approved manually in the Bot thread at each weekly check-in, one approval per watched project. The Bot has no auto-approvals. Page-side commands each show one approval card on the dashboard, as above.
+
 ## Still open
 
-- **Part B (after PR #114 merges):** `App.tsx` wiring (Bot check-in entries in the recorded-results pulldown, watch state and opt-out per imported project, Delete with confirmation, the post-adoption "register for Bot watch" offer, mount-time reattach of the check-in listing), `ui/src/recorded-results.ts`, the two docs #114 touches, and a rebuilt `ui/dist`.
-- **Owner decision 2:** approval cost. Page-side registry writes, the check-in listing and delete each show one approval card. The Bot-side `record-checkin` needs a Bot-thread approval per project unless that single command is allowed for the Bot.
 - **Owner decision 3:** responsibilities scope (all three, or a subset). There is no per-project `responsibilities` field; a subset would come as `watch@2`.
-- **Agent config and Bot charter:** listing the new commands in `agents/diagnostician.json` and the charter text in `docs/bot-setup.md` wait for decisions 2 and 3. That is a permission change and needs its own review.
-- **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; the listing line's size through history.
+- **Agent config and Bot charter:** listing the new commands in `agents/diagnostician.json` and the charter text in `docs/bot-setup.md` wait for decision 3. That is a permission change and gets its own review. (Decision 2, the approval cost, is settled: one page-side card per command, and manual Bot-thread approval of `record-checkin`, above.)
+- **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; the listing line's size through history; the page-side watch and delete runs on a real Gateway.

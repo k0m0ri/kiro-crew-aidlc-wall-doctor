@@ -15,7 +15,16 @@ import {
   type LiveState,
 } from "./live-treatment.ts";
 import {
+  CHECKIN_SCHEMA,
+  CHECKIN_SOURCE,
+  checkinEntryId,
+  parseCheckinRecord,
+  type CheckinEntry,
+} from "./checkins.ts";
+import {
   IMPORT_RESULT_PREFIX,
+  checkinLabel,
+  checkinProjects,
   isImportedPath,
   pulldownValue,
   recordedImports,
@@ -264,7 +273,7 @@ test("App.tsx renders one recorded-result pulldown fed by recordedOptions, and t
   assert.equal(t.split("<RecordedPulldown").length - 1, 1);
   assert.match(
     t,
-    /<RecordedPulldown\s+options=\{recordedOptions\(DATASETS, lt\.state\)\}\s+value=\{pulldownValue\(sel\)\}/,
+    /<RecordedPulldown\s+options=\{recordedOptions\(DATASETS, lt\.state, ledger\)\}\s+value=\{pulldownValue\(sel\)\}/,
   );
   // The Live session is its own button, outside the pulldown.
   const header = t.slice(
@@ -290,7 +299,7 @@ test("App.tsx shows a selected import's recorded result read-only, through the l
   const t = top();
   assert.match(
     t,
-    /sel\.kind === "import" \? \(\s*<RecordedImportView key=\{sel\.entry\.id\} r=\{sel\.entry\} lt=\{lt\} \/>/,
+    /sel\.kind === "import" \? \(\s*<RecordedImportView\s+key=\{sel\.entry\.id\}\s+r=\{sel\.entry\}\s+lt=\{lt\}\s+bp=\{bot\}\s+onSelect=\{setId\}\s*\/>/,
   );
   const src = app();
   const view = src.slice(
@@ -323,5 +332,273 @@ test("the #109 top imported-project pulldown and its patient hand-off are gone",
 test("the Live panel keeps its own patient picker", () => {
   const src = app();
   assert.match(src, /function PatientCandidates/);
-  assert.match(src, /<LiveEntry lt=\{\{ \.\.\.lt, imp \}\} \/>/);
+  assert.match(src, /<LiveEntry lt=\{\{ \.\.\.lt, imp, bot \}\} \/>/);
+});
+
+// --- Bot check-ins in the pulldown (Issue #113) -------------------------------------
+
+const DEMO = "/Users/u/muse/dead-memo-cli";
+const checkin = (
+  projectKey: string,
+  target: string,
+  generatedAt: string,
+  verdictKey: LiveDiagnosis["verdictKey"] = "conditional",
+): CheckinEntry => {
+  const e = parseCheckinRecord({
+    schema: CHECKIN_SCHEMA,
+    source: CHECKIN_SOURCE,
+    projectKey,
+    recordedAt: generatedAt,
+    diagnosis: {
+      schema: DIAGNOSIS_SCHEMA,
+      ...DX(target, generatedAt),
+      verdictKey,
+    },
+  });
+  assert.ok(e, "fixture record parses");
+  return e;
+};
+const LEDGER = [
+  checkin(
+    "other-app-1a2b3c4d",
+    IMPORTED,
+    "2026-11-16T00:00:00.000Z",
+    "not-feasible",
+  ),
+  checkin("other-app-1a2b3c4d", IMPORTED, "2026-11-23T00:01:00.000Z"),
+  checkin("other-app-1a2b3c4d", IMPORTED, "2026-11-09T00:00:00.000Z"),
+  checkin(
+    "users-u-muse-dead-memo-cli-0a1b2c3d",
+    DEMO,
+    "2026-11-23T00:00:00.000Z",
+  ),
+];
+
+test("Bot check-ins are their own group of the one pulldown, after datasets and the import", () => {
+  const opts = recordedOptions(
+    DATASETS,
+    entry(IMPORTED, found(IMPORTED)),
+    LEDGER,
+  );
+  assert.deepEqual(
+    opts.map((o) => o.group),
+    [...DATASETS.map(() => "dataset"), "import", "checkin", "checkin"],
+  );
+  assert.deepEqual(
+    opts.filter((o) => o.group === "checkin").map((o) => o.label),
+    [
+      "other-app-1a2b3c4d · Bot check-in · 2026-11-23",
+      "dead-memo-cli · Bot check-in · 2026-11-23",
+    ],
+  );
+});
+
+test("the pulldown holds the newest check-in per project, not one entry per check-in", () => {
+  const opts = recordedOptions(DATASETS, idle(), LEDGER).filter(
+    (o) => o.group === "checkin",
+  );
+  assert.equal(opts.length, 2, "two projects, four check-ins");
+  assert.equal(
+    opts[0]!.value,
+    checkinEntryId("other-app-1a2b3c4d", "2026-11-23T00:01:00.000Z"),
+  );
+  // Without check-ins, nothing changes.
+  assert.deepEqual(
+    recordedOptions(DATASETS, idle(), []).map((o) => o.label),
+    BUILT_IN_LABELS,
+  );
+});
+
+test("checkinProjects groups by project key, newest first, and checkinLabel dates from generatedAt", () => {
+  const groups = checkinProjects(LEDGER);
+  assert.deepEqual(
+    groups.map((g) => g.map((e) => e.diagnosis.generatedAt.slice(0, 10))),
+    [["2026-11-23", "2026-11-16", "2026-11-09"], ["2026-11-23"]],
+  );
+  assert.equal(
+    checkinLabel(groups[1]![0]!),
+    "dead-memo-cli · Bot check-in · 2026-11-23",
+  );
+});
+
+test("selecting a check-in shows it with its project's history; an older one is reachable and keeps the project's option", () => {
+  const newest = checkinEntryId(
+    "other-app-1a2b3c4d",
+    "2026-11-23T00:01:00.000Z",
+  );
+  const older = checkinEntryId(
+    "other-app-1a2b3c4d",
+    "2026-11-09T00:00:00.000Z",
+  );
+  const a = resolveSelection(newest, DATASETS, idle(), LEDGER);
+  assert.ok(a.kind === "checkin");
+  assert.equal(a.entry.id, newest);
+  assert.equal(a.entry.source, "bot-checkin");
+  assert.deepEqual(
+    a.history.map((e) => e.diagnosis.verdictKey),
+    ["conditional", "not-feasible", "conditional"],
+  );
+  const b = resolveSelection(older, DATASETS, idle(), LEDGER);
+  assert.ok(b.kind === "checkin");
+  assert.equal(b.entry.id, older);
+  assert.equal(b.history.length, 3);
+  // The pulldown shows the project's (newest) option for an older check-in.
+  assert.equal(pulldownValue(b), newest);
+  // A check-in dropped from the ledger falls back to the first dataset.
+  const c = resolveSelection(older, DATASETS, idle(), []);
+  assert.ok(c.kind === "dataset");
+  assert.equal(c.dataset, DATASETS[0]);
+});
+
+test("a check-in is never the Live session and never an import option", () => {
+  const s = entry(IMPORTED, found(IMPORTED));
+  const opts = recordedOptions(DATASETS, s, LEDGER);
+  assert.ok(opts.every((o) => o.value !== LIVE_ENTRY_ID));
+  assert.equal(opts.filter((o) => o.group === "import").length, 1);
+  assert.ok(
+    opts
+      .filter((o) => o.group === "checkin")
+      .every((o) => o.value.startsWith("checkin:")),
+  );
+});
+
+// --- Wiring in App.tsx (Issue #113) -------------------------------------------------
+
+const fn = (name: string) => {
+  const src = app();
+  const start = src.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `App.tsx has function ${name}`);
+  const end = src.indexOf("\nfunction ", start + 1);
+  const end2 = src.indexOf("\nexport default function", start + 1);
+  const stop = [end, end2].filter((i) => i > 0).sort((x, y) => x - y)[0];
+  return src.slice(start, stop);
+};
+
+test("App.tsx: the pulldown groups Bot check-ins under their own optgroup", () => {
+  const pd = fn("RecordedPulldown");
+  assert.match(pd, /o\.group === "checkin"/);
+  assert.match(pd, /<optgroup label="Bot check-ins">/);
+});
+
+test("App.tsx: a selected check-in is shown read-only through the live diagnosis view, with a Bot provenance chip", () => {
+  const t = top();
+  assert.match(
+    t,
+    /sel\.kind === "checkin" \? \(\s*<CheckinView\s+key=\{sel\.entry\.id\}\s+entry=\{sel\.entry\}\s+history=\{sel\.history\}/,
+  );
+  assert.match(t, /resolveSelection\(id, DATASETS, lt\.state, ledger\)/);
+  const view = fn("CheckinView");
+  assert.match(view, /<LiveDiagnosisHero\s+v=\{v\}\s+lt=\{lt\}\s+origin=\{\{/);
+  assert.match(view, /chip: <BotCheckinChip e=\{entry\} \/>/);
+  assert.match(view, /source: \$\{entry\.source\}\), not a panel session/);
+  assert.match(view, /<CheckinHistory\s+history=\{history\}/);
+  // Read-only: no session controls, no Live form, no session start.
+  assert.doesNotMatch(
+    view,
+    /LiveSection|GatewayPanel|DiscardControl|\.start\(|setCfg|approve/,
+  );
+  // The hero replaces the Live chip and the session provenance when an origin is given.
+  const hero = fn("LiveDiagnosisHero");
+  assert.match(hero, /origin \? origin\.chip : <LiveChip v=\{v\} \/>/);
+  assert.match(hero, /origin \? \(\s*origin\.provenance/);
+  assert.match(fn("BotCheckinChip"), /Bot check-in · weekly watch/);
+});
+
+test("App.tsx: the history lists date + verdict and selects an older check-in read-only", () => {
+  const h = fn("CheckinHistory");
+  assert.match(h, /generatedAt\.slice\(0, 10\)/);
+  assert.match(h, /ADOPTION_VERDICT_VIEW\[e\.diagnosis\.verdictKey\]/);
+  assert.match(h, /onClick=\{\(\) => onSelect\(e\.id\)\}/);
+  // Reachable from the project's views: the check-in view and the import view.
+  assert.match(fn("RecordedImportView"), /<CheckinHistory history=\{history\}/);
+});
+
+test("App.tsx: the ledger is reattached after the live entry, with no session and no approval", () => {
+  const src = app();
+  const hook = fn("useLiveTreatment");
+  assert.match(
+    hook,
+    /void live\.connect\(\)\.finally\(\(\) => after\?\.reattach\(\)\);/,
+  );
+  assert.match(top(), /const lt = useLiveTreatment\(bw\.bot\);/);
+  const bw = fn("useBotWatch");
+  assert.match(bw, /ledger: storageLedgerStore\(storageOrNull\(\)\)/);
+  // The Bot hook itself never starts or approves anything on mount.
+  assert.doesNotMatch(
+    bw,
+    /checkForResults|loadWatch|register\(|remove\(|approve|\.start\(/,
+  );
+  // "Check for Bot results" is an explicit button running the pinned listing.
+  const bar = fn("BotResultsBar");
+  assert.match(
+    bar,
+    /onClick=\{\(\) => void bp\.bot\.checkForResults\(bp\.appDir\)\}/,
+  );
+  assert.match(bar, /Check for Bot results/);
+  assert.equal(src.split("<BotResultsBar").length - 1, 1);
+});
+
+test("App.tsx: watch state and the opt-out toggle per imported project, from the page's result lines only", () => {
+  const row = fn("ImportWatchRow");
+  assert.match(row, /watchStateOf\(bp\.state\.watch, key\)/);
+  assert.match(row, /void bp\.bot\.loadWatch\(appDir\)/);
+  assert.match(
+    row,
+    /void bp\.bot\.setWatched\(appDir, key, w\.kind === "opted-out"\)/,
+  );
+  assert.match(row, /Opt out of Bot watch/);
+  assert.match(row, /Opt in to Bot watch/);
+  // In the Live panel's import list and in the recorded import's view.
+  assert.match(fn("ImportPicker"), /<ImportWatchRow/);
+  assert.match(fn("ImportBotControls"), /<ImportWatchRow/);
+  assert.match(fn("RecordedImportView"), /<ImportBotControls/);
+});
+
+test("App.tsx: the registration offer runs watch add with the diagnosis time, and Not now dismisses it", () => {
+  const o = fn("RegisterOffer");
+  assert.match(o, /registrationOffer\(bp\.state, recorded\)/);
+  assert.match(
+    o,
+    /void bp\.bot\.register\(bp\.appDir, offer\.path, offer\.diagnosedAt\)/,
+  );
+  assert.match(o, /onClick=\{\(\) => bp\.bot\.dismissOffer\(offer\.path\)\}/);
+  // Offered where the adoption shows: the Live entry and the recorded import.
+  assert.match(
+    fn("LiveEntry"),
+    /<RegisterOffer bp=\{lt\.bot\} recorded=\{recordedImports\(s\)\[0\]\} \/>/,
+  );
+  assert.match(
+    fn("RecordedImportView"),
+    /<RegisterOffer bp=\{bp\} recorded=\{r\} \/>/,
+  );
+});
+
+test("App.tsx: Delete confirms first, then runs remove-import; its result drops the import list entry and the live entry", () => {
+  const del = fn("DeleteControl");
+  assert.match(del, /deleteConfirmation\(name, path, checkins\)/);
+  assert.match(del, /Confirm delete of \{name\}/);
+  const row = fn("ImportWatchRow");
+  assert.match(
+    row,
+    /onConfirm=\{\(\) => void bp\.bot\.remove\(appDir, path\)\}/,
+  );
+  const runs = fn("BotRunsPanel");
+  assert.match(runs, /removalMessage\(r\)/);
+  assert.match(runs, /r\.watchError !== null/);
+  const t = top();
+  assert.match(t, /afterRemoval\(\s*removal,\s*picker\.getState\(\)\.list,/);
+  assert.match(t, /if \(r\.list\) picker\.adopt\(r\.list\);/);
+  assert.match(t, /if \(r\.discardLive\) live\.discard\(\);/);
+  // Watch and Delete never take a path from an inbox record: the check-in
+  // view has neither; the import's own entry and the Live import list do.
+  assert.doesNotMatch(
+    fn("CheckinView"),
+    /ImportBotControls|ImportWatchRow|RegisterOffer|bp\.bot|\.remove\(/,
+  );
+});
+
+test("App.tsx never wires record-checkin or watch remove", () => {
+  const src = app();
+  assert.doesNotMatch(src, /record-checkin|recordCheckin/);
+  assert.doesNotMatch(src, /"watch-remove"|watch -- remove <|kind: "remove"/);
 });

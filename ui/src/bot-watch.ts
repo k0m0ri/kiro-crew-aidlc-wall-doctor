@@ -1,0 +1,902 @@
+// Bot watch wiring (Issue #113, step 1 part B): the controllers behind the
+// dashboard's Bot check-in entries, watch state, registration offer and
+// Delete. The command shapes, the permission-row rule and the result parsers
+// are part A's (watch.ts, checkins.ts); this module only runs them:
+// - one diagnostician session per pinned command, started by an explicit
+//   click, with one approval card;
+// - the result read only through pinnedResult (tool-output rows, this run's
+//   nonce, foreign permission rows void it);
+// - what an adopted result changes on the page (the ledger cache, the
+//   in-page watch registry view, the removal of a deleted project).
+// Nothing here starts a session, approves anything or posts on mount:
+// reattach() only reads the ledger cache. record-checkin and `watch remove`
+// are never requested (PinnedRequest has no such kind).
+// No React here (tested in node); every Gateway call goes through ./gateway.ts.
+import {
+  DIAGNOSTICIAN_AGENT,
+  SendError,
+  historyStats,
+  isToolOutputRow,
+  pendingApprovals,
+  type Decision,
+  type Gateway,
+  type HistoryRow,
+  type HistoryStats,
+} from "./gateway.ts";
+import { NONCE, randomNonce } from "./imports-area.ts";
+import type { PendingImport } from "./live-import.ts";
+import {
+  CHECKIN_LIST_SLOT_PREFIX,
+  adoptCheckins,
+  dropProject,
+  memoryLedgerStore,
+  parseCheckinListLine,
+  type CheckinEntry,
+  type CheckinList,
+  type LedgerStore,
+} from "./checkins.ts";
+import { isImportedPath } from "./recorded-results.ts";
+import {
+  classifyPinnedCommand,
+  parseRemoveImportLine,
+  parseWatchLine,
+  pinnedArgs,
+  pinnedCommand,
+  pinnedPermissions,
+  pinnedResult,
+  type PinnedRequest,
+  type RemoveImportResult,
+  type ResultLine,
+  type WatchEntry,
+  type WatchRegistry,
+  type WatchResult,
+} from "./watch.ts";
+
+/** Slot name prefixes of the page's watch and delete sessions (`<prefix><ms>`). */
+export const WATCH_SLOT_PREFIX = "wall-doctor-watch-";
+export const REMOVE_SLOT_PREFIX = "wall-doctor-remove-import-";
+export { CHECKIN_LIST_SLOT_PREFIX };
+
+/** With no approval card shown and nothing landed for this long, the run ends in an error. */
+export const PINNED_TIMEOUT_MS = 180_000;
+/** The closing replies buildPinnedPrompt asks the agent for. */
+export const PINNED_DONE_REPLY = "Command done.";
+export const PINNED_REJECTED_REPLY = "Command rejected.";
+
+const SAFE_PATH = /^\/[A-Za-z0-9._/-]+$/;
+const norm = (p: string) => (p.length > 1 ? p.replace(/\/+$/, "") : p);
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const keyOf = (a: { id: string; mid: string }) => `${a.id}#${a.mid}`;
+
+// --- Prompt ------------------------------------------------------------------
+
+const PURPOSE: Record<PinnedRequest["kind"], string> = {
+  "watch-add":
+    "It registers the imported project for the wall-doctor Bot's weekly read-only check-in in Wall Doctor's watch registry (~/.wall-doctor/watch.json). It changes nothing in the project and grants no treatment rights.",
+  "watch-set":
+    "It sets the project's opt-out flag in Wall Doctor's watch registry (~/.wall-doctor/watch.json). The project and its recorded results stay.",
+  "watch-list":
+    "It only prints Wall Doctor's watch registry; it creates, changes and deletes nothing.",
+  "list-checkins":
+    "It only lists the Bot's check-in records in Wall Doctor's check-in inbox (~/.wall-doctor/checkins); it creates, changes and deletes nothing.",
+  "remove-import":
+    "It deletes the imported project's clone from Wall Doctor's imports area, its check-in records and its watch registry entry. Nothing outside Wall Doctor's area is touched.",
+};
+
+/** What the run is called in messages. */
+export const RUN_LABEL: Record<PinnedRequest["kind"], string> = {
+  "watch-add": "Bot watch registration",
+  "watch-set": "Bot watch change",
+  "watch-list": "Bot watch state",
+  "list-checkins": "Bot check-in listing",
+  "remove-import": "Delete",
+};
+
+/** The prompt of a pinned-command session, or "" when the request yields no command. */
+export function buildPinnedPrompt(
+  appDir: string,
+  r: PinnedRequest,
+  nonce: string,
+): string {
+  const cmd = pinnedCommand(appDir, r, nonce);
+  if (!cmd) return "";
+  return [
+    `Wall Doctor ${RUN_LABEL[r.kind].toLowerCase()}, started from the dashboard. Follow these steps exactly.`,
+    "",
+    `1. Run exactly this command. ${PURPOSE[r.kind]} It waits for the human's approval in the dashboard.`,
+    `   ${cmd}`,
+    `   If it is rejected, do not retry and do not run any other command. Reply "${PINNED_REJECTED_REPLY}" and stop.`,
+    `2. When it has run, reply "${PINNED_DONE_REPLY}" and stop. Do not copy or summarize its output.`,
+    "",
+    "Rules: run no shell command other than this one, and no other tool either: do not read, grep or list anything yourself. Never push, open pull requests or issues, or send anything to any external service.",
+  ].join("\n");
+}
+
+/**
+ * The request, checkout and nonce of a prompt this page sent
+ * (buildPinnedPrompt), or null for any other text: the whole text must be
+ * exactly that prompt.
+ */
+export function pinnedFromPrompt(
+  text: string,
+): { appDir: string; request: PinnedRequest; nonce: string } | null {
+  const m = /^\s*npm --prefix (\S+) run (\S+) -- (.+)$/m.exec(text);
+  if (!m) return null;
+  const appDir = m[1]!;
+  const script = m[2]!;
+  const a = m[3]!.trim().split(/\s+/);
+  let request: PinnedRequest | null = null;
+  let nonce = "";
+  const tail = (i: number) =>
+    a.length === i + 2 && a[i] === "--nonce" ? a[i + 1]! : "";
+  if (script === "list-checkins") {
+    nonce = tail(0);
+    request = { kind: "list-checkins" };
+  } else if (script === "remove-import") {
+    nonce = tail(1);
+    request = { kind: "remove-import", path: a[0]! };
+  } else if (script === "watch" && a[0] === "list") {
+    nonce = tail(1);
+    request = { kind: "watch-list" };
+  } else if (
+    script === "watch" &&
+    a[0] === "add" &&
+    a[2] === "--diagnosed-at"
+  ) {
+    nonce = tail(4);
+    request = { kind: "watch-add", path: a[1]!, diagnosedAt: a[3]! };
+  } else if (
+    script === "watch" &&
+    a[0] === "set" &&
+    a[2] === "--watched" &&
+    (a[3] === "true" || a[3] === "false")
+  ) {
+    nonce = tail(4);
+    request = {
+      kind: "watch-set",
+      projectKey: a[1]!,
+      watched: a[3] === "true",
+    };
+  }
+  if (!request || !NONCE.test(nonce) || !SAFE_PATH.test(appDir)) return null;
+  return text.trim() === buildPinnedPrompt(appDir, request, nonce).trim()
+    ? { appDir: norm(appDir), request, nonce }
+    : null;
+}
+
+// --- Result of a run ---------------------------------------------------------
+
+/** What an adopted pinned-command result is, by command. */
+export type PinnedOutput =
+  | { kind: "watch"; result: WatchResult }
+  | { kind: "remove-import"; result: RemoveImportResult }
+  | { kind: "list-checkins"; result: CheckinList };
+
+const lift =
+  <T>(
+    kind: PinnedOutput["kind"],
+    parse: (line: string) => ResultLine<T> | null,
+  ) =>
+  (line: string): ResultLine<PinnedOutput> | null => {
+    const p = parse(line);
+    if (!p) return null;
+    return p.ok
+      ? {
+          ok: true,
+          nonce: p.nonce,
+          result: { kind, result: p.result } as PinnedOutput,
+        }
+      : p;
+  };
+
+const parseListing = (line: string): ResultLine<CheckinList> | null => {
+  const p = parseCheckinListLine(line);
+  if (!p) return null;
+  return p.ok
+    ? { ok: true, nonce: p.nonce, result: p.list }
+    : { ok: false, nonce: p.nonce, error: p.error };
+};
+
+/** The parser of a request's result line. */
+export function parserFor(
+  r: PinnedRequest,
+): (line: string) => ResultLine<PinnedOutput> | null {
+  switch (r.kind) {
+    case "list-checkins":
+      return lift("list-checkins", parseListing);
+    case "remove-import":
+      return lift("remove-import", parseRemoveImportLine);
+    default:
+      return lift("watch", parseWatchLine);
+  }
+}
+
+const baseName = (p: string) => norm(p).split("/").pop() ?? "";
+
+/** Whether a result answers the request: the requested action, project and path. */
+export function resultMatches(r: PinnedRequest, o: PinnedOutput): boolean {
+  switch (r.kind) {
+    case "list-checkins":
+      return o.kind === "list-checkins";
+    case "remove-import":
+      return o.kind === "remove-import" && o.result.path === norm(r.path);
+    case "watch-list":
+      return o.kind === "watch" && o.result.action === "list";
+    case "watch-set":
+      return (
+        o.kind === "watch" &&
+        o.result.action === "set" &&
+        o.result.projectKey === r.projectKey
+      );
+    case "watch-add":
+      return (
+        o.kind === "watch" &&
+        o.result.action === "add" &&
+        o.result.projectKey === baseName(r.path) &&
+        (o.result.registry?.projects.some(
+          (p) =>
+            p.projectKey === o.result.projectKey && p.path === norm(r.path),
+        ) ??
+          false)
+      );
+  }
+}
+
+/** The agent's closing reply: an agent row whose whole trimmed text is the reply. */
+export function closingReply(
+  rows: HistoryRow[],
+): "done" | "rejected" | undefined {
+  let out: "done" | "rejected" | undefined;
+  for (const r of rows) {
+    if (r.role === "user" || r.role === "permission" || isToolOutputRow(r))
+      continue;
+    const t = r.content.trim();
+    if (t === PINNED_REJECTED_REPLY) out = "rejected";
+    else if (t === PINNED_DONE_REPLY) out = "done";
+  }
+  return out;
+}
+
+// --- One pinned-command run --------------------------------------------------
+
+export interface PinnedRunState {
+  phase: "idle" | "starting" | "waiting" | "done" | "failed";
+  request?: PinnedRequest;
+  appDir?: string;
+  /** The run's own session (never the treatment, import or listing session). */
+  slot?: string;
+  pending: PendingImport[];
+  /** The adopted result (phase "done"). */
+  output?: PinnedOutput;
+  stats?: HistoryStats;
+  deciding?: string;
+  error?: string;
+}
+
+export interface PinnedRun {
+  getState(): PinnedRunState;
+  subscribe(fn: () => void): () => void;
+  /** Start a session for this request (refused while one runs). */
+  start(appDir: string, request: PinnedRequest): Promise<void>;
+  refresh(): Promise<void>;
+  approve(key: string): Promise<void>;
+  reject(key: string): Promise<void>;
+}
+
+const running = (s: PinnedRunState) =>
+  s.phase === "starting" || s.phase === "waiting";
+
+export function createPinnedRun(opts: {
+  gateway: Gateway | null;
+  slotPrefix: string;
+  now?: () => Date;
+  makeNonce?: () => string;
+  /** Called once with an adopted result, before the run shows it as done. */
+  onOutput?: (o: PinnedOutput, r: PinnedRequest) => void;
+}): PinnedRun {
+  const { gateway, slotPrefix } = opts;
+  const now = opts.now ?? (() => new Date());
+  const makeNonce = opts.makeNonce ?? randomNonce;
+  let state: PinnedRunState = { phase: "idle", pending: [] };
+  let nonce = "";
+  let approvedHere = false;
+  let waitingSince = 0;
+  let finishedReads = 0;
+  /** A foreign permission row was seen in any read of this run (kept across reads). */
+  let foreignSeen = false;
+  let gen = 0;
+  const decided = new Set<string>();
+  const subs = new Set<() => void>();
+  const set = (patch: Partial<PinnedRunState>) => {
+    state = { ...state, ...patch };
+    for (const fn of subs) fn();
+  };
+  const label = () => (state.request ? RUN_LABEL[state.request.kind] : "Run");
+  const timedOut = () => now().getTime() - waitingSince >= PINNED_TIMEOUT_MS;
+
+  const outcome = (
+    rows: HistoryRow[],
+    pending: number,
+  ): Partial<PinnedRunState> | null => {
+    const appDir = state.appDir!;
+    const request = state.request!;
+    const slot = state.slot!;
+    if (pinnedPermissions(rows, appDir, request, nonce).foreign)
+      foreignSeen = true;
+    if (foreignSeen)
+      return {
+        phase: "failed",
+        error: `${label()} not used: the session ${slot} holds a permission request (pending or decided) for a command other than the pinned one. Reject it in the Crew chat if it is still open.`,
+      };
+    const r = pinnedResult({
+      rows,
+      appDir,
+      request,
+      nonce,
+      approvedHere,
+      parse: parserFor(request),
+      matches: (o) => resultMatches(request, o),
+    });
+    switch (r.status) {
+      case "adopted":
+        return { phase: "done", output: r.result, error: undefined };
+      case "failed":
+        return { phase: "failed", error: `${label()} failed: ${r.error}` };
+      case "conflict":
+        return {
+          phase: "failed",
+          error: `${label()}: conflicting results in the session; none was used.`,
+        };
+      case "mismatch":
+        return {
+          phase: "failed",
+          error: `${label()}: the result names another action, project or path than the one requested; it was not used.`,
+        };
+      case "foreign":
+        // (covered above)
+        return { phase: "failed", error: `${label()} not used.` };
+    }
+    if (pending > 0) {
+      waitingSince = now().getTime();
+      finishedReads = 0;
+      return null;
+    }
+    const reply = closingReply(rows);
+    if (reply === "rejected")
+      return { phase: "failed", error: `${label()} rejected.` };
+    if (reply === "done") {
+      if (++finishedReads >= 2)
+        return {
+          phase: "failed",
+          error:
+            r.status === "not-approved"
+              ? `${label()}: the result in session ${slot} was not approved from this page, so it was not used.`
+              : `${label()}: session ${slot} finished, but no result from the command was found in its history.`,
+        };
+      return null;
+    }
+    finishedReads = 0;
+    return timedOut()
+      ? {
+          phase: "failed",
+          error: `${label()}: no result appeared in session ${slot} within ${PINNED_TIMEOUT_MS / 60_000} minutes.`,
+        }
+      : null;
+  };
+
+  const refresh = async () => {
+    if (!gateway || state.phase !== "waiting" || !state.slot) return;
+    const slot = state.slot;
+    const mine = gen;
+    const current = () =>
+      gen === mine && state.phase === "waiting" && state.slot === slot;
+    let rows: HistoryRow[];
+    try {
+      rows = await gateway.readHistory(slot);
+    } catch (e) {
+      if (!current()) return;
+      if (timedOut())
+        set({
+          phase: "failed",
+          pending: [],
+          error: `${label()}: could not read session ${slot}: ${message(e)}`,
+        });
+      else set({ error: `Could not read the session: ${message(e)}` });
+      return;
+    }
+    if (!current()) return;
+    const appDir = state.appDir!;
+    const request = state.request!;
+    const pending = pendingApprovals(rows, slot)
+      .filter((a) => !decided.has(keyOf(a)))
+      .map((approval) => ({
+        key: keyOf(approval),
+        approval,
+        ...classifyPinnedCommand(
+          approval.tool,
+          approval.input,
+          appDir,
+          request,
+          nonce,
+        ),
+      }));
+    const stats = historyStats(rows);
+    const done = outcome(rows, pending.length);
+    if (!done) {
+      set({ pending, stats });
+      return;
+    }
+    if (done.phase === "done" && done.output)
+      opts.onOutput?.(done.output, request);
+    // A foreign card stays visible so it can still be rejected from here.
+    set({
+      stats,
+      ...done,
+      pending:
+        done.phase === "failed" ? pending.filter((p) => !p.approvable) : [],
+    });
+  };
+
+  const decide = async (key: string, decision: Decision) => {
+    const p = state.pending.find((x) => x.key === key);
+    if (!gateway || !p) {
+      set({ error: "That approval is no longer pending." });
+      return;
+    }
+    if (
+      decision === "approved" &&
+      (!p.approvable || state.phase !== "waiting")
+    ) {
+      set({
+        error: `Not approvable from the dashboard: ${p.reason || "the run is over"}`,
+      });
+      return;
+    }
+    set({
+      deciding: key,
+      error: state.phase === "failed" ? state.error : undefined,
+    });
+    try {
+      if (decision === "approved") await gateway.approveAction(p.approval);
+      else await gateway.rejectAction(p.approval);
+    } catch (e) {
+      set({ deciding: undefined, error: `Decision not sent: ${message(e)}` });
+      return;
+    }
+    decided.add(key);
+    set({
+      deciding: undefined,
+      pending: state.pending.filter((x) => x.key !== key),
+    });
+    if (state.phase !== "waiting") return;
+    if (decision === "rejected") {
+      set({ phase: "failed", pending: [], error: `${label()} rejected.` });
+      return;
+    }
+    approvedHere = true;
+    waitingSince = now().getTime();
+    finishedReads = 0;
+    await refresh();
+  };
+
+  return {
+    getState: () => state,
+    subscribe(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+    async start(appDir, request) {
+      if (!gateway || running(state)) return;
+      const n = makeNonce();
+      const prompt = NONCE.test(n) ? buildPinnedPrompt(appDir, request, n) : "";
+      const mine = ++gen;
+      nonce = n;
+      approvedHere = false;
+      foreignSeen = false;
+      finishedReads = 0;
+      decided.clear();
+      if (!prompt) {
+        set({
+          phase: "failed",
+          request,
+          appDir: undefined,
+          slot: undefined,
+          pending: [],
+          output: undefined,
+          stats: undefined,
+          error: `${RUN_LABEL[request.kind]}: the Wall Doctor checkout or the project path is not usable (absolute path of letters, digits and . _ - / only).`,
+        });
+        return;
+      }
+      set({
+        phase: "starting",
+        request,
+        appDir: norm(appDir),
+        slot: undefined,
+        pending: [],
+        output: undefined,
+        stats: undefined,
+        error: undefined,
+      });
+      try {
+        await gateway.startSession(
+          `${slotPrefix}${now().getTime()}`,
+          DIAGNOSTICIAN_AGENT,
+          prompt,
+          (slot) => {
+            if (gen !== mine || state.phase !== "starting") return false;
+            waitingSince = now().getTime();
+            set({ phase: "waiting", slot });
+            return true;
+          },
+        );
+      } catch (e) {
+        if (gen !== mine) return;
+        const slot = e instanceof SendError ? e.slot : undefined;
+        if (
+          slot === undefined ||
+          state.slot !== slot ||
+          (e instanceof SendError && e.status !== undefined)
+        ) {
+          set({
+            phase: "failed",
+            pending: [],
+            error: `${RUN_LABEL[request.kind]}: session not started: ${message(e)}`,
+          });
+          return;
+        }
+        // No readable answer: the prompt may have been delivered. Keep following.
+        set({
+          error: `The prompt's receipt could not be read (${message(e)}); following the session.`,
+        });
+      }
+      await refresh();
+    },
+    refresh,
+    approve: (key) => decide(key, "approved"),
+    reject: (key) => decide(key, "rejected"),
+  };
+}
+
+// --- The page's Bot watch state ----------------------------------------------
+
+/**
+ * The watch registry as this page knows it: not loaded until a `watch`
+ * result line was adopted in this page (list, set or add). `registry: null`
+ * means the line said no registry file exists yet.
+ */
+export type WatchView =
+  { loaded: false } | { loaded: true; registry: WatchRegistry | null };
+
+export interface ListingSummary {
+  /** When the listing was adopted (page clock). */
+  at: string;
+  exists: boolean;
+  listed: number;
+  added: number;
+  dropped: number;
+  omitted: number;
+  skipped: { invalid: number; symlink: number; oversized: number };
+}
+
+export interface RemovalNotice {
+  path: string;
+  projectKey: string;
+  name: string;
+  /** Why the watch entry could not be dropped, or null. */
+  watchError: string | null;
+  checkins: number;
+  /** Increments per removal, so the page applies each one once. */
+  seq: number;
+}
+
+export interface BotWatchState {
+  /** The adopted check-in entries (the ledger cache), newest first. */
+  ledger: CheckinEntry[];
+  /** reattach() ran: the cache was read. */
+  reattached: boolean;
+  lastListing?: ListingSummary;
+  watch: WatchView;
+  /** Import paths registered from this page (a `watch add` result). */
+  registeredHere: string[];
+  /** Import paths whose registration offer was dismissed in this page session. */
+  dismissedOffers: string[];
+  lastRemoval?: RemovalNotice;
+  checkins: PinnedRunState;
+  watchRun: PinnedRunState;
+  removeRun: PinnedRunState;
+}
+
+export interface BotWatch {
+  getState(): BotWatchState;
+  subscribe(fn: () => void): () => void;
+  /** On mount: read the ledger cache. Never starts a session, never calls the Gateway. */
+  reattach(): void;
+  /** "Check for Bot results": the pinned list-checkins command (one approval card). */
+  checkForResults(appDir: string): Promise<void>;
+  /** The pinned `watch list` (one approval card). */
+  loadWatch(appDir: string): Promise<void>;
+  /** Opt-out / opt-in: the pinned `watch set` (one approval card). */
+  setWatched(
+    appDir: string,
+    projectKey: string,
+    watched: boolean,
+  ): Promise<void>;
+  /** The post-adoption offer: the pinned `watch add` with the diagnosis time (one approval card). */
+  register(appDir: string, path: string, diagnosedAt: string): Promise<void>;
+  /** Dismiss the registration offer for this project for the rest of the page session. */
+  dismissOffer(path: string): void;
+  /** Delete: the pinned remove-import (one approval card). */
+  remove(appDir: string, path: string): Promise<void>;
+  refresh(): Promise<void>;
+  runs: { checkins: PinnedRun; watch: PinnedRun; remove: PinnedRun };
+}
+
+/** The project key of an imported project: its directory name (core/watch.ts describeProject). */
+export function importProjectKey(path: string): string | undefined {
+  return isImportedPath(path) ? baseName(path) : undefined;
+}
+
+export function createBotWatch(opts: {
+  gateway: Gateway | null;
+  ledger?: LedgerStore;
+  now?: () => Date;
+  makeNonce?: () => string;
+}): BotWatch {
+  const store = opts.ledger ?? memoryLedgerStore();
+  const now = opts.now ?? (() => new Date());
+  const subs = new Set<() => void>();
+  let removals = 0;
+  const onOutput = (o: PinnedOutput, r: PinnedRequest) => {
+    if (o.kind === "list-checkins") {
+      const { entries, added } = adoptCheckins(state.ledger, o.result.entries);
+      store.save(entries);
+      patch({
+        ledger: entries,
+        lastListing: {
+          at: now().toISOString(),
+          exists: o.result.exists,
+          listed: o.result.entries.length,
+          added,
+          dropped: o.result.dropped,
+          omitted: o.result.omitted,
+          skipped: { ...o.result.skipped },
+        },
+      });
+      return;
+    }
+    if (o.kind === "watch") {
+      patch({
+        watch: { loaded: true, registry: o.result.registry },
+        ...(r.kind === "watch-add"
+          ? {
+              registeredHere: [
+                ...state.registeredHere.filter((p) => p !== norm(r.path)),
+                norm(r.path),
+              ],
+            }
+          : {}),
+      });
+      return;
+    }
+    const res = o.result;
+    const ledger = dropProject(state.ledger, res.projectKey);
+    store.save(ledger);
+    // The line says the entry is gone: the page's registry view drops it too.
+    // With watchError the entry is still in the file, so the view keeps it.
+    const w = state.watch;
+    const watch: WatchView =
+      w.loaded && w.registry && res.removed.watchEntry
+        ? {
+            loaded: true,
+            registry: {
+              ...w.registry,
+              projects: w.registry.projects.filter(
+                (p) => p.projectKey !== res.projectKey,
+              ),
+            },
+          }
+        : w;
+    patch({
+      ledger,
+      watch,
+      registeredHere: state.registeredHere.filter((p) => p !== res.path),
+      lastRemoval: {
+        path: res.path,
+        projectKey: res.projectKey,
+        name: res.projectKey,
+        watchError: res.watchError,
+        checkins: res.removed.checkins,
+        seq: ++removals,
+      },
+    });
+  };
+  const mk = (slotPrefix: string) =>
+    createPinnedRun({
+      gateway: opts.gateway,
+      slotPrefix,
+      now,
+      makeNonce: opts.makeNonce,
+      onOutput,
+    });
+  const runs = {
+    checkins: mk(CHECKIN_LIST_SLOT_PREFIX),
+    watch: mk(WATCH_SLOT_PREFIX),
+    remove: mk(REMOVE_SLOT_PREFIX),
+  };
+  let state: BotWatchState = {
+    ledger: [],
+    reattached: false,
+    watch: { loaded: false },
+    registeredHere: [],
+    dismissedOffers: [],
+    checkins: runs.checkins.getState(),
+    watchRun: runs.watch.getState(),
+    removeRun: runs.remove.getState(),
+  };
+  const emit = () => {
+    for (const fn of subs) fn();
+  };
+  const patch = (p: Partial<BotWatchState>) => {
+    state = { ...state, ...p };
+    emit();
+  };
+  runs.checkins.subscribe(() => patch({ checkins: runs.checkins.getState() }));
+  runs.watch.subscribe(() => patch({ watchRun: runs.watch.getState() }));
+  runs.remove.subscribe(() => patch({ removeRun: runs.remove.getState() }));
+  return {
+    getState: () => state,
+    subscribe(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+    reattach() {
+      if (state.reattached) return;
+      // Entries adopted in this page before the cache was read stay.
+      patch({
+        ledger: adoptCheckins(store.load(), state.ledger).entries,
+        reattached: true,
+      });
+    },
+    checkForResults: (appDir) =>
+      runs.checkins.start(appDir, { kind: "list-checkins" }),
+    loadWatch: (appDir) => runs.watch.start(appDir, { kind: "watch-list" }),
+    setWatched: (appDir, projectKey, watched) =>
+      runs.watch.start(appDir, { kind: "watch-set", projectKey, watched }),
+    register: (appDir, path, diagnosedAt) =>
+      runs.watch.start(appDir, { kind: "watch-add", path, diagnosedAt }),
+    dismissOffer(path) {
+      const p = norm(path);
+      if (!state.dismissedOffers.includes(p))
+        patch({ dismissedOffers: [...state.dismissedOffers, p] });
+    },
+    remove: (appDir, path) =>
+      runs.remove.start(appDir, { kind: "remove-import", path }),
+    async refresh() {
+      await Promise.all([
+        runs.checkins.refresh(),
+        runs.watch.refresh(),
+        runs.remove.refresh(),
+      ]);
+    },
+    runs,
+  };
+}
+
+// --- Views -------------------------------------------------------------------
+
+export type WatchStateKind =
+  "not-loaded" | "watched" | "opted-out" | "not-registered";
+
+export interface WatchStateView {
+  kind: WatchStateKind;
+  label: string;
+  entry?: WatchEntry;
+}
+
+/** What the page says about a project's watch state: only from a result line adopted in this page. */
+export function watchStateOf(
+  w: WatchView,
+  projectKey: string | undefined,
+): WatchStateView {
+  if (!w.loaded || !projectKey)
+    return {
+      kind: "not-loaded",
+      label:
+        "Bot watch state not loaded in this page. Load it to see it (a read-only listing that waits for your approval).",
+    };
+  const entry = w.registry?.projects.find((p) => p.projectKey === projectKey);
+  if (!entry)
+    return {
+      kind: "not-registered",
+      label: "Not registered for the Bot's weekly check-in.",
+    };
+  return entry.watched
+    ? { kind: "watched", label: "Watched by the Bot (weekly check-in).", entry }
+    : {
+        kind: "opted-out",
+        label: `Opted out of the Bot's weekly check-in${entry.optedOutAt ? ` (since ${entry.optedOutAt.slice(0, 10)})` : ""}. The project and its results stay.`,
+        entry,
+      };
+}
+
+/**
+ * The "Register for Bot watch" offer for an adopted import diagnosis, or
+ * null: not an import, a diagnosis time the pinned command does not accept,
+ * dismissed in this page session, already registered from this page, or
+ * already in the registry this page loaded (watched or opted out: add never
+ * undoes an opt-out, so it is not offered either).
+ */
+export function registrationOffer(
+  s: Pick<BotWatchState, "watch" | "registeredHere" | "dismissedOffers">,
+  recorded: { path: string; diagnosis: { generatedAt: string } } | undefined,
+): { path: string; projectKey: string; diagnosedAt: string } | null {
+  if (!recorded) return null;
+  const path = norm(recorded.path);
+  const projectKey = importProjectKey(path);
+  const diagnosedAt = recorded.diagnosis.generatedAt;
+  if (
+    !projectKey ||
+    !pinnedArgs({ kind: "watch-add", path, diagnosedAt }, "0".repeat(32)) ||
+    s.dismissedOffers.includes(path) ||
+    s.registeredHere.includes(path)
+  )
+    return null;
+  if (
+    s.watch.loaded &&
+    watchStateOf(s.watch, projectKey).kind !== "not-registered"
+  )
+    return null;
+  return { path, projectKey, diagnosedAt };
+}
+
+/** The Delete confirmation text: names the project and what will be removed. */
+export function deleteConfirmation(
+  name: string,
+  path: string,
+  checkins: number,
+): string {
+  return `Delete the imported project ${name}? On the Crew host this removes its clone at ${path}, its Bot check-in records in the check-in inbox and its Bot watch entry. On this dashboard it drops its recorded result${checkins > 0 ? ` and its ${checkins} Bot check-in entr${checkins === 1 ? "y" : "ies"}` : ""}. The original repository is not touched. This cannot be undone.`;
+}
+
+/**
+ * What the page changes after a removal line was adopted: the import list
+ * without the project (undefined when it did not hold it), and whether the
+ * live entry (the recorded import) is that project and must be dropped.
+ * Matched by project key (the import directory name, unique per import), so a
+ * trailing slash or a differently spelled area does not keep a stale entry.
+ */
+export function afterRemoval<L extends { projects: { path: string }[] }>(
+  r: Pick<RemovalNotice, "projectKey">,
+  list: L | undefined,
+  liveTarget: string | undefined,
+): { list?: L; discardLive: boolean } {
+  const gone = (p: string) => importProjectKey(p) === r.projectKey;
+  return {
+    ...(list && list.projects.some((p) => gone(p.path))
+      ? {
+          list: {
+            ...list,
+            projects: list.projects.filter((p) => !gone(p.path)),
+          },
+        }
+      : {}),
+    discardLive: liveTarget !== undefined && gone(liveTarget),
+  };
+}
+
+/** What the page says after a removal line was adopted. */
+export function removalMessage(r: RemovalNotice): {
+  tone: "green" | "yellow";
+  text: string;
+} {
+  if (r.watchError === null)
+    return {
+      tone: "green",
+      text: `Deleted ${r.name}: the clone, its watch entry and ${r.checkins} check-in record(s) were removed.`,
+    };
+  return {
+    tone: "yellow",
+    text: `Deleted ${r.name}: the directory was removed, but its watch entry could not be dropped (${r.watchError}). The Bot still sees an entry whose path no longer exists. Fix the registry, then retry the Delete (or run npm run watch -- remove ${r.projectKey} on the host).`,
+  };
+}

@@ -1,17 +1,24 @@
-// The dashboard's one "Recorded result" pulldown (Issue #111).
+// The dashboard's one "Recorded result" pulldown (Issues #111, #113).
 //
 // Its options are the built-in datasets (pre-recorded results bundled with the
-// app) and the imported projects that have an adopted Live session diagnosis.
-// The Live session itself is not an option: it stays a separate button, the
-// place where a new diagnosis or treatment is run.
+// app), the imported project that has an adopted Live session diagnosis, and
+// the Bot's weekly check-ins adopted into the ledger. The Live session itself
+// is not an option: it stays a separate button, the place where a new
+// diagnosis or treatment is run.
 //
-// No store of its own: an import's recorded result is the live entry that
-// PR #77 keeps (the saved session record: slot, paths, decisions; the
-// diagnosis is re-read from the slot's own history on mount). So it survives
-// a reload or remount exactly as the live entry does, and Discard in the Live
-// session removes it. That record holds one session, so there is at most one
-// imported result at a time; a later session on another patient replaces it.
+// An import's recorded result is the live entry that PR #77 keeps (the saved
+// session record: slot, paths, decisions; the diagnosis is re-read from the
+// slot's own history on mount). So it survives a reload or remount exactly as
+// the live entry does, and Discard in the Live session removes it. That
+// record holds one session, so there is at most one imported result at a
+// time; a later session on another patient replaces it.
+//
+// Bot check-ins come from the ledger cache (checkins.ts, owner decision 1 on
+// Issue #113; the inbox files are the source of truth). The pulldown shows the
+// newest check-in per project; the older ones the ledger holds are reached
+// from that project's view (the selection's `history`).
 
+import type { CheckinEntry } from "./checkins.ts";
 import { IMPORTS_DIR_NAME } from "./imports-area.ts";
 import {
   targetName,
@@ -51,6 +58,8 @@ export interface RecordedImport {
   date?: string;
 }
 
+const dateOf = (iso: string) => /^\d{4}-\d{2}-\d{2}/.exec(iso)?.[0];
+
 /**
  * The imported projects with an adopted diagnosis result: the live entry,
  * when its patient is an imported project and its diagnosis was read from the
@@ -61,7 +70,7 @@ export function recordedImports(s: LiveState): RecordedImport[] {
   const path = s.config?.target;
   const diagnosis = s.diagnosis?.fromTool ? s.diagnosis.diagnosis : undefined;
   if (!path || !diagnosis || !isImportedPath(path)) return [];
-  const date = /^\d{4}-\d{2}-\d{2}/.exec(diagnosis.generatedAt)?.[0];
+  const date = dateOf(diagnosis.generatedAt);
   return [
     {
       id: `${IMPORT_RESULT_PREFIX}${path}`,
@@ -73,16 +82,52 @@ export function recordedImports(s: LiveState): RecordedImport[] {
   ];
 }
 
+// --- Bot check-ins -------------------------------------------------------------
+
+const newestFirst = (a: CheckinEntry, b: CheckinEntry) =>
+  a.diagnosis.generatedAt < b.diagnosis.generatedAt
+    ? 1
+    : a.diagnosis.generatedAt > b.diagnosis.generatedAt
+      ? -1
+      : 0;
+
+/** The ledger's check-ins by project, each newest first; projects ordered by their newest check-in. */
+export function checkinProjects(
+  ledger: readonly CheckinEntry[],
+): CheckinEntry[][] {
+  const by = new Map<string, CheckinEntry[]>();
+  for (const e of ledger) {
+    const list = by.get(e.projectKey) ?? [];
+    if (!list.some((x) => x.id === e.id)) list.push(e);
+    by.set(e.projectKey, list);
+  }
+  return [...by.values()]
+    .map((l) => l.sort(newestFirst))
+    .sort((a, b) => newestFirst(a[0]!, b[0]!));
+}
+
+/** The pulldown label of a check-in: "<project name> · Bot check-in · YYYY-MM-DD". */
+export function checkinLabel(e: CheckinEntry): string {
+  const date = dateOf(e.diagnosis.generatedAt);
+  return `${e.diagnosis.targetName} · Bot check-in${date ? ` · ${date}` : ""}`;
+}
+
+// --- The options -----------------------------------------------------------------
+
 export interface RecordedOption {
   value: string;
   label: string;
-  group: "dataset" | "import";
+  group: "dataset" | "import" | "checkin";
 }
 
-/** Every option of the pulldown: the built-in datasets first, then the imported results. */
+/**
+ * Every option of the pulldown: the built-in datasets first, then the imported
+ * result, then the newest Bot check-in of each project in the ledger.
+ */
 export function recordedOptions(
   datasets: readonly { id: string; tabLabel: string }[],
   s: LiveState,
+  ledger: readonly CheckinEntry[] = [],
 ): RecordedOption[] {
   return [
     ...datasets.map((d) => ({
@@ -95,38 +140,67 @@ export function recordedOptions(
       label: r.date ? `${r.name} · diagnosed ${r.date}` : r.name,
       group: "import" as const,
     })),
+    ...checkinProjects(ledger).map((l) => ({
+      value: l[0]!.id,
+      label: checkinLabel(l[0]!),
+      group: "checkin" as const,
+    })),
   ];
 }
 
 export type RecordedSelection<D> =
   | { kind: "live" }
   | { kind: "dataset"; dataset: D }
-  | { kind: "import"; entry: RecordedImport };
+  | { kind: "import"; entry: RecordedImport }
+  | {
+      kind: "checkin";
+      /** The check-in shown (the newest of its project, or an older one picked from the history). */
+      entry: CheckinEntry;
+      /** Every check-in of the same project in the ledger, newest first. */
+      history: CheckinEntry[];
+    };
 
 /**
  * What the page shows for selection `id`: the Live session, a built-in
- * dataset, or an imported project's recorded result. An id that is no longer
- * an option (its live entry was discarded or replaced) falls back to the
- * first built-in dataset.
+ * dataset, an imported project's recorded result, or a Bot check-in (any one
+ * the ledger holds, also an older one reached from the project's history). An
+ * id that is no longer an option (its live entry was discarded or replaced,
+ * its check-ins were dropped) falls back to the first built-in dataset.
  */
 export function resolveSelection<D extends { id: string }>(
   id: string,
   datasets: readonly D[],
   s: LiveState,
+  ledger: readonly CheckinEntry[] = [],
 ): RecordedSelection<D> {
   if (id === LIVE_ENTRY_ID) return { kind: "live" };
   const entry = recordedImports(s).find((r) => r.id === id);
   if (entry) return { kind: "import", entry };
+  for (const history of checkinProjects(ledger)) {
+    const c = history.find((e) => e.id === id);
+    if (c) return { kind: "checkin", entry: c, history };
+  }
   return {
     kind: "dataset",
     dataset: datasets.find((d) => d.id === id) ?? datasets[0]!,
   };
 }
 
-/** The pulldown's value: the shown recorded result, or "" (its placeholder) on the Live session. */
+/**
+ * The pulldown's value: the shown recorded result, or "" (its placeholder) on
+ * the Live session. An older check-in shows its project's option (the newest).
+ */
 export function pulldownValue<D extends { id: string }>(
   sel: RecordedSelection<D>,
 ): string {
-  if (sel.kind === "live") return "";
-  return sel.kind === "dataset" ? sel.dataset.id : sel.entry.id;
+  switch (sel.kind) {
+    case "live":
+      return "";
+    case "dataset":
+      return sel.dataset.id;
+    case "import":
+      return sel.entry.id;
+    case "checkin":
+      return sel.history[0]!.id;
+  }
 }

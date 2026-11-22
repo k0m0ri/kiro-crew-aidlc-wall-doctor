@@ -1,4 +1,4 @@
-// Bot watch commands (Issue #113, step 1 part A: logic only, not wired yet).
+// Bot watch commands (Issue #113; built in step 1 part A, run by bot-watch.ts).
 // The page reaches ~/.wall-doctor only through pinned CLIs that run in an
 // app-started diagnostician session after a panel approval, like the imports
 // listing (live-imports-list.ts classifyListCommand). This module holds:
