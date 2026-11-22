@@ -214,6 +214,14 @@ function inputOf(meta: Record<string, unknown>): string {
   return "";
 }
 
+/** Tool identity and command of any permission row, pending or resolved. */
+export function permissionCommand(r: HistoryRow): {
+  tool: string;
+  input: string;
+} {
+  return { tool: toolOf(r.meta, r.content), input: inputOf(r.meta) };
+}
+
 /** Permission rows still waiting: `resolved` is falsy (the Gateway's own rule). */
 export function pendingApprovals(
   rows: HistoryRow[],

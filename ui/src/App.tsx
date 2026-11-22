@@ -35,6 +35,7 @@ import {
 import {
   createImportsList,
   pickTarget,
+  storageListingStore,
   pickerView,
   type ImportsList,
   type ListState,
@@ -1193,7 +1194,12 @@ function useLiveImport(): ImportProps {
     createLiveImport(api ? createGateway(api) : null),
   );
   const [picker] = useState(() =>
-    createImportsList(api ? createGateway(api) : null),
+    createImportsList(
+      api ? createGateway(api) : null,
+      undefined,
+      undefined,
+      storageListingStore(storageOrNull()),
+    ),
   );
   const state = useSyncExternalStore(
     live.subscribe,
@@ -1211,6 +1217,10 @@ function useLiveImport(): ImportProps {
   }, [live, picker]);
   useAppEvents("approval", refresh);
   useAppEvents("slots", refresh);
+  // A remount picks up the listing session it started (and reads its output).
+  useEffect(() => {
+    void picker.connect();
+  }, [picker]);
   const running =
     state.phase === "starting" ||
     state.phase === "waiting" ||
@@ -1484,6 +1494,15 @@ function ImportPicker({
       ))}
       {s.phase === "waiting" && s.pending.length === 0 && (
         <Muted>Waiting for the listing command…</Muted>
+      )}
+      {s.slot && (s.phase === "waiting" || s.phase === "failed") && (
+        <Muted>
+          Listing session: {s.slot}
+          {s.rediscovered ? " (picked up again)" : ""}
+          {s.stats
+            ? ` · last read: ${s.stats.rows} rows, ${s.stats.permissionRows} approval rows (${s.stats.pendingRows} open)`
+            : " · not read yet"}
+        </Muted>
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
     </div>
