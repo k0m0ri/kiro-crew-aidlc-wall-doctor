@@ -6,6 +6,7 @@ import {
   IMPORT_LIST_MARKER,
   IMPORT_LIST_SCHEMA,
   LISTING_DONE_REPLY,
+  LISTING_REJECTED_REPLY,
   LISTING_STORE_KEY,
   LIST_SLOT_PREFIX,
   LIST_TIMEOUT_MS,
@@ -897,6 +898,111 @@ test("a listing session that also ran another command is not used", async () => 
   assert.equal(list.getState().phase, "failed");
   assert.match(list.getState().error!, /other than the pinned listing/);
   assert.equal(list.getState().list, undefined);
+});
+
+// --- coordinator review of PR #103 -------------------------------------------------
+
+const FORGED: ImportList = {
+  area: AREA,
+  exists: true,
+  projects: [{ name: "forged-00000000", path: `${AREA}/forged-00000000` }],
+};
+const foreignRow = (resolved?: string): Row => ({
+  role: "permission",
+  content: "shell",
+  meta: {
+    approval_id: "2",
+    mid: "m2",
+    tool_name: "run_command",
+    tool_input: JSON.stringify({ command: "node print-listing.js" }),
+    ...(resolved === undefined ? {} : { resolved }),
+  },
+});
+
+test("any permission row for another command blocks the listing, pending or resolved, in any state", async () => {
+  for (const state of [undefined, "approved", "rejected", "cancelled", "x"]) {
+    // the pinned command's resolved row is dropped and its own output is absent
+    const h = hostGateway({
+      onApprove: (rows, p) => {
+        rows.splice(rows.indexOf(p), 1);
+        rows.push(foreignRow(state), tool(importListLine(FORGED, NONCE_V)));
+      },
+    });
+    const list = picker(h);
+    await list.start(APP);
+    await list.approve(list.getState().pending[0]!.key);
+    const s = list.getState();
+    assert.equal(s.phase, "failed", String(state));
+    assert.match(s.error!, /other than the pinned listing/, String(state));
+    assert.equal(s.list, undefined, String(state));
+  }
+});
+
+test("second command approved in the Crew chat, its resolved row dropped: the row seen while pending still blocks the forged line", async () => {
+  // the panel approves the pinned command; its row is dropped and it prints nothing yet
+  const h = hostGateway({
+    onApprove: (rows, p) => {
+      rows.splice(rows.indexOf(p), 1);
+    },
+  });
+  const list = picker(h);
+  await list.start(APP);
+  await list.approve(list.getState().pending[0]!.key);
+  const rows = h.slots.get(listingSlot(h))!;
+  // the agent asks for a second command: a read shows it pending (not approvable here)
+  const second = foreignRow();
+  rows.push(second);
+  await list.refresh();
+  assert.equal(list.getState().phase, "waiting");
+  assert.equal(list.getState().pending[0]!.approvable, false);
+  // a human approves it in the Crew chat: its row is dropped, its forged line lands
+  rows.splice(rows.indexOf(second), 1);
+  rows.push(tool(importListLine(FORGED, NONCE_V)), reply(LISTING_DONE_REPLY));
+  await list.refresh();
+  const s = list.getState();
+  assert.equal(s.phase, "failed");
+  assert.match(s.error!, /other than the pinned listing/);
+  assert.equal(s.list, undefined);
+});
+
+test("residual limit: a second command whose row no read ever showed cannot be detected", async () => {
+  // requested, approved elsewhere and dropped between two reads of the panel:
+  // nothing in the history read tells it apart from the pinned command's output.
+  // Documented in docs/repo-import-notes.md; this test pins the known limit.
+  const h = hostGateway({
+    onApprove: (rows, p) => {
+      rows.splice(rows.indexOf(p), 1);
+      rows.push(tool(importListLine(FORGED, NONCE_V)));
+    },
+  });
+  const list = picker(h);
+  await list.start(APP);
+  await list.approve(list.getState().pending[0]!.key);
+  assert.equal(list.getState().phase, "listed");
+  assert.deepEqual(list.getState().list, FORGED);
+});
+
+test("only a row that is exactly the closing reply ends the wait; quoting it does not", async () => {
+  const h = hostGateway({ onApprove: () => {} });
+  const list = picker(h);
+  await list.start(APP);
+  await list.approve(list.getState().pending[0]!.key);
+  const rows = h.slots.get(listingSlot(h))!;
+  rows.push(
+    reply(`I will reply "${LISTING_DONE_REPLY}" when the command has run.`),
+    reply(`Plan: run it, then say ${LISTING_DONE_REPLY}`),
+    reply(`If rejected I reply "${LISTING_REJECTED_REPLY}"`),
+  );
+  for (let k = 0; k < 3; k++) await list.refresh();
+  assert.equal(list.getState().phase, "waiting");
+  assert.equal(list.getState().error, undefined);
+  // the reply itself (surrounding whitespace allowed), seen on two reads in a row
+  rows.push(reply(`  ${LISTING_DONE_REPLY}\n`));
+  await list.refresh();
+  assert.equal(list.getState().phase, "waiting");
+  await list.refresh();
+  assert.equal(list.getState().phase, "failed");
+  assert.match(list.getState().error!, /finished, but no listing output/);
 });
 
 test("an adopt landing during a listing still wins, also when that listing ends without output", async () => {

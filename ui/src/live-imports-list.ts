@@ -464,9 +464,11 @@ export const LISTING_REJECTED_REPLY = "Listing rejected.";
 const REJECTED_DECISION = /reject|deny|denied|cancel/i;
 
 /**
- * What the resolved permission rows of a listing session say: `approved` when
- * a resolved, not-rejected row is the pinned listing command; `foreign` when a
- * resolved, not-rejected row is any other command (it may have printed lines).
+ * What the permission rows of a listing session say. `approved`: a resolved,
+ * not-rejected row is the pinned listing command. `foreign`: ANY row that is
+ * not the pinned listing command, pending or resolved, in any state (a
+ * command other than the listing may print a forged line with this nonce).
+ * A row the history read no longer shows cannot be counted here.
  */
 export function listingPermissions(
   rows: HistoryRow[],
@@ -477,20 +479,23 @@ export function listingPermissions(
   let foreign = false;
   for (const r of rows) {
     if (r.role !== "permission") continue;
-    const res = r.meta.resolved;
-    if (!res || (typeof res === "string" && REJECTED_DECISION.test(res)))
-      continue;
     const { tool, input } = permissionCommand(r);
-    if (classifyListCommand(tool, input, appDir, nonce).approvable)
+    if (!classifyListCommand(tool, input, appDir, nonce).approvable) {
+      foreign = true;
+      continue;
+    }
+    const res = r.meta.resolved;
+    if (res && !(typeof res === "string" && REJECTED_DECISION.test(res)))
       approved = true;
-    else foreign = true;
   }
   return { approved, foreign };
 }
 
 /**
- * The agent's closing reply, if any. Used only to stop waiting (it never
- * supplies a list): "done" with nothing landed ends in an error.
+ * The agent's closing reply, if any: an agent row whose whole trimmed text is
+ * the reply (a row that only quotes the phrase does not count). Used only to
+ * stop waiting (it never supplies a list): "done" with nothing landed ends in
+ * an error.
  */
 export function closingReply(
   rows: HistoryRow[],
@@ -499,8 +504,9 @@ export function closingReply(
   for (const r of rows) {
     if (r.role === "user" || r.role === "permission" || isToolOutputRow(r))
       continue;
-    if (r.content.includes(LISTING_REJECTED_REPLY)) out = "rejected";
-    else if (r.content.includes(LISTING_DONE_REPLY)) out = "done";
+    const t = r.content.trim();
+    if (t === LISTING_REJECTED_REPLY) out = "rejected";
+    else if (t === LISTING_DONE_REPLY) out = "done";
   }
   return out;
 }
@@ -562,6 +568,11 @@ export function createImportsList(
   let waitingSince = 0;
   /** Reads in a row that showed the closing reply with nothing landed. */
   let finishedReads = 0;
+  /**
+   * A permission row for another command was seen in any read of this
+   * listing (kept, so a row the Gateway drops once resolved still counts).
+   */
+  let foreignSeen = false;
   const decided = new Set<string>();
   const subs = new Set<() => void>();
   const set = (patch: Partial<ListState>) => {
@@ -604,13 +615,14 @@ export function createImportsList(
     const slot = state.slot!;
     const r = listFromRows(rows, -1, Infinity, nonce);
     const perms = listingPermissions(rows, appDir, nonce);
+    if (perms.foreign) foreignSeen = true;
     const approved = approvedHere || perms.approved;
     const landed =
       r.conflict || r.list || r.error !== undefined || r.unrecognised;
-    if (landed && perms.foreign)
+    if (landed && foreignSeen)
       return {
         phase: "failed",
-        error: `${NOT_LISTED} the listing session also ran a command other than the pinned listing, so its output was not used.`,
+        error: `${NOT_LISTED} the listing session also holds a permission request (pending or decided) for a command other than the pinned listing, so its output was not used.`,
       };
     if (landed && approved) {
       if (r.conflict)
@@ -717,6 +729,7 @@ export function createImportsList(
   const bind = (slot: string, patch: Partial<ListState> = {}) => {
     waitingSince = now().getTime();
     finishedReads = 0;
+    foreignSeen = false;
     set({ phase: "waiting", slot, ...patch });
     persist();
   };
