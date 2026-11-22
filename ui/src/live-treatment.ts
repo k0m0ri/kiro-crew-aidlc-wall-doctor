@@ -51,6 +51,20 @@ function inside(parent: string, child: string): boolean {
   return b === a || b.startsWith(a + "/");
 }
 
+/**
+ * A fixture shipped inside the checkout (`<appDir>/fixtures/<name>`, for
+ * example healthy-mini) may be the patient: it is only read, and the copy
+ * directory must still be outside the checkout. Nothing else inside the
+ * checkout, and nothing that contains it, may be.
+ */
+function isCheckoutFixture(appDir: string, target: string): boolean {
+  const rest = norm(target).slice(norm(appDir).length);
+  return (
+    norm(target).startsWith(norm(appDir) + "/") &&
+    /^\/fixtures\/[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(rest)
+  );
+}
+
 /** Problems with the paths; empty when the session may start. */
 export function validateConfig(c: LiveConfig): string[] {
   const errors: string[] = [];
@@ -67,7 +81,10 @@ export function validateConfig(c: LiveConfig): string[] {
   if (errors.length > 0) return errors;
   if (inside(c.target, c.copyDir) || inside(c.copyDir, c.target))
     errors.push("Copy directory must be outside the patient repo");
-  if (inside(c.target, c.appDir) || inside(c.appDir, c.target))
+  if (
+    !isCheckoutFixture(c.appDir, c.target) &&
+    (inside(c.target, c.appDir) || inside(c.appDir, c.target))
+  )
     errors.push("Patient repo and Wall Doctor checkout must be separate");
   if (inside(c.appDir, c.copyDir))
     errors.push("Copy directory must be outside the Wall Doctor checkout");

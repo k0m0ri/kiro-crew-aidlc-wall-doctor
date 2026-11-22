@@ -36,12 +36,28 @@ import {
 } from "./live-import";
 import {
   createImportsList,
-  pickTarget,
   storageListingStore,
   pickerView,
   type ImportsList,
   type ListState,
 } from "./live-imports-list";
+import {
+  CANDIDATE_GROUP_LABEL,
+  COPIES_DIR,
+  HOME_SOURCE_LABEL,
+  deriveHome,
+  detectCheckout,
+  effectiveCopyDir,
+  generatedCopyDir,
+  patientCandidates,
+  runStamp,
+  selectedCandidate,
+  storageRecentStore,
+  type CandidateGroup,
+  type CheckoutDetection,
+  type CopyDirView,
+  type PatientCandidate,
+} from "./live-form";
 import {
   applyPatientRequest,
   pickFromSelector,
@@ -1401,66 +1417,90 @@ function PendingCard({
   );
 }
 
+const SELECT_STYLE: CSSProperties = {
+  display: "block",
+  width: "100%",
+  boxSizing: "border-box",
+  marginTop: 4,
+  padding: "6px 8px",
+  borderRadius: 8,
+  border: `1px solid ${BORDER}`,
+  background: "var(--bg)",
+  color: TEXT,
+  fontFamily: MONO,
+  fontSize: 12.5,
+};
+
+const CANDIDATE_GROUPS: CandidateGroup[] = ["imported", "watched", "recent"];
+
 /**
- * Pulldown of the projects in the imports area (read from the Crew host by an
- * approved read-only listing). Picking one fills the Patient repo field; the
- * field stays free text.
+ * Pulldown of patient candidates (issue 110): imported projects, the Bot's
+ * watched projects and recently used patients. Picking one fills the Patient
+ * repo field, which stays free text for anything else.
  */
-function ImportPicker({
-  imp,
-  appDir,
+function PatientCandidates({
+  candidates,
   target,
   onPick,
 }: {
-  imp: ImportProps;
-  appDir: string;
+  candidates: PatientCandidate[];
   target: string;
   onPick: (path: string) => void;
 }) {
+  const selected = selectedCandidate(candidates, target);
+  return (
+    <label style={{ display: "block", fontSize: 12.5, color: MUTED }}>
+      Choose a patient
+      <select
+        value={selected}
+        disabled={candidates.length === 0}
+        onChange={(e) => {
+          if (e.target.value) onPick(e.target.value);
+        }}
+        style={SELECT_STYLE}
+      >
+        <option value="">
+          {candidates.length === 0
+            ? "(no candidates yet: type a path above)"
+            : selected
+              ? "Choose another patient…"
+              : "Choose a patient… (or type any path above)"}
+        </option>
+        {CANDIDATE_GROUPS.map((g) => {
+          const items = candidates.filter((c) => c.group === g);
+          return items.length === 0 ? null : (
+            <optgroup key={g} label={CANDIDATE_GROUP_LABEL[g]}>
+              {items.map((c) => (
+                <option key={c.path} value={c.path}>
+                  {c.name} · {c.path}
+                </option>
+              ))}
+            </optgroup>
+          );
+        })}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * Loads the projects in the imports area (read from the Crew host by an
+ * approved read-only listing) into the patient candidates.
+ */
+function ImportPicker({ imp, appDir }: { imp: ImportProps; appDir: string }) {
   const s = imp.pickerState;
   const list = s.list;
-  const v = pickerView(list, target);
+  const v = pickerView(list, "");
   const busy =
     s.phase === "starting" || s.phase === "waiting" || s.deciding !== undefined;
   return (
     <div style={{ fontSize: 12.5, color: MUTED }}>
-      <label style={{ display: "block" }}>
-        Imported projects
-        <select
-          value={v.selected}
-          disabled={v.disabled}
-          onChange={(e) => onPick(pickTarget(list, e.target.value, target))}
-          style={{
-            display: "block",
-            width: "100%",
-            boxSizing: "border-box",
-            marginTop: 4,
-            padding: "6px 8px",
-            borderRadius: 8,
-            border: `1px solid ${BORDER}`,
-            background: "var(--bg)",
-            color: TEXT,
-            fontFamily: MONO,
-            fontSize: 12.5,
-          }}
-        >
-          <option value="">
-            {v.disabled ? "(none to pick)" : "Choose an imported project…"}
-          </option>
-          {v.options.map((p) => (
-            <option key={p.path} value={p.path}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </label>
       <div
         style={{
           display: "flex",
           gap: 8,
           alignItems: "center",
           flexWrap: "wrap",
-          marginTop: 6,
         }}
       >
         <Btn
@@ -1633,6 +1673,176 @@ function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
   );
 }
 
+/** Reads the app's install record once per mount for the checkout it was installed from. */
+function useCheckoutDetection(): CheckoutDetection {
+  const api = useApiOrNull();
+  const [get] = useState(() =>
+    api ? (path: string) => api.get<unknown>(path) : null,
+  );
+  const [d, setD] = useState<CheckoutDetection>({ status: "checking" });
+  useEffect(() => {
+    let alive = true;
+    void detectCheckout(get).then((r) => {
+      if (alive) setD(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [get]);
+  return d;
+}
+
+function ReadOnlyPath({
+  label,
+  path,
+  children,
+}: {
+  label: string;
+  path: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div style={{ fontSize: 12.5, color: MUTED }}>
+      {label}
+      <code
+        style={{
+          display: "block",
+          marginTop: 4,
+          padding: "6px 8px",
+          borderRadius: 8,
+          border: `1px dashed ${BORDER}`,
+          color: TEXT,
+          fontFamily: MONO,
+          fontSize: 12.5,
+          wordBreak: "break-all",
+        }}
+      >
+        {path}
+      </code>
+      {children}
+    </div>
+  );
+}
+
+const CHECKOUT_LABEL = "Wall Doctor checkout on the Crew host";
+
+/**
+ * The checkout field. When the app's install record names the folder it was
+ * installed from and the field holds that path, it is shown as text with the
+ * field behind a disclosure; otherwise the field is shown as before.
+ */
+function CheckoutField({
+  value,
+  detection,
+  onChange,
+}: {
+  value: string;
+  detection: CheckoutDetection;
+  onChange: (v: string) => void;
+}) {
+  const field = (
+    <PathField
+      label={CHECKOUT_LABEL}
+      placeholder="/path/to/kiro-crew-aidlc-wall-doctor"
+      value={value}
+      onChange={onChange}
+    />
+  );
+  if (detection.status === "found" && value.trim() === detection.path)
+    return (
+      <ReadOnlyPath label={CHECKOUT_LABEL} path={detection.path}>
+        <Muted style={{ marginTop: 4 }}>
+          From the app's install record on the Gateway (the folder it was
+          installed from).
+        </Muted>
+        <details style={{ marginTop: 4 }}>
+          <summary style={{ cursor: "pointer" }}>Advanced: change it</summary>
+          <div style={{ marginTop: 6 }}>{field}</div>
+        </details>
+      </ReadOnlyPath>
+    );
+  return (
+    <div>
+      {field}
+      {detection.status === "checking" && (
+        <Muted style={{ marginTop: 4 }}>
+          Reading the app's install record…
+        </Muted>
+      )}
+      {detection.status === "found" && (
+        <Muted style={{ marginTop: 4 }}>
+          The app's install record names{" "}
+          <code style={{ fontFamily: MONO }}>{detection.path}</code>.{" "}
+          <Btn onClick={() => onChange(detection.path)}>Use it</Btn>
+        </Muted>
+      )}
+      {detection.status === "unavailable" && (
+        <Muted style={{ marginTop: 4 }}>
+          Not detected: {detection.reason}. Enter it by hand; this page keeps it
+          as a draft.
+        </Muted>
+      )}
+    </div>
+  );
+}
+
+const COPY_LABEL = "Copy directory (empty or new; treatments run only here)";
+
+/**
+ * The copy directory: generated for each run and shown as text, with an
+ * override for one run. A bound session shows its own.
+ */
+function CopyDirField({
+  bound,
+  override,
+  view,
+  onChange,
+}: {
+  bound?: string;
+  override: string;
+  view: CopyDirView;
+  onChange: (v: string) => void;
+}) {
+  if (bound)
+    return (
+      <ReadOnlyPath label={COPY_LABEL} path={bound}>
+        <Muted style={{ marginTop: 4 }}>This session's copy directory.</Muted>
+      </ReadOnlyPath>
+    );
+  if (override || !view.ok)
+    return (
+      <div>
+        <PathField
+          label={COPY_LABEL}
+          placeholder="/path/to/an/empty/or/new/directory"
+          value={override}
+          onChange={onChange}
+        />
+        {view.ok ? (
+          <Muted style={{ marginTop: 4 }}>
+            Override for this run only.{" "}
+            <Btn onClick={() => onChange("")}>Use the generated path</Btn>
+          </Muted>
+        ) : (
+          !override && <Muted style={{ marginTop: 4 }}>{view.reason}</Muted>
+        )}
+      </div>
+    );
+  return (
+    <ReadOnlyPath label={COPY_LABEL} path={view.path}>
+      <Muted style={{ marginTop: 4 }}>
+        Generated for this run under{" "}
+        <code style={{ fontFamily: MONO }}>
+          {view.home.home}/{COPIES_DIR}
+        </code>{" "}
+        (home directory from {HOME_SOURCE_LABEL[view.home.source]}). A new one
+        is made for the next run. The commands below pin this exact path.{" "}
+        <Btn onClick={() => onChange(view.path)}>Change</Btn>
+      </Muted>
+    </ReadOnlyPath>
+  );
+}
+
 function GatewayPanel({
   state,
   live,
@@ -1644,27 +1854,47 @@ function GatewayPanel({
   imp?: ImportProps;
   patient?: PatientProps;
 }) {
-  // The fields survive a remount through the page's Web Storage where the host
-  // allows it; a bound session's own paths win (below).
+  // The checkout and patient fields survive a remount through the page's Web
+  // Storage where the host allows it; a bound session's own paths win (below).
+  // The copy directory is not kept: it is generated anew for every run.
   const [draft] = useState(() => storageDraftStore(storageOrNull()));
   const request = patient?.request ?? null;
-  const [cfg, setCfg] = useState<LiveConfig>(() =>
-    applyPatientRequest(
-      state.config ?? draft.load() ?? { appDir: "", target: "", copyDir: "" },
-      request,
-    ),
-  );
+  const [cfg, setCfg] = useState<LiveConfig>(() => {
+    const base = state.config ??
+      draft.load() ?? { appDir: "", target: "", copyDir: "" };
+    return applyPatientRequest({ ...base, copyDir: "" }, request);
+  });
   useEffect(() => {
-    draft.save(cfg);
+    draft.save({ ...cfg, copyDir: "" });
   }, [draft, cfg]);
-  // A session picked up again after a reload brings its paths back.
+  // A session picked up again after a reload brings its paths back. Its copy
+  // directory is shown from the session itself while it is bound; a copy
+  // override is never carried into the next run.
   const [seenConfig, setSeenConfig] = useState(state.config);
   if (state.config !== seenConfig) {
     setSeenConfig(state.config);
-    if (state.config) setCfg(state.config);
+    if (state.config) setCfg({ ...state.config, copyDir: "" });
   }
+  // Every run gets a new copy directory: the stamp is renewed whenever the
+  // panel returns to idle (Discard, or a start that failed).
+  const [stamp, setStamp] = useState(() => runStamp(new Date()));
+  const [seenPhase, setSeenPhase] = useState(state.phase);
+  if (state.phase !== seenPhase) {
+    setSeenPhase(state.phase);
+    if (state.phase === "idle") setStamp(runStamp(new Date()));
+  }
+  // The checkout the app was installed from, when its install record says.
+  const checkout = useCheckoutDetection();
+  const [seenCheckout, setSeenCheckout] = useState(checkout);
+  if (checkout !== seenCheckout) {
+    setSeenCheckout(checkout);
+    if (checkout.status === "found" && !cfg.appDir.trim())
+      setCfg((c) => ({ ...c, appDir: checkout.path }));
+  }
+  const [recentStore] = useState(() => storageRecentStore(storageOrNull()));
+  const [recent, setRecent] = useState(() => recentStore.load());
   // An imported project picked in the top selector sets the patient repo
-  // field, like the Imported projects pulldown below (issue 108).
+  // field, like the patient pulldown below (issue 108).
   const [seenRequest, setSeenRequest] = useState(request);
   if (request !== seenRequest) {
     setSeenRequest(request);
@@ -1693,8 +1923,26 @@ function GatewayPanel({
       }
     });
   }, [importer, picker]);
-  const errors = validateConfig(cfg);
-  const filled = cfg.appDir && cfg.target && cfg.copyDir;
+  const home = deriveHome(
+    imp?.pickerState.list?.area ?? imp?.state.imported?.area,
+    cfg.appDir,
+  );
+  const copyView = generatedCopyDir(cfg.target, home, stamp);
+  const bound = state.phase !== "idle" ? state.config : undefined;
+  // What Start sends: exactly what the form shows.
+  const run: LiveConfig = bound ?? {
+    appDir: cfg.appDir.trim(),
+    target: cfg.target.trim(),
+    copyDir: effectiveCopyDir(cfg.copyDir, copyView),
+  };
+  const candidates = patientCandidates({
+    imported: imp ? pickerView(imp.pickerState.list, "").options : [],
+    home,
+    appDir: cfg.appDir,
+    recent,
+  });
+  const errors = validateConfig(run);
+  const filled = run.appDir && run.target && run.copyDir;
   const status = PANEL_STATUS_VIEW[liveEntryView(state).status];
   return (
     <Panel style={{ marginTop: 14 }}>
@@ -1718,11 +1966,10 @@ function GatewayPanel({
         Gateway approval mode must be interactive; this page does not change it.
       </Muted>
       <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
-        <PathField
-          label="Wall Doctor checkout on the Crew host"
-          placeholder="/path/to/kiro-crew-aidlc-wall-doctor"
+        <CheckoutField
           value={cfg.appDir}
-          onChange={(appDir) => setCfg({ ...cfg, appDir })}
+          detection={checkout}
+          onChange={(appDir) => setCfg((c) => ({ ...c, appDir }))}
         />
         <PathField
           label="Patient repo (read-only, never modified)"
@@ -1730,20 +1977,18 @@ function GatewayPanel({
           value={cfg.target}
           onChange={(target) => setCfg({ ...cfg, target })}
         />
-        {imp && (
-          <ImportPicker
-            imp={imp}
-            appDir={cfg.appDir}
-            target={cfg.target}
-            onPick={(target) => setCfg((c) => ({ ...c, target }))}
-          />
-        )}
+        <PatientCandidates
+          candidates={candidates}
+          target={cfg.target}
+          onPick={(target) => setCfg((c) => ({ ...c, target }))}
+        />
+        {imp && <ImportPicker imp={imp} appDir={cfg.appDir} />}
         {imp && <ImportBox imp={imp} appDir={cfg.appDir} />}
-        <PathField
-          label="Copy directory (empty or new; treatments run only here)"
-          placeholder="/tmp/wall-doctor-dead-memo-cli-copy"
-          value={cfg.copyDir}
-          onChange={(copyDir) => setCfg({ ...cfg, copyDir })}
+        <CopyDirField
+          bound={bound?.copyDir}
+          override={cfg.copyDir}
+          view={copyView}
+          onChange={(copyDir) => setCfg((c) => ({ ...c, copyDir }))}
         />
       </div>
       {filled && errors.length > 0 && (
@@ -1751,7 +1996,10 @@ function GatewayPanel({
       )}
       <div style={{ marginTop: 12 }}>
         <Btn
-          onClick={() => void live.start(cfg)}
+          onClick={() => {
+            setRecent(recentStore.add(run.target));
+            void live.start(run);
+          }}
           disabled={!filled || errors.length > 0 || state.phase !== "idle"}
         >
           {state.phase === "starting"
