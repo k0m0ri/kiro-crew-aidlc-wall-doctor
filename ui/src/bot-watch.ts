@@ -824,9 +824,33 @@ export function watchStateOf(
       };
 }
 
+export interface RegistrationOffer {
+  path: string;
+  projectKey: string;
+  diagnosedAt: string;
+}
+
+/** An import diagnosis the pinned `watch add` would accept, or null. */
+function offerCandidate(
+  recorded: { path: string; diagnosis: { generatedAt: string } } | undefined,
+): RegistrationOffer | null {
+  if (!recorded) return null;
+  const path = norm(recorded.path);
+  const projectKey = importProjectKey(path);
+  const diagnosedAt = recorded.diagnosis.generatedAt;
+  if (
+    !projectKey ||
+    !pinnedArgs({ kind: "watch-add", path, diagnosedAt }, "0".repeat(32))
+  )
+    return null;
+  return { path, projectKey, diagnosedAt };
+}
+
 /**
  * The "Register for Bot watch" offer for an adopted import diagnosis, or
  * null: not an import, a diagnosis time the pinned command does not accept,
+ * watch state not loaded in this page (the project may already be
+ * registered, so nothing is offered until a listing says it is not),
  * dismissed in this page session, already registered from this page, or
  * already in the registry this page loaded (watched or opted out: add never
  * undoes an opt-out, so it is not offered either).
@@ -834,24 +858,52 @@ export function watchStateOf(
 export function registrationOffer(
   s: Pick<BotWatchState, "watch" | "registeredHere" | "dismissedOffers">,
   recorded: { path: string; diagnosis: { generatedAt: string } } | undefined,
-): { path: string; projectKey: string; diagnosedAt: string } | null {
-  if (!recorded) return null;
-  const path = norm(recorded.path);
-  const projectKey = importProjectKey(path);
-  const diagnosedAt = recorded.diagnosis.generatedAt;
+): RegistrationOffer | null {
+  const c = offerCandidate(recorded);
   if (
-    !projectKey ||
-    !pinnedArgs({ kind: "watch-add", path, diagnosedAt }, "0".repeat(32)) ||
-    s.dismissedOffers.includes(path) ||
-    s.registeredHere.includes(path)
+    !c ||
+    !s.watch.loaded ||
+    s.dismissedOffers.includes(c.path) ||
+    s.registeredHere.includes(c.path) ||
+    watchStateOf(s.watch, c.projectKey).kind !== "not-registered"
   )
     return null;
+  return c;
+}
+
+/**
+ * What the offer's place on the Live entry and the recorded import view
+ * shows: nothing for a project dismissed or registered from this page (in
+ * every watch state), the offer (watch state loaded, project not in the
+ * registry), the "not loaded + Load watch state" affordance (watch state
+ * unknown in this page, for an import the offer could apply to), or nothing.
+ */
+export type RegistrationSlot =
+  | { kind: "offer"; offer: RegistrationOffer }
+  | { kind: "load-watch"; path: string; projectKey: string; label: string };
+
+export function registrationSlot(
+  s: Pick<BotWatchState, "watch" | "registeredHere" | "dismissedOffers">,
+  recorded: { path: string; diagnosis: { generatedAt: string } } | undefined,
+): RegistrationSlot | null {
+  const c = offerCandidate(recorded);
+  // Dismissed or registered from this page: nothing in the offer's place,
+  // whatever the watch state.
   if (
-    s.watch.loaded &&
-    watchStateOf(s.watch, projectKey).kind !== "not-registered"
+    !c ||
+    s.dismissedOffers.includes(c.path) ||
+    s.registeredHere.includes(c.path)
   )
     return null;
-  return { path, projectKey, diagnosedAt };
+  if (!s.watch.loaded)
+    return {
+      kind: "load-watch",
+      path: c.path,
+      projectKey: c.projectKey,
+      label: watchStateOf(s.watch, c.projectKey).label,
+    };
+  const offer = registrationOffer(s, recorded);
+  return offer ? { kind: "offer", offer } : null;
 }
 
 /** The Delete confirmation text: names the project and what will be removed. */
