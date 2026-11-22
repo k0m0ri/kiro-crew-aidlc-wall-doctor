@@ -7,7 +7,8 @@ export interface Logger {
 
 /**
  * The one logger of the repository: one JSON object per line on stdout.
- * Canonical shape: `{ ts, level, msg, ...base, ...fields }`.
+ * Canonical shape: `{ ...base, ...fields, ts, level, msg }`. Per-call fields
+ * override base fields; neither can overwrite ts, level or msg.
  */
 export function createLogger(
   base: Record<string, unknown> = {},
@@ -15,7 +16,7 @@ export function createLogger(
 ): Logger {
   return {
     log(level, msg, fields = {}) {
-      write(JSON.stringify({ ts: new Date().toISOString(), level, msg, ...base, ...fields }));
+      write(JSON.stringify({ ...base, ...fields, ts: new Date().toISOString(), level, msg }));
     },
     child(fields) {
       return createLogger({ ...base, ...fields }, write);
