@@ -1,5 +1,6 @@
-// The recorded harness-observation experiments (ui/src/data/experiments/*.json):
-// their schema check and their pass-through into the dashboard data (Issue #100).
+// The recorded harness-observation experiments (every ui/src/data/experiments/*.json,
+// in file-name order): their schema check and their pass-through into the
+// dashboard data (Issue #100).
 //
 // Kept out of snapshot.ts on purpose. snapshot.ts is an engine path
 // (ENGINE_PATHS): any edit to it makes every committed snapshot stale. An
@@ -9,7 +10,7 @@
 // The check only rejects records whose numbers do not add up. It never
 // derives the verdict: the recorded verdict is passed through as-is.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXPERIMENT_VERDICTS } from "../ui/src/data/types.ts";
@@ -18,17 +19,23 @@ import type { ExperimentRecord } from "../ui/src/data/types.ts";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const EXPERIMENT_DIR = join(ROOT, "ui", "src", "data", "experiments");
 
-/** Display order of the experiment records (file names under experiments/, without .json). */
-export const EXPERIMENT_ORDER = ["harness-observation"] as const;
-
 /** A record as read from disk, before it is checked. */
 export interface RawExperiment {
   name: string;
   record: unknown;
 }
 
+/**
+ * Every `*.json` record in `dir`, in file-name order (plain code-unit sort, so
+ * the order does not depend on the locale). Nothing in the directory is
+ * skipped: a new record file is read, checked and shown.
+ */
 export function readExperiments(dir: string = EXPERIMENT_DIR): RawExperiment[] {
-  return EXPERIMENT_ORDER.map((name) => ({
+  const names = readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => f.slice(0, -".json".length))
+    .sort();
+  return names.map((name) => ({
     name,
     record: JSON.parse(
       readFileSync(join(dir, `${name}.json`), "utf8"),
@@ -152,6 +159,14 @@ export function checkExperimentRecord(name: string, r: unknown): string[] {
       p.push(`${name}: verdict.reason is missing or empty`);
     if (!isTimestamp(v["computedAt"]))
       p.push(`${name}: verdict.computedAt is not a timestamp`);
+    else if (
+      isTimestamp(r["frozenAt"]) &&
+      Date.parse(v["computedAt"] as string) <
+        Date.parse(r["frozenAt"] as string)
+    )
+      p.push(
+        `${name}: verdict.computedAt (${String(v["computedAt"])}) is earlier than frozenAt (${String(r["frozenAt"])})`,
+      );
   }
   if (!isText(r["honestyNote"]))
     p.push(`${name}: honestyNote is missing or empty`);

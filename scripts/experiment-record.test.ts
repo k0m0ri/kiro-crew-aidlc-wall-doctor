@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import {
@@ -137,6 +138,36 @@ describe("experiment record check (ui/src/data/experiments)", () => {
         problemsOf((r) => ((r.verdict as { value: string }).value = value)),
         [],
       );
+  });
+
+  test("a verdict computed before the rule was frozen is reported", () => {
+    assert.deepEqual(
+      problemsOf((r) => (r.verdict.computedAt = "2026-11-22T08:54:19Z")),
+      [
+        `${NAME}: verdict.computedAt (2026-11-22T08:54:19Z) is earlier than frozenAt (2026-11-22T08:54:20Z)`,
+      ],
+    );
+    // The same instant is not reversed.
+    assert.deepEqual(
+      problemsOf((r) => (r.verdict.computedAt = r.frozenAt)),
+      [],
+    );
+  });
+
+  test("every record file in the directory is read, in file-name order", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-experiments-"));
+    try {
+      const text = readFileSync(RECORD_FILE, "utf8");
+      for (const n of ["b-second", "a-first", "c-third"])
+        writeFileSync(join(dir, `${n}.json`), text);
+      writeFileSync(join(dir, "README.md"), "not a record");
+      assert.deepEqual(
+        readExperiments(dir).map((e) => e.name),
+        ["a-first", "b-second", "c-third"],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("duplicate experiment ids are reported", () => {
