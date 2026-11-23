@@ -165,9 +165,13 @@ const NO_MATERIAL = "no material (excluded)";
 
 // Colors come only from the host's semantic theme tokens, so the page follows
 // the dashboard's light, dark and custom palettes. No color literals here: the
-// optional Halloween palette (theme.tsx) retints the generic tokens only.
+// optional Halloween palette (theme.tsx) sets these tokens on the root, with
+// dark-surface variants of the semantic ones. The --wd-* tokens below are set
+// only by Halloween; in Standard each falls back to the token used before.
 const SURFACE = "var(--card)";
 const BORDER = "var(--border)";
+/** Outline of an input or select. */
+const FIELD_BORDER = "var(--wd-field-border, var(--border))";
 const TEXT = "var(--text)";
 const MUTED = "var(--muted)";
 const MONO = "var(--mono, ui-monospace, monospace)";
@@ -176,14 +180,19 @@ const MONO = "var(--mono, ui-monospace, monospace)";
 const tint = (token: string, pct: number) =>
   `color-mix(in srgb, var(${token}) ${pct}%, transparent)`;
 
+/** A tone outline: Halloween's solid outline, else the tint as before. */
+const toneBorder = (wd: string, token: string, pct: number) =>
+  `var(${wd}, ${tint(token, pct)})`;
+
 const TONES: Record<Tone, { fg: string; bg: string; border: string }> = {
   green: {
     fg: "var(--ok-text, var(--ok))",
     bg: "var(--ok-subtle)",
-    border: tint("--ok", 45),
+    border: toneBorder("--wd-ok-border", "--ok", 45),
   },
-  // The --wd-gray-* pins are set only by the Halloween theme, to the host's
-  // own values, so the gray tone stays the host's in both themes.
+  // The --wd-gray-* pins are set only by the Halloween theme, to its
+  // dark-surface gray; in Standard the gray tone is built from the host's
+  // generic tokens as before.
   gray: {
     fg: "var(--wd-gray-fg, var(--muted))",
     bg: "var(--wd-gray-bg, var(--bg-hover))",
@@ -192,17 +201,17 @@ const TONES: Record<Tone, { fg: string; bg: string; border: string }> = {
   red: {
     fg: "var(--danger-text, var(--danger))",
     bg: "var(--danger-subtle)",
-    border: tint("--danger", 45),
+    border: toneBorder("--wd-danger-border", "--danger", 45),
   },
   yellow: {
     fg: "var(--warn-text, var(--warn))",
     bg: "var(--warn-subtle)",
-    border: tint("--warn", 50),
+    border: toneBorder("--wd-warn-border", "--warn", 50),
   },
   slate: {
     fg: "var(--info-text, var(--info))",
     bg: tint("--info", 12),
-    border: tint("--info", 40),
+    border: toneBorder("--wd-info-border", "--info", 40),
   },
 };
 
@@ -1403,7 +1412,7 @@ function PathField({
           marginTop: 4,
           padding: "6px 8px",
           borderRadius: 8,
-          border: `1px solid ${BORDER}`,
+          border: `1px solid ${FIELD_BORDER}`,
           background: "var(--bg)",
           color: TEXT,
           fontFamily: MONO,
@@ -1511,7 +1520,7 @@ const SELECT_STYLE: CSSProperties = {
   marginTop: 4,
   padding: "6px 8px",
   borderRadius: 8,
-  border: `1px solid ${BORDER}`,
+  border: `1px solid ${FIELD_BORDER}`,
   background: "var(--bg)",
   color: TEXT,
   fontFamily: MONO,
@@ -4042,7 +4051,7 @@ function RecordedPulldown({
         maxWidth: 320,
         padding: "4px 8px",
         borderRadius: 8,
-        border: `1px solid ${BORDER}`,
+        border: `1px solid ${FIELD_BORDER}`,
         background: "var(--bg)",
         color: TEXT,
         fontSize: 13,
