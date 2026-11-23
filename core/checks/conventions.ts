@@ -33,9 +33,12 @@ export interface ConventionSource {
  *
  * By default symlinked directories under `.kiro/steering` are not descended
  * into (Repo.walkNoFollow), and steering entries of any type are listed (the
- * manifest records what it cannot read). `followDirectoryLinks` keeps the
- * diagnosis's own traversal (Repo.walk: follows directory links, regular
- * files only) so the C checks are unchanged; that traversal is its own issue.
+ * manifest records what it cannot read): a root rule file that is a link out
+ * of the root stays a candidate, so the manifest records it as outside-root.
+ * `followDirectoryLinks` keeps the diagnosis's own traversal (Repo.walk,
+ * confined to the target root since Issue #122: internal directory links are
+ * descended with a cycle cut, links out of the root are not read), so the C
+ * checks see only what is inside the target.
  */
 export function ruleFileCandidates(
   repo: Repo,
@@ -48,8 +51,18 @@ export function ruleFileCandidates(
     .filter((f) => f.endsWith(".md"))
     .map((file) => ({ file, origin: "steering" }));
   for (const f of ROOT_CONVENTION_FILES)
-    if (repo.exists(f)) out.push({ file: f, origin: f });
+    if (
+      repo.exists(f) ||
+      (!opts.followDirectoryLinks && isOutsideLink(repo, f))
+    )
+      out.push({ file: f, origin: f });
   return out;
+}
+
+/** rel is a link whose target leaves the root (nothing behind it is read). */
+function isOutsideLink(repo: Repo, rel: string): boolean {
+  const d = repo.digest(rel);
+  return !d.ok && d.reason === "outside-root";
 }
 
 /**

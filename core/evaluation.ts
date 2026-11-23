@@ -8,7 +8,7 @@ import { CHECK_DEFINITIONS } from "./definitions.ts";
 import { openRepo, parseJson, isRecord } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import { runDiagnosis } from "./run.ts";
-import type { Evidence, Finding, Severity } from "./types.ts";
+import type { Evidence, Finding, OutsideLinksNote, Severity } from "./types.ts";
 
 export type EvalFinding = Omit<Finding, "axis">;
 
@@ -642,6 +642,8 @@ export interface EvaluationResult {
   repoName: string;
   timestamp: string;
   targetState: string;
+  /** Passed through from the diagnosis (Issue #122); absent when empty. */
+  outsideLinks?: OutsideLinksNote;
   axes: AxisResult[];
   verdict: Verdict;
   migration: {
@@ -738,6 +740,7 @@ export function runEvaluation(
     repoName: diag.repoName,
     timestamp: diag.generatedAt,
     targetState: diag.targetState,
+    ...(diag.outsideLinks ? { outsideLinks: diag.outsideLinks } : {}),
     ...evaluateFindings(
       diag.findings,
       { tests: checkTestFoundation(repo), review: checkReviewSystem(repo) },

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   checkC1,
   checkC2,
@@ -23,7 +26,11 @@ import {
   checkR4,
   checkR5,
 } from "./checks/requirements.ts";
-import { withRepo } from "./test-helpers.ts";
+import { detectUnits } from "./checks/architecture.ts";
+import { conventionSources } from "./checks/conventions.ts";
+import { renderReport } from "./report.ts";
+import { runDiagnosis } from "./run.ts";
+import { withLinkedRepo, withOutside, withRepo } from "./test-helpers.ts";
 
 const lines = (n: number): string =>
   Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
@@ -803,5 +810,227 @@ describe("C2 probe (b): negation is judged per clause", () => {
         );
       },
     );
+  });
+});
+
+// ------------------------------------------------ confinement (Issue #122)
+
+describe("confinement: diagnosis reads stay inside the target root", () => {
+  const STEER = ".kiro/steering";
+  const TOKEN = "OUTSIDE_SECRET_9c1e";
+  const AT = new Date("2026-01-01T00:00:00Z");
+  const LEAKY_TECH = `# Tech\n- Build with \`scripts/${TOKEN}_build.sh\`\n`;
+  const PKG = JSON.stringify({ name: "x", type: "module" });
+  /** Findings only: repoPath / repoName / generatedAt differ between temp dirs. */
+  const findingsOf = (dir: string): string =>
+    JSON.stringify(runDiagnosis(dir, AT).findings);
+
+  test("reproducer: the same tech.md as a regular file puts its token into C3", () => {
+    withRepo({ [`${STEER}/tech.md`]: LEAKY_TECH }, (repo, dir) => {
+      assert.ok(
+        checkC3(repo).some((f) =>
+          f.evidence.some((e) => e.value?.includes(TOKEN)),
+        ),
+      );
+      assert.match(findingsOf(dir), new RegExp(TOKEN));
+    });
+  });
+
+  test("escaping file links (steering, CLAUDE.md, package.json) are not read and are noted", () => {
+    withOutside(
+      {
+        "tech.md": LEAKY_TECH,
+        "CLAUDE.md": `# Rules\n- Run \`${TOKEN}/x.sh\`\n`,
+        "package.json": JSON.stringify({ name: TOKEN, scripts: { t: TOKEN } }),
+      },
+      (out) => {
+        withLinkedRepo(
+          { [`${STEER}/product.md`]: "# Product\nA CLI.\n" },
+          {
+            [`${STEER}/tech.md`]: join(out, "tech.md"),
+            "CLAUDE.md": join(out, "CLAUDE.md"),
+            "package.json": join(out, "package.json"),
+          },
+          (repo, dir) => {
+            assert.deepEqual(repo.walk(STEER), [`${STEER}/product.md`]);
+            assert.equal(repo.read("package.json"), undefined);
+            assert.equal(repo.exists("CLAUDE.md"), false);
+            const d = runDiagnosis(dir, AT);
+            const json = JSON.stringify(d);
+            assert.doesNotMatch(json, new RegExp(TOKEN));
+            assert.ok(!json.includes(out), "the link target is never shown");
+            assert.deepEqual(d.outsideLinks, {
+              paths: [`${STEER}/tech.md`, "CLAUDE.md", "package.json"],
+              omitted: 0,
+            });
+            const md = renderReport(d);
+            assert.match(
+              md,
+              /^- 対象リポジトリの外を指すリンク: 3 件（リンク先は読んでいない）: `\.kiro\/steering\/tech\.md`, `CLAUDE\.md`, `package\.json`$/m,
+            );
+            assert.ok(!md.includes(out));
+            assert.doesNotMatch(md, new RegExp(TOKEN));
+          },
+        );
+      },
+    );
+  });
+
+  test("escaping directory links (steering/shared, .claude/skills) are not descended; each is noted once", () => {
+    withOutside(
+      {
+        "rules/a.md": LEAKY_TECH,
+        "rules/deep/b.md": LEAKY_TECH,
+        [`skills/${TOKEN}-skill/SKILL.md`]: "# skill\n",
+      },
+      (out) => {
+        withLinkedRepo(
+          {
+            [`${STEER}/product.md`]: "# Product\nA CLI.\n",
+            "package.json": PKG,
+          },
+          {
+            [`${STEER}/shared`]: join(out, "rules"),
+            ".claude/skills": join(out, "skills"),
+          },
+          (repo, dir) => {
+            assert.deepEqual(repo.list(".claude/skills"), []);
+            const d = runDiagnosis(dir, AT);
+            assert.doesNotMatch(JSON.stringify(d), new RegExp(TOKEN));
+            assert.doesNotMatch(JSON.stringify(d), /shared\//);
+            assert.deepEqual(d.outsideLinks, {
+              paths: [`${STEER}/shared`, ".claude/skills"].sort(),
+              omitted: 0,
+            });
+          },
+        );
+      },
+    );
+  });
+
+  test("internal links give the same findings as regular files, with no note", () => {
+    const rules = "# Rules\n- Node 22, ESM only.\n- See `src/index.ts`.\n";
+    const base = {
+      "package.json": PKG,
+      "src/index.ts": "export {};\n",
+      "AGENTS.md": rules,
+      "docs/c.md": "# Common\n- Keep `src/missing.ts` in mind.\n",
+      "docs/rules/r.md": "# R\n- Use CommonJS (require).\n",
+    };
+    const copied = {
+      ...base,
+      "CLAUDE.md": rules,
+      [`${STEER}/common.md`]: base["docs/c.md"],
+      [`${STEER}/shared/r.md`]: base["docs/rules/r.md"],
+    };
+    const expected = withRepo(copied, (_r, dir) => findingsOf(dir));
+    withLinkedRepo(
+      base,
+      {
+        "CLAUDE.md": "AGENTS.md",
+        [`${STEER}/common.md`]: "../../docs/c.md",
+        [`${STEER}/shared`]: "../../docs/rules",
+      },
+      (_r, dir) => {
+        assert.equal(findingsOf(dir), expected);
+        assert.equal("outsideLinks" in runDiagnosis(dir, AT), false);
+      },
+    );
+  });
+
+  test("broken links are absent everywhere, silent and do not throw", () => {
+    const files = { [`${STEER}/tech.md`]: LEAKY_TECH, "package.json": PKG };
+    const expected = withRepo(files, (_r, dir) => findingsOf(dir));
+    withLinkedRepo(
+      files,
+      {
+        [`${STEER}/gone.md`]: "missing.md",
+        "x.md": "/nonexistent/wall-doctor/abs.md",
+      },
+      (repo, dir) => {
+        assert.equal(repo.exists(`${STEER}/gone.md`), false);
+        assert.equal(findingsOf(dir), expected);
+        assert.equal("outsideLinks" in runDiagnosis(dir, AT), false);
+      },
+    );
+  });
+
+  test(
+    "directory loops terminate: each steering file is read once, no note",
+    { timeout: 20_000 },
+    () => {
+      const files = {
+        [`${STEER}/a.md`]: "# A\n- Node 22\n",
+        [`${STEER}/sub/b.md`]: "# B\n- ESM only\n",
+        "package.json": PKG,
+      };
+      // All four axes, architecture included: detectUnits uses Repo.walk, so
+      // the root self-links add no units.
+      const expected = withRepo(files, (_r, dir) => findingsOf(dir));
+      withLinkedRepo(
+        files,
+        { [`${STEER}/loop`]: ".", [`${STEER}/sub/up`]: "..", a: ".", b: "." },
+        (repo, dir) => {
+          assert.deepEqual(
+            conventionSources(repo).map((s) => s.file),
+            [`${STEER}/a.md`, `${STEER}/sub/b.md`],
+          );
+          assert.deepEqual(repo.walk(""), [
+            `${STEER}/a.md`,
+            `${STEER}/sub/b.md`,
+            "package.json",
+          ]);
+          assert.equal(detectUnits(repo).packageJsonCount, 1);
+          assert.equal(findingsOf(dir), expected);
+          assert.equal("outsideLinks" in runDiagnosis(dir, AT), false);
+        },
+      );
+    },
+  );
+
+  test("a root that is a link is diagnosed like the directory itself", () => {
+    const files = { [`${STEER}/tech.md`]: LEAKY_TECH, "package.json": PKG };
+    withRepo(files, (_r, dir) => {
+      const holder = mkdtempSync(join(tmpdir(), "wall-doctor-rootlink-"));
+      try {
+        const link = join(holder, "target");
+        symlinkSync(dir, link);
+        const d = runDiagnosis(link, AT);
+        assert.equal(JSON.stringify(d.findings), findingsOf(dir));
+        assert.equal("outsideLinks" in d, false);
+      } finally {
+        rmSync(holder, { recursive: true, force: true });
+      }
+    });
+  });
+
+  test("the report line lists at most 20 links, counts the rest and never prints an unsafe name", () => {
+    withOutside({ "f.md": "x" }, (out) => {
+      const links: Record<string, string> = {
+        "evil\u202emd.txt": join(out, "f.md"),
+      };
+      for (let i = 0; i < 25; i++)
+        links[`l${String(i).padStart(2, "0")}.md`] = join(out, "f.md");
+      withLinkedRepo({ "package.json": PKG }, links, (_r, dir) => {
+        const d = runDiagnosis(dir, AT);
+        assert.equal(d.outsideLinks?.paths.length, 20);
+        assert.equal(d.outsideLinks?.paths[0], "l00.md");
+        assert.equal(d.outsideLinks?.omitted, 6);
+        const line = renderReport(d)
+          .split("\n")
+          .find((l) => l.startsWith("- 対象リポジトリの外を指すリンク"));
+        assert.ok(line?.startsWith("- 対象リポジトリの外を指すリンク: 26 件"));
+        assert.ok(line?.endsWith("`l19.md` 他 6 件"));
+        assert.ok(!line?.includes("\u202e"));
+      });
+    });
+  });
+
+  test("a repo without such links has no note and no report line", () => {
+    withRepo({ "package.json": PKG }, (_r, dir) => {
+      const d = runDiagnosis(dir, AT);
+      assert.equal("outsideLinks" in d, false);
+      assert.ok(!renderReport(d).includes("対象リポジトリの外を指すリンク"));
+    });
   });
 });

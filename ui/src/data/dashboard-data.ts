@@ -11,7 +11,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-memo-cli",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "bc11ab7",
+      engineCommit: "c118bbb",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -1111,7 +1111,7 @@ export const DATASETS: Dataset[] = [
     id: "third-party-dataset-a",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "bc11ab7",
+      engineCommit: "c118bbb",
       targetCommit:
         "recorded commit (kept in the maintainer's local audit records)",
     },
@@ -3921,7 +3921,7 @@ export const DATASETS: Dataset[] = [
     id: "third-party-dataset-b",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "bc11ab7",
+      engineCommit: "c118bbb",
       targetCommit:
         "recorded commit (kept in the maintainer's local audit records)",
     },
@@ -10816,7 +10816,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-link-cli",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "bc11ab7",
+      engineCommit: "c118bbb",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -11600,7 +11600,7 @@ export const DATASETS: Dataset[] = [
     id: "healthy-mini",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "bc11ab7",
+      engineCommit: "c118bbb",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",

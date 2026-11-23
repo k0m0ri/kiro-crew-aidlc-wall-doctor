@@ -5,7 +5,7 @@ import { runEvaluation } from "./evaluation.ts";
 import { openRepo } from "./repo.ts";
 import { renderReport } from "./report.ts";
 import { runDiagnosis } from "./run.ts";
-import { withRepo } from "./test-helpers.ts";
+import { withLinkedRepo, withOutside, withRepo } from "./test-helpers.ts";
 import type { Finding } from "./types.ts";
 
 const pkg = (o: Record<string, unknown>): string => JSON.stringify(o);
@@ -259,5 +259,63 @@ test("A3: shared dependency or referenced shared directory resolves duplication"
       "shared/log.ts": "",
     },
     (repo) => assert.equal(sev(checkArchitecture(repo), "A3"), "sign"),
+  );
+});
+
+// Issue #122: monorepo links inside the root keep working; a unit linked in
+// from outside the root is not read.
+const linkedMonorepo: Record<string, string> = {
+  "package.json": pkg({
+    name: "root",
+    private: true,
+    workspaces: ["apps/*", "packages/*"],
+  }),
+  "apps/web/package.json": pkg({
+    name: "web",
+    type: "module",
+    dependencies: { lib: "1" },
+  }),
+  "apps/web/src/logger.ts": "export {};",
+  "packages/lib/package.json": pkg({ name: "lib", type: "module" }),
+  "packages/lib/src/index.ts": "export {};",
+};
+
+test("an internal monorepo link (apps/web/lib -> ../../packages/lib) gives the same units and findings as a copy", () => {
+  const copy = {
+    ...linkedMonorepo,
+    "apps/web/lib/package.json":
+      linkedMonorepo["packages/lib/package.json"] ?? "",
+    "apps/web/lib/src/index.ts": "export {};",
+  };
+  const expected = withRepo(copy, (repo) => ({
+    units: detectUnits(repo),
+    findings: checkArchitecture(repo),
+  }));
+  withLinkedRepo(
+    linkedMonorepo,
+    { "apps/web/lib": "../../packages/lib" },
+    (repo) => {
+      assert.deepEqual(detectUnits(repo), expected.units);
+      assert.deepEqual(checkArchitecture(repo), expected.findings);
+      assert.deepEqual(repo.outsideLinks(), []);
+    },
+  );
+});
+
+test("a unit linked in from outside the root is not a unit and is noted", () => {
+  withOutside(
+    { "package.json": pkg({ name: "outside-unit", type: "commonjs" }) },
+    (out) => {
+      const expected = withRepo(linkedMonorepo, (repo) => detectUnits(repo));
+      withLinkedRepo(linkedMonorepo, { "apps/ext": out }, (repo, dir) => {
+        assert.deepEqual(detectUnits(repo), expected);
+        assert.doesNotMatch(
+          JSON.stringify(checkArchitecture(repo)),
+          /outside-unit/,
+        );
+        const d = runDiagnosis(dir, new Date("2026-01-01T00:00:00Z"));
+        assert.deepEqual(d.outsideLinks, { paths: ["apps/ext"], omitted: 0 });
+      });
+    },
   );
 });

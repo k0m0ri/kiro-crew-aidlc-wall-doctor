@@ -2,7 +2,7 @@
   "provenance": {
     "repository": "k0m0ri/kiro-crew-aidlc-wall-doctor",
     "measuredOn": "2026-11-22",
-    "engineCommit": "bc11ab7609bdb6751c318b2833e5de4c282d518e",
+    "engineCommit": "c118bbbdd3f05ca51a798c89de6862657ca44f68",
     "targetCommit": "588f92a566648ecd58c0cee6ad12049bfa204da5",
     "targetCommitDate": "2026-11-10",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
