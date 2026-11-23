@@ -5,7 +5,6 @@ import type { Evidence, Finding, Severity } from "../types.ts";
 
 const AXIS = "architecture" as const;
 const MAX_DEPTH = 3;
-const SKIP_DIRS = new Set([".git", "node_modules"]);
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 
 interface Unit {
@@ -21,27 +20,19 @@ interface Units {
   packageJsonCount: number;
 }
 
-const join = (dir: string, name: string): string =>
-  dir === "" ? name : `${dir}/${name}`;
-
 /** Deterministic unit detection: dirs (depth 0..3) holding a package.json with a string name. */
 export function detectUnits(repo: Repo): Units {
+  // Repo.walk's traversal (Issue #122): it skips .git / node_modules, stays
+  // inside the root and cuts directory-link cycles, so a self-link such as
+  // `a -> .` cannot make the root package.json count again as a unit.
   const found: { dir: string; pkg: Record<string, unknown> | undefined }[] = [];
-  const visit = (dir: string, depth: number): void => {
-    if (repo.isFile(join(dir, "package.json"))) {
-      const r = parseJson(repo.read(join(dir, "package.json")) ?? "");
-      found.push({
-        dir,
-        pkg: r.ok && isRecord(r.value) ? r.value : undefined,
-      });
-    }
-    if (depth >= MAX_DEPTH) return;
-    for (const n of repo.list(dir)) {
-      const child = join(dir, n);
-      if (!SKIP_DIRS.has(n) && repo.isDir(child)) visit(child, depth + 1);
-    }
-  };
-  visit("", 0);
+  for (const p of repo.walk("")) {
+    const segs = p.split("/");
+    if (segs.pop() !== "package.json" || segs.length > MAX_DEPTH) continue;
+    const dir = segs.join("/");
+    const r = parseJson(repo.read(p) ?? "");
+    found.push({ dir, pkg: r.ok && isRecord(r.value) ? r.value : undefined });
+  }
   const multi = found.length > 1;
   const units: Unit[] = [];
   for (const f of found) {

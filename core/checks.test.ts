@@ -26,6 +26,7 @@ import {
   checkR4,
   checkR5,
 } from "./checks/requirements.ts";
+import { detectUnits } from "./checks/architecture.ts";
 import { conventionSources } from "./checks/conventions.ts";
 import { renderReport } from "./report.ts";
 import { runDiagnosis } from "./run.ts";
@@ -963,17 +964,9 @@ describe("confinement: diagnosis reads stay inside the target root", () => {
         [`${STEER}/sub/b.md`]: "# B\n- ESM only\n",
         "package.json": PKG,
       };
-      // The architecture axis is left out of the comparison: detectUnits
-      // runs its own depth-limited (3 levels) traversal over list / isDir,
-      // not Repo.walk, so root self-links still add units there (bounded,
-      // no hang). Flagged on the #122 PR; outside D1's scope.
-      const walkAxes = (dir: string): string =>
-        JSON.stringify(
-          runDiagnosis(dir, AT).findings.filter(
-            (f) => f.axis !== "architecture",
-          ),
-        );
-      const expected = withRepo(files, (_r, dir) => walkAxes(dir));
+      // All four axes, architecture included: detectUnits uses Repo.walk, so
+      // the root self-links add no units.
+      const expected = withRepo(files, (_r, dir) => findingsOf(dir));
       withLinkedRepo(
         files,
         { [`${STEER}/loop`]: ".", [`${STEER}/sub/up`]: "..", a: ".", b: "." },
@@ -987,7 +980,8 @@ describe("confinement: diagnosis reads stay inside the target root", () => {
             `${STEER}/sub/b.md`,
             "package.json",
           ]);
-          assert.equal(walkAxes(dir), expected);
+          assert.equal(detectUnits(repo).packageJsonCount, 1);
+          assert.equal(findingsOf(dir), expected);
           assert.equal("outsideLinks" in runDiagnosis(dir, AT), false);
         },
       );
