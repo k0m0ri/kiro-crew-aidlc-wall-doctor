@@ -8,7 +8,7 @@ var f = [
 		id: "dead-memo-cli",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "bc11ab7",
+			engineCommit: "c118bbb",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -963,7 +963,7 @@ var f = [
 		id: "third-party-dataset-a",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "bc11ab7",
+			engineCommit: "c118bbb",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset A",
@@ -3621,7 +3621,7 @@ var f = [
 		id: "third-party-dataset-b",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "bc11ab7",
+			engineCommit: "c118bbb",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset B",
@@ -9808,7 +9808,7 @@ var f = [
 		id: "dead-link-cli",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "bc11ab7",
+			engineCommit: "c118bbb",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -10464,7 +10464,7 @@ var f = [
 		id: "healthy-mini",
 		measurement: {
 			generatedAt: "2026-11-22",
-			engineCommit: "bc11ab7",
+			engineCommit: "c118bbb",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",

@@ -11,7 +11,7 @@ Adoptable once the listed barriers are removed and confirmed.
 
 ## Provenance
 
-- Snapshot: measured 2026-11-22 · engine commit `bc11ab7` · target commit `b59c49a`
+- Snapshot: measured 2026-11-22 · engine commit `c118bbb` · target commit `b59c49a`
 - Dataset: `dead-memo-cli` · Demo fixture · Diagnosis: untreated · 1 spec · Last commit: 2026-11-10 · Diagnosed read-only on 2026-11-22
 
 ## Why this verdict
