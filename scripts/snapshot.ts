@@ -42,13 +42,20 @@ import type {
 } from "../ui/src/data/types.ts";
 
 export interface Provenance {
-  /** owner/name of the measured repository. */
+  /**
+   * owner/name of the measured repository, or the neutral label of a
+   * third-party dataset whose identity is not shipped (Issue #21).
+   */
   repository: string;
   /** YYYY-MM-DD of the measurement. */
   measuredOn: string;
   /** Commit of this repository (the engine) the measurement ran on. */
   engineCommit: string;
-  /** Commit of the measured repository (tarball of main). */
+  /**
+   * Commit of the measured repository (tarball of main), or
+   * WITHHELD_TARGET_COMMIT for a third-party dataset whose commit is not
+   * shipped (a full SHA plus content clues identifies the repository).
+   */
   targetCommit: string;
   /**
    * YYYY-MM-DD committer date of targetCommit, converted to UTC (so the value
@@ -163,6 +170,51 @@ export function targetCheckout(
 
 /** Stored instead of the measured directory so no absolute path is committed. */
 export const TARGET_PLACEHOLDER = "<target>";
+
+/**
+ * Stored and shown instead of a third-party target's commit SHA. The SHA is
+ * still checked against the checkout at measurement time (measure-snapshot.ts
+ * --withhold-target-commit) and kept only in the maintainer's local records.
+ */
+export const WITHHELD_TARGET_COMMIT =
+  "recorded commit (kept in the maintainer's local audit records)";
+
+/** One `--redact <from>=<to>` pair: a literal substring and its replacement. */
+export type Redaction = readonly [from: string, to: string];
+
+/**
+ * Parses the `--redact <from>=<to>` options of argv. A third-party dataset's
+ * real names are passed on the command line from the maintainer's local
+ * records, so they never have to be written into this repository.
+ */
+export function redactionsOf(argv: readonly string[]): Redaction[] {
+  const out: Redaction[] = [];
+  argv.forEach((a, i) => {
+    if (a !== "--redact") return;
+    const v = argv[i + 1] ?? "";
+    const eq = v.indexOf("=");
+    const from = v.slice(0, eq);
+    const to = v.slice(eq + 1);
+    // JSON-escaped characters would not match the serialized text literally.
+    if (eq <= 0 || to === "" || /["\\\u0000-\u001f]/.test(v))
+      throw new Error(
+        `--redact needs <from>=<to> without quotes or backslashes`,
+      );
+    out.push([from, to]);
+  });
+  return out;
+}
+
+/**
+ * Replaces each `from` with its `to`, in order, everywhere in a JSON value
+ * (titles, evidence paths, notes). Only identity strings are meant to be
+ * redacted; the structure and every number stay as measured.
+ */
+export function redact<T>(value: T, redactions: readonly Redaction[]): T {
+  let text = JSON.stringify(value);
+  for (const [from, to] of redactions) text = text.split(from).join(to);
+  return JSON.parse(text) as T;
+}
 
 /**
  * Paths whose change can alter a measurement. Tests and the other scripts
@@ -430,7 +482,10 @@ export function datasetFromSnapshot(s: Snapshot): Dataset {
     measurement: {
       generatedAt: s.provenance.measuredOn,
       engineCommit: s.provenance.engineCommit.slice(0, 7),
-      targetCommit: s.provenance.targetCommit.slice(0, 7),
+      targetCommit:
+        s.provenance.targetCommit === WITHHELD_TARGET_COMMIT
+          ? WITHHELD_TARGET_COMMIT
+          : s.provenance.targetCommit.slice(0, 7),
     },
     tabLabel: s.display.tabLabel,
     targetName: s.display.targetName,
@@ -528,8 +583,13 @@ export function checkSnapshot(name: string, s: Snapshot): string[] {
   const pr = s.provenance;
   if (!SHA.test(pr.engineCommit ?? ""))
     p.push(`${name}: provenance.engineCommit is not a 40-char SHA`);
-  if (!SHA.test(pr.targetCommit ?? ""))
-    p.push(`${name}: provenance.targetCommit is not a 40-char SHA`);
+  if (
+    !SHA.test(pr.targetCommit ?? "") &&
+    pr.targetCommit !== WITHHELD_TARGET_COMMIT
+  )
+    p.push(
+      `${name}: provenance.targetCommit is neither a 40-char SHA nor the withheld marker`,
+    );
   if (!DATE.test(pr.measuredOn ?? ""))
     p.push(`${name}: provenance.measuredOn is not YYYY-MM-DD`);
   if (!DATE.test(pr.targetCommitDate ?? ""))
@@ -808,7 +868,8 @@ function checkFindingsBlock(
 export function checkProvenanceKept(name: string, s: Snapshot): string[] {
   const p: string[] = [];
   const pr = s.provenance;
-  if (!pr.repository?.includes("/"))
+  // owner/name, or a neutral label for a third-party dataset (Issue #21).
+  if (!pr.repository?.trim())
     p.push(`${name}: provenance.repository is missing`);
   if (!pr.method) p.push(`${name}: provenance.method is missing`);
   if (!(s.display?.id && s.display.targetName))
@@ -821,6 +882,11 @@ export interface VerifyOptions {
   git: GitQueries;
   /** Directory holding one checkout per snapshot name, to re-measure. */
   targetsDir?: string;
+  /**
+   * Applied to every re-measurement before it is compared, the same as
+   * measure-snapshot.ts --redact applied when the snapshot was written.
+   */
+  redactions?: readonly Redaction[];
 }
 
 /** All problems found; empty means the committed snapshots are consistent. */
@@ -844,7 +910,7 @@ export async function verifySnapshots(opts: VerifyOptions): Promise<string[]> {
         return;
       }
       const now = new Date(`${s.provenance.measuredOn}T00:00:00Z`);
-      const m = measureTarget(dir, now);
+      const m = redact(measureTarget(dir, now), opts.redactions ?? []);
       if (JSON.stringify(m.diagnosis) !== JSON.stringify(s.diagnosis))
         problems.push(
           `${name}: re-measured diagnosis differs: committed ${JSON.stringify(s.diagnosis)}, now ${JSON.stringify(m.diagnosis)}`,
@@ -877,8 +943,15 @@ async function main(argv: string[]): Promise<number> {
   }
   if (!argv.includes("--verify")) {
     console.error(
-      "usage: node scripts/snapshot.ts --verify [--targets-dir <dir>]",
+      "usage: node scripts/snapshot.ts --verify [--targets-dir <dir> [--redact <from>=<to>]...]",
     );
+    return 2;
+  }
+  let redactions: Redaction[];
+  try {
+    redactions = redactionsOf(argv);
+  } catch (e) {
+    console.error((e as Error).message);
     return 2;
   }
   const root = fileURLToPath(new URL("..", import.meta.url));
@@ -886,6 +959,7 @@ async function main(argv: string[]): Promise<number> {
     root,
     git: gitQueries(root),
     ...(targetsDir === undefined ? {} : { targetsDir }),
+    redactions,
   });
   if (problems.length === 0) {
     console.log("snapshots verified");

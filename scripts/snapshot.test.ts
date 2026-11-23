@@ -193,8 +193,8 @@ describe("adoption layer and findings detail in the snapshots", () => {
       const dup = s.findings.filter((f) => f.scoring === "duplicate").length;
       assert.equal(dup, s.evaluation.excluded);
     }
-    const saga = snaps.find((s) => s.display.id === "saga-bus-navigator");
-    assert.ok((saga?.findings ?? []).some((f) => f.scoring === "duplicate"));
+    const b = snaps.find((s) => s.display.id === "third-party-dataset-b");
+    assert.ok((b?.findings ?? []).some((f) => f.scoring === "duplicate"));
   });
 
   test("findings carry id, severity and evidence content; no absolute path is stored", () => {
@@ -490,7 +490,7 @@ describe("verdict consistency in --verify", () => {
       checkNewLayer("x", s).some((p) => p.includes("2+ human C2 barriers")),
     );
 
-    const c = base("saga-bus-navigator");
+    const c = base("third-party-dataset-b");
     set(c, "barriers", []);
     set(c, "verdictKey", "adoptable");
     set(c, "verdict", "導入可能");
@@ -511,7 +511,7 @@ describe("verdict consistency in --verify", () => {
 
   test("null entries in the lists are reported, not thrown", () => {
     for (const k of ["barriers", "unconfirmed", "inventory", "lost"]) {
-      const s = base("kiro-mobile-bridge");
+      const s = base("third-party-dataset-a");
       (s.adoption as unknown as Record<string, unknown[]>)[k]?.push(
         null as never,
       );
@@ -522,7 +522,7 @@ describe("verdict consistency in --verify", () => {
         k,
       );
     }
-    const s = base("kiro-mobile-bridge");
+    const s = base("third-party-dataset-a");
     s.findings.push(null as never);
     let p: string[] = [];
     assert.doesNotThrow(() => (p = checkNewLayer("x", s)));

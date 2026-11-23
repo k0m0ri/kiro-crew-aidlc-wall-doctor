@@ -51,11 +51,11 @@ Five datasets: four recorded runs, plus the bundled healthy fixture. The verdict
 | -------------------------------- | ------------------------------------- | --------------------- | ---------- | ----------------------------- |
 | `dead-link-cli`                  | Author's sample (decayed harness)     | Conditional           | 4          | Yes: **Revival verified**     |
 | `dead-memo-cli`                  | Author's sample (decayed harness)     | Conditional           | 4          | Yes: **Revival NOT verified** |
-| `4regab/kiro-mobile-bridge`      | Real repository (read-only diagnosis) | Conditional           | 2          | No                            |
-| `midnight480/saga-bus-navigator` | Real repository (read-only diagnosis) | Conditional           | 1          | No                            |
+| Third-party dataset A            | Real repository (read-only diagnosis) | Conditional           | 2          | No                            |
+| Third-party dataset B            | Real repository (read-only diagnosis) | Conditional           | 1          | No                            |
 | `healthy-mini` (bundled fixture) | Healthy control                       | **Adoptable**         | 0 blocking | No                            |
 
-Diagnosis results are never sent to the third-party repositories; they are read-only targets.
+Third-party datasets A and B are real third-party Kiro projects, diagnosed read-only at recorded commits; the results were never sent to those repositories. Their names are withheld because one of them carries no license.
 
 ## Measured results
 

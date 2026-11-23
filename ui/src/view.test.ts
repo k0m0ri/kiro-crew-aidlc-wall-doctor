@@ -110,7 +110,7 @@ test("every barrier in the data has finding evidence", () => {
 });
 
 test("C3 barriers only show evidence from their own file", () => {
-  const d = DATASETS.find((x) => x.id === "kiro-mobile-bridge")!;
+  const d = DATASETS.find((x) => x.id === "third-party-dataset-a")!;
   for (const b of d.adoption.barriers)
     for (const e of evidenceFor(b, d.findings)) assert.equal(e.file, b.asset);
 });
@@ -250,7 +250,7 @@ test("sticky bar summary uses the engine counts", () => {
     "4 barriers (3 auto, 1 human) · 1 target-specific unconfirmed",
   );
   assert.equal(
-    verdictSummary(byId("saga-bus-navigator").adoption),
+    verdictSummary(byId("third-party-dataset-b").adoption),
     "1 barrier (0 auto, 1 human)",
   );
 });
@@ -285,7 +285,7 @@ test("delta rows: record rows show the snapshot's date and target commit, labell
     ["legacy-death", "legacy-verdict", "legacy-conventions"],
   );
   // No treatment record: no rows.
-  assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
+  assert.deepEqual(deltaRows(byId("third-party-dataset-a")), []);
 });
 
 test("the dashboard reads the same barrier schema and taxonomy the treat CLI prints", () => {
@@ -356,7 +356,7 @@ test("delta rows: recorded barrier rows come from the snapshot's treatment run",
     assert.equal(rows[0]!.before, String(d.adoption.counts.total));
   }
   // No treatment record: no barrier rows, and live data never carries any.
-  assert.deepEqual(deltaRows(byId("kiro-mobile-bridge")), []);
+  assert.deepEqual(deltaRows(byId("third-party-dataset-a")), []);
 });
 
 test("the dashboard reads the same adoption-verdict schema the treat CLI prints", () => {
@@ -433,7 +433,7 @@ test("delta rows: the recorded post-treatment adoption verdict of both treated d
   assert.equal(memo.counts.total, 0);
   assert.equal(memo.counts.unconfirmedTarget, 1);
   // No treatment record: no verdict row.
-  assert.equal(byId("kiro-mobile-bridge").treatment, undefined);
+  assert.equal(byId("third-party-dataset-a").treatment, undefined);
 });
 
 test("App.tsx renders the verdict reasons under the adoption verdict row", () => {
@@ -508,7 +508,7 @@ test("delta rows: a live measurement replaces the relayed claim and claims no ta
 });
 
 test("delta rows: a live measurement without a treatment record gives only live rows", () => {
-  const d = byId("kiro-mobile-bridge");
+  const d = byId("third-party-dataset-a");
   assert.equal(d.treatment, undefined);
   const rows = deltaRows(d, liveResult());
   assert.deepEqual(

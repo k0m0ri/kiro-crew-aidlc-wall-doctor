@@ -127,6 +127,7 @@ import {
   outOfScopeCount,
   scoreBarLabel,
   scoreTone,
+  targetCommitText,
   verdictDrivers,
   verdictSummary,
   type DeltaRow,
@@ -670,8 +671,8 @@ function VerdictHero({
           }}
         >
           {d.meta.join(" · ")} · measured {d.measurement.generatedAt} · engine
-          commit {d.measurement.engineCommit} · target commit{" "}
-          {d.measurement.targetCommit}
+          commit {d.measurement.engineCommit} ·{" "}
+          {targetCommitText(d.measurement.targetCommit)}
         </p>
         {a.aidlc.present ? (
           <Muted>

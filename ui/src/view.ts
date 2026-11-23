@@ -737,3 +737,19 @@ export function observationView(e: ExperimentRecord): ObservationView {
     honestyNote: e.honestyNote,
   };
 }
+
+/** True for a (short or full) commit SHA; false for a withheld-commit note. */
+export function isCommitSha(s: string): boolean {
+  return /^[0-9a-f]{7,40}$/.test(s);
+}
+
+/**
+ * The target-commit part of a dataset's measurement line. A third-party
+ * dataset's commit is not shipped (Issue #21); its snapshot carries a note
+ * instead of the SHA, shown as is.
+ */
+export function targetCommitText(targetCommit: string): string {
+  return isCommitSha(targetCommit)
+    ? `target commit ${targetCommit}`
+    : `target: ${targetCommit}`;
+}

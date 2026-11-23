@@ -17,8 +17,8 @@ export const OUTPUT = join(ROOT, "ui", "src", "data", "dashboard-data.ts");
 /** Display order of the datasets (file names under snapshots/, without .json). */
 export const SNAPSHOT_ORDER = [
   "dead-memo-cli",
-  "kiro-mobile-bridge",
-  "saga-bus-navigator",
+  "third-party-dataset-a",
+  "third-party-dataset-b",
   "dead-link-cli",
   "healthy-mini",
 ] as const;
