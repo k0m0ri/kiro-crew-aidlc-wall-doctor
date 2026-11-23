@@ -7,7 +7,7 @@ import {
 } from "./checkin.ts";
 import type { RecordOptions } from "./checkin.ts";
 import { WatchInputError } from "./watch.ts";
-import { NONCE } from "./wall-doctor-home.ts";
+import { NONCE, oneLine } from "./wall-doctor-home.ts";
 
 export const RECORD_USAGE = "Usage: npm run record-checkin -- <targetRepoPath>";
 export const LIST_USAGE = "Usage: npm run list-checkins -- [--nonce <hex>]";
@@ -33,11 +33,23 @@ export function recordMain(
     return 2;
   }
   try {
-    const { record, file } = recordCheckin(argv[0]!, {
+    const { record, file, observations } = recordCheckin(argv[0]!, {
       ...deps,
       now: deps.now ?? io.now,
     });
     const d = record.diagnosis;
+    const obsLines = [
+      ...(observations.error !== undefined
+        ? [
+            `  harness observations: not written (${oneLine(observations.error)}); the check-in itself is complete`,
+          ]
+        : []),
+      ...observations.outcomes.map((o) =>
+        o.ok
+          ? `  harness observation ${o.experimentId}: ${o.observation.changed.length} changed scope file(s), ${o.observation.totals.violations} violation(s) of ${o.observation.totals.opportunities} opportunit(ies)${o.observation.complete ? "" : `, ${o.observation.omitted} scope file(s) not measured (incomplete)`}: ${o.file}`
+          : `  harness observation ${o.experimentId}: not written (${oneLine(o.error)}); the check-in itself is complete`,
+      ),
+    ];
     io.out(
       [
         `Wall Doctor - check-in recorded: ${d.targetName} (${record.projectKey})`,
@@ -49,6 +61,7 @@ export function recordMain(
           ? `  rules manifest: ${record.rules.files.length} rule file(s) listed${record.rules.complete ? "" : `, ${record.rules.omitted} not listed (incomplete)`}`
           : "  rules manifest: not recorded (the capture failed; the check-in itself is complete)",
         `  record: ${file}`,
+        ...obsLines,
         "  The target was only read; nothing in it was changed.",
       ].join("\n"),
     );
@@ -95,6 +108,10 @@ export function listMain(
         ...l.entries.map(
           (r) =>
             `  ${r.projectKey} ${r.diagnosis.generatedAt} ${r.diagnosis.verdictKey}`,
+        ),
+        ...l.experiments.map(
+          (x) =>
+            `  experiment ${x.projectKey}/${x.experimentId}: ${x.verdict.value}${x.verdict.reasons.length > 0 ? ` (${x.verdict.reasons.join(", ")})` : ""}, ${x.checkins} check-in(s) since freeze`,
         ),
         ...(s.invalid + s.symlink + s.oversized + l.omitted > 0
           ? [

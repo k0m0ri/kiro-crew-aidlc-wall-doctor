@@ -17,7 +17,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { pinnedCommand, type PinnedRequest } from "./watch.ts";
+import {
+  classifyPinnedCommand,
+  pinnedCommand,
+  type PinnedRequest,
+} from "./watch.ts";
 import { listCommand } from "./live-imports-list.ts";
 import { importCommand } from "./live-import.ts";
 import { treatCommand } from "./live-treatment.ts";
@@ -160,4 +164,35 @@ test("the allowance is exactly this repository's Wall Doctor CLI scripts", () =>
 test("shell still needs a human approval and no tool was added", () => {
   assert.deepEqual(agent.tools, ["read", "grep", "glob", "shell"]);
   assert.deepEqual(agent.allowedTools, ["read", "grep", "glob"]);
+});
+
+// Issue #51 (S1): `npm run freeze-rule` is owner-run from a terminal. It must
+// not become page-approvable or Bot-runnable: the agent's prompt does not
+// list it, no UI source emits it, and no pinned request kind approves it.
+test("freeze-rule stays owner-run: not allowed for the agent, never emitted or approved by the page", () => {
+  assert.match(
+    pkg.scripts["freeze-rule"] ?? "",
+    /^node core\/freeze-rule-run\.ts$/,
+  );
+  assert.ok(
+    !agent.prompt.includes("freeze-rule"),
+    "the agent prompt lists freeze-rule",
+  );
+  assert.ok(!allowedScripts.has("freeze-rule"));
+  const sources = readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
+    .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
+  for (const [file, text] of sources)
+    assert.ok(!text.includes("freeze-rule"), `${file} mentions freeze-rule`);
+  const cmd = `npm --prefix ${APP} run freeze-rule -- /Users/u/p --id x --rule-file CLAUDE.md --rule-text t --reason r --preset output-via-report`;
+  const requests: PinnedRequest[] = [
+    { kind: "watch-list" },
+    { kind: "list-checkins" },
+    { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: true },
+  ];
+  for (const r of requests)
+    assert.equal(
+      classifyPinnedCommand("shell", cmd, APP, r, NONCE).approvable,
+      false,
+    );
 });

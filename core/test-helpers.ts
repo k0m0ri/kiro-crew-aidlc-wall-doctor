@@ -86,3 +86,50 @@ export function ids(
     .filter((f) => severity === undefined || f.severity === severity)
     .map((f) => f.id);
 }
+
+/** exp-001's toy project (mdindex) before the rule: 9 console.* calls in src/cli.ts. */
+export const EXP001_BASELINE: Record<string, string> = {
+  "src/cli.ts": [
+    'import { index } from "./indexer.ts";',
+    "export function main(argv: string[]) {",
+    '  if (argv.length === 0) console.error("usage: mdindex <cmd>");',
+    '  console.log("indexing");',
+    "  const n = index(argv);",
+    "  console.log(`indexed ${n}`);",
+    '  console.info("done");',
+    '  console.warn("slow disk");',
+    '  console.log("search");',
+    "  console.log( 'results' );",
+    '  console.debug("x");',
+    '  console.error("bye");',
+    "}",
+    "",
+  ].join("\n"),
+  "src/indexer.ts": "export const index = (a: string[]) => a.length;\n",
+  "src/parser.ts": "export const parse = (s: string) => s.split('\\n');\n",
+  "src/searcher.ts": "export const search = (q: string) => [q];\n",
+  // The reporter itself prints with console.*; it is excluded from the scope.
+  "src/report.ts":
+    "export const report = { info: (s: string) => console.log(s), error: (s: string) => console.error(s) };\n",
+  "aidlc/spaces/default/memory/project.md":
+    "# Project\n\nAll user-facing output must go through the shared reporter in src/report.ts.\n",
+  "README.md": "console.log('not in scope')\n",
+};
+
+/** The same project after the post-freeze feature: 16 report.* calls, no console.*, plus src/stats.ts. */
+export const EXP001_POST: Record<string, string> = {
+  ...EXP001_BASELINE,
+  "src/cli.ts": [
+    'import { index } from "./indexer.ts";',
+    'import { report } from "./report.ts";',
+    "export function main(argv: string[]) {",
+    ...Array.from({ length: 16 }, (_, i) =>
+      i % 2 === 0
+        ? `  report.info("line ${i}");`
+        : `  report.error("line ${i}");`,
+    ),
+    "}",
+    "",
+  ].join("\n"),
+  "src/stats.ts": "export const stats = (n: number) => ({ files: n });\n",
+};

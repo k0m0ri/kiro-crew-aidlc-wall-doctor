@@ -14,10 +14,16 @@
  * also carries the project's rules manifest (core/rules-manifest.ts) as an
  * optional sixth key, `rules`; records without it stay valid.
  *
+ * Since Issue #51 (S1) the same run also writes one observation per frozen
+ * experiment of a manual project (core/experiment.ts), as separate records
+ * under `observations/`. The check-in record is unchanged by them, and their
+ * failure never fails the check-in.
+ *
  * Reader: `npm run list-checkins -- [--nonce <hex>]` prints the newest records
  * per project on one `WALL_DOCTOR_CHECKIN_LIST` line for the dashboard, plus
  * one rules observation per project derived from all its manifest-bearing
- * records (the listed records never carry the manifests).
+ * records (the listed records never carry the manifests), and one entry per
+ * frozen experiment with its verdict (Issue #51).
  *
  * Safety:
  * - The target is only read. The inbox must not lie inside it.
@@ -59,6 +65,8 @@ import {
   parseRulesManifest,
 } from "./rules-manifest.ts";
 import type { RulesManifest, RulesObservation } from "./rules-manifest.ts";
+import { listExperiments, observeExperiments } from "./experiment.ts";
+import type { ExperimentObservation, ObserveResult } from "./experiment.ts";
 import { PROJECT_KEY, WatchInputError, describeProject } from "./watch.ts";
 import type { LocateOptions } from "./watch.ts";
 import {
@@ -271,6 +279,8 @@ export interface RecordOptions extends LocateOptions {
   ) => { repoName: string; adoption: AdoptionResult };
   /** The rules manifest capture, read-only on the target (tests inject one). */
   captureRules?: (target: string) => RulesManifest;
+  /** Per-file checker time cap of the experiment observations (tests shorten it). */
+  checkerTimeoutMs?: number;
 }
 
 const captureFromTarget = (target: string) =>
@@ -280,6 +290,13 @@ export interface Recorded {
   record: CheckinRecord;
   /** Absolute path of the record file. */
   file: string;
+  /**
+   * The harness observations written next to the check-in, one outcome per
+   * frozen experiment of the project (Issue #51). They are separate records:
+   * the check-in record itself never carries them, and a failure here never
+   * fails the check-in.
+   */
+  observations: ObserveResult;
 }
 
 /**
@@ -400,7 +417,21 @@ export function recordCheckin(
     rmSync(file, { force: true });
     throw e;
   }
-  return { record, file };
+  // The check-in is complete here. Observing the project's frozen experiments
+  // comes after it and can only add or leave out observation records.
+  let observations: ObserveResult;
+  try {
+    observations = observeExperiments(info, diagnosis.generatedAt, {
+      home,
+      timeoutMs: opts.checkerTimeoutMs,
+    });
+  } catch (e) {
+    observations = {
+      outcomes: [],
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+  return { record, file, observations };
 }
 
 // -------------------------------------------------------------------- list
@@ -423,6 +454,13 @@ export interface CheckinList {
   omitted: number;
   /** One rules observation per project with a manifest-bearing record, by projectKey. */
   rules: RulesObservation[];
+  /**
+   * One entry per frozen experiment (Issue #51), by projectKey then
+   * experimentId, each with its verdict computed in core. Read from the
+   * experiments and observations areas, not from the inbox, so it is listed
+   * also before the inbox exists.
+   */
+  experiments: ExperimentObservation[];
 }
 
 /** The verified inbox real path, or undefined when the home or the inbox does not exist. */
@@ -462,6 +500,7 @@ export function listCheckins(
   const maxHistory = opts.maxRulesHistory ?? MAX_RULES_HISTORY;
   const skipped: CheckinSkips = { invalid: 0, symlink: 0, oversized: 0 };
   const inbox = inboxIfAny(home);
+  const experiments = listExperiments({ home });
   if (!inbox)
     return {
       area: checkinsDir(home),
@@ -470,6 +509,7 @@ export function listCheckins(
       skipped,
       omitted: 0,
       rules: [],
+      experiments,
     };
   const entries: CheckinRecord[] = [];
   const rules: RulesObservation[] = [];
@@ -542,7 +582,15 @@ export function listCheckins(
     });
     if (o) rules.push(o);
   }
-  return { area: inbox, exists: true, entries, skipped, omitted, rules };
+  return {
+    area: inbox,
+    exists: true,
+    entries,
+    skipped,
+    omitted,
+    rules,
+    experiments,
+  };
 }
 
 type ReadRecord =

@@ -5,7 +5,7 @@ Imported projects go under the wall-doctor Bot's weekly watch after their one-sh
 - **Dashboard → Bot:** the watch registry `~/.wall-doctor/watch.json`. The dashboard writes it through a pinned CLI; the Bot only reads it.
 - **Bot → dashboard:** the check-in inbox `~/.wall-doctor/checkins/`. The Bot's worker writes one record per watched project per check-in through a pinned CLI; the dashboard lists it through another.
 
-This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent's allowed commands were added afterwards (Issue #118, [below](#agent-allowed-commands-issue-118)), and so was the rules manifest in check-in records (Issue #121, [below](#rules-manifest-and-rules-since-observation-start-issue-121)).
+This note covers step 1: part A (the core modules, the CLIs and the UI logic modules) and part B (the dashboard wiring, [below](#dashboard-wiring-step-1-part-b)). The agent's allowed commands were added afterwards (Issue #118, [below](#agent-allowed-commands-issue-118)), and so was the rules manifest in check-in records (Issue #121, [below](#rules-manifest-and-rules-since-observation-start-issue-121)). The live harness observation of frozen rules (Issue #51, S1: `experiments/`, `observations/` and the listing's `experiments` field) is documented in [harness-observation-notes.md](harness-observation-notes.md).
 
 ## Layout
 
@@ -112,7 +112,7 @@ npm run list-checkins -- [--nonce <hex>]
 Read-only; never creates the inbox. It prints one line:
 
 ```
-WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@1","nonce","area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>]}
+WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@1","nonce","area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>],"experiments":[<live harness experiments, Issue #51>]}
 ```
 
 - Only real directories named like a project key directly in the inbox are read, and in them only files named `YYYYMMDDTHHMMSSZ.json`.

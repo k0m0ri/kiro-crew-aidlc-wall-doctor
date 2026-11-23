@@ -27,6 +27,7 @@ import {
   parseRulesObservations,
   type RulesObservation,
 } from "./rules-manifest.ts";
+import { parseExperiments, type ExperimentObservation } from "./experiments.ts";
 
 /** Must match core/checkin.ts CHECKIN_SCHEMA / CHECKIN_SOURCE / CHECKIN_LIST_* and wall-doctor-home.ts CHECKINS_DIR_NAME. */
 export const CHECKIN_SCHEMA = "wall-doctor/checkin@1";
@@ -141,6 +142,8 @@ export interface CheckinList {
   dropped: number;
   /** One rules observation per project (Issue #121); [] when the line has none (an older CLI). */
   rules: RulesObservation[];
+  /** One entry per frozen experiment, judged in core (Issue #51); [] when the line has none (an older CLI). */
+  experiments: ExperimentObservation[];
 }
 
 export type CheckinListLine =
@@ -161,8 +164,8 @@ const byNewest = (a: CheckinEntry, b: CheckinEntry) =>
 /**
  * Parse one listing line. The marker must start the line and the rest must be
  * one JSON object with the exact envelope (schema, nonce, an absolute
- * `.../checkins` area, counts, and an optional `rules` field that must
- * validate strictly as a whole). A record that fails parseCheckinRecord is
+ * `.../checkins` area, counts, and optional `rules` and `experiments`
+ * fields that must each validate strictly as a whole). A record that fails parseCheckinRecord is
  * dropped and counted; it never voids the other records.
  */
 export function parseCheckinListLine(line: string): CheckinListLine | null {
@@ -204,6 +207,11 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
       ? parseRulesObservations(j.rules)
       : [];
     if (!rules || (!j.exists && rules.length > 0)) return null;
+    // Experiments live outside the inbox: they may be listed before it exists.
+    const experiments = Object.hasOwn(j, "experiments")
+      ? parseExperiments(j.experiments)
+      : [];
+    if (!experiments) return null;
     const seen = new Map<string, CheckinEntry>();
     let dropped = 0;
     for (const raw of j.entries as unknown[]) {
@@ -226,6 +234,7 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
         omitted: j.omitted,
         dropped,
         rules,
+        experiments,
       },
     };
   }

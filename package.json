@@ -24,6 +24,7 @@
     "watch": "node core/watch-run.ts",
     "record-checkin": "node core/record-checkin-run.ts",
     "list-checkins": "node core/list-checkins-run.ts",
+    "freeze-rule": "node core/freeze-rule-run.ts",
     "test": "node --test \"core/**/*.test.ts\" \"scripts/**/*.test.ts\" \"ui/src/**/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write \"core/**/*.ts\" \"scripts/**/*.ts\" \"ui/src/**/*.{ts,tsx}\" \"*.mjs\" \"*.json\"",
