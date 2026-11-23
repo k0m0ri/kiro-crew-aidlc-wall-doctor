@@ -77,6 +77,11 @@ import {
   type RulesObservation,
 } from "./rules-manifest";
 import {
+  liveObservationRows,
+  storageExperimentsStore,
+  type ExperimentRow,
+} from "./experiments";
+import {
   afterRemoval,
   createBotWatch,
   deleteConfirmation,
@@ -1235,6 +1240,7 @@ function useBotWatch(): { bot: BotWatch; state: BotWatchState } {
       gateway: api ? createGateway(api) : null,
       ledger: storageLedgerStore(storageOrNull()),
       rules: storageRulesStore(storageOrNull()),
+      experiments: storageExperimentsStore(storageOrNull()),
     }),
   );
   const state = useSyncExternalStore(bot.subscribe, bot.getState, bot.getState);
@@ -2235,6 +2241,46 @@ function RegisterOffer({
 }
 
 /**
+ * The "Harness observation (live)" block (Issue 51, S1): one row per frozen
+ * experiment of the project, every line formatted from core's fields
+ * (experiments.ts). Measured only; no trend or chart in this slice.
+ */
+function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
+  return (
+    <div
+      data-testid="harness-observation-live"
+      style={{
+        margin: "0 0 12px",
+        padding: "8px 12px",
+        borderLeft: `3px solid ${BORDER}`,
+        fontSize: 13,
+        lineHeight: 1.5,
+      }}
+    >
+      <Label>Harness observation (live)</Label>
+      {rows.map((r) => (
+        <div key={r.key} style={{ margin: "4px 0 10px" }}>
+          <p style={{ margin: 0 }}>{r.rule}</p>
+          <p style={{ margin: 0 }}>{r.frozen}</p>
+          <p style={{ margin: 0 }}>
+            {r.evidence} {r.baseline} {r.post}
+          </p>
+          <p style={{ margin: 0 }}>
+            <strong>{r.verdict}</strong>
+          </p>
+          <Muted>{r.model}</Muted>
+        </div>
+      ))}
+      <Muted>
+        Measured at each weekly Bot check-in against the baseline taken when the
+        rule was frozen; a trend with evidence, not proof of cause. Counts come
+        from a pattern count, which can miss cases.
+      </Muted>
+    </div>
+  );
+}
+
+/**
  * A project's Bot check-ins in the ledger (date + verdict), each selectable
  * read-only, under the project's rules line (Issue 121) when the adopted
  * listing had an observation for it.
@@ -2242,11 +2288,14 @@ function RegisterOffer({
 function CheckinHistory({
   history,
   rules,
+  live,
   currentId,
   onSelect,
 }: {
   history: CheckinEntry[];
   rules?: RulesObservation;
+  /** The project's "Harness observation (live)" rows (Issue 51), or null. */
+  live: ExperimentRow[] | null;
   currentId?: string;
   onSelect: (id: string) => void;
 }) {
@@ -2262,6 +2311,7 @@ function CheckinHistory({
           {rulesSinceLine(rules)}
         </p>
       )}
+      {live && <LiveHarnessObservation rows={live} />}
       <ul
         data-testid="checkin-history"
         style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 2 }}
@@ -3878,6 +3928,11 @@ function HarnessObservationSection({
         <ObservationRecord key={e.experimentId} e={e} />
       ))}
       <Muted>
+        Live counterpart: a rule frozen on a watched live checkout is measured
+        at each weekly Bot check-in and judged in the &quot;Harness observation
+        (live)&quot; block of that project&apos;s Bot check-in view.
+      </Muted>
+      <Muted>
         Future work, not in this slice: repeated observation of the rule over
         time, probe tasks that exercise the rule on purpose, and sampled agent
         evaluation. This section shows one recorded experiment; it runs nothing.
@@ -4018,12 +4073,14 @@ function CheckinView({
   entry,
   history,
   rules,
+  live,
   lt,
   onSelect,
 }: {
   entry: CheckinEntry;
   history: CheckinEntry[];
   rules?: RulesObservation;
+  live: ExperimentRow[] | null;
   lt: LiveProps;
   onSelect: (id: string) => void;
 }) {
@@ -4045,6 +4102,7 @@ function CheckinView({
       <CheckinHistory
         history={history}
         rules={rules}
+        live={live}
         currentId={entry.id}
         onSelect={onSelect}
       />
@@ -4098,6 +4156,7 @@ function RecordedImportView({
       <CheckinHistory
         history={history}
         rules={rulesOf(bp.state.rules, key)}
+        live={liveObservationRows(bp.state.experiments, key)}
         onSelect={onSelect}
       />
       <LiveDiagnosisHero v={v} lt={lt} />
@@ -4252,6 +4311,10 @@ export default function WallDoctor() {
             entry={sel.entry}
             history={sel.history}
             rules={rulesOf(bw.state.rules, sel.entry.projectKey)}
+            live={liveObservationRows(
+              bw.state.experiments,
+              sel.entry.projectKey,
+            )}
             lt={lt}
             onSelect={setId}
           />

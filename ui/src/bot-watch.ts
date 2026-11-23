@@ -7,10 +7,11 @@
 // - the result read only through pinnedResult (tool-output rows, this run's
 //   nonce, foreign permission rows void it);
 // - what an adopted result changes on the page (the ledger cache, the rules
-//   observations and their cache (Issue #121), the in-page watch registry
+//   observations and their cache (Issue #121), the live harness experiments
+//   and their cache (Issue #51), the in-page watch registry
 //   view, the removal of a deleted project).
 // Nothing here starts a session, approves anything or posts on mount:
-// reattach() only reads the ledger and rules caches. record-checkin and `watch remove`
+// reattach() only reads the ledger, rules and experiments caches. record-checkin and `watch remove`
 // are never requested (PinnedRequest has no such kind).
 // No React here (tested in node); every Gateway call goes through ./gateway.ts.
 import {
@@ -41,6 +42,11 @@ import {
   type RulesObservation,
   type RulesStore,
 } from "./rules-manifest.ts";
+import {
+  memoryExperimentsStore,
+  type ExperimentObservation,
+  type ExperimentsStore,
+} from "./experiments.ts";
 import { isImportedPath } from "./recorded-results.ts";
 import {
   classifyPinnedCommand,
@@ -609,6 +615,11 @@ export interface BotWatchState {
    * over the whole inbox. Never derived from the ledger.
    */
   rules: RulesObservation[];
+  /**
+   * The frozen experiments of the last adopted listing (their own cache),
+   * each judged in core (Issue #51). Replaced wholesale on each adoption.
+   */
+  experiments: ExperimentObservation[];
   /** reattach() ran: the cache was read. */
   reattached: boolean;
   lastListing?: ListingSummary;
@@ -657,11 +668,13 @@ export function createBotWatch(opts: {
   gateway: Gateway | null;
   ledger?: LedgerStore;
   rules?: RulesStore;
+  experiments?: ExperimentsStore;
   now?: () => Date;
   makeNonce?: () => string;
 }): BotWatch {
   const store = opts.ledger ?? memoryLedgerStore();
   const rulesStore = opts.rules ?? memoryRulesStore();
+  const experimentsStore = opts.experiments ?? memoryExperimentsStore();
   const now = opts.now ?? (() => new Date());
   const subs = new Set<() => void>();
   let removals = 0;
@@ -671,9 +684,12 @@ export function createBotWatch(opts: {
       store.save(entries);
       const rules = [...o.result.rules];
       rulesStore.save(rules);
+      const experiments = [...o.result.experiments];
+      experimentsStore.save(experiments);
       patch({
         ledger: entries,
         rules,
+        experiments,
         lastListing: {
           at: now().toISOString(),
           exists: o.result.exists,
@@ -705,6 +721,8 @@ export function createBotWatch(opts: {
     store.save(ledger);
     const rules = dropProject(state.rules, res.projectKey);
     rulesStore.save(rules);
+    const experiments = dropProject(state.experiments, res.projectKey);
+    experimentsStore.save(experiments);
     // The line says the entry is gone: the page's registry view drops it too.
     // With watchError the entry is still in the file, so the view keeps it.
     const w = state.watch;
@@ -723,6 +741,7 @@ export function createBotWatch(opts: {
     patch({
       ledger,
       rules,
+      experiments,
       watch,
       registeredHere: state.registeredHere.filter((p) => p !== res.path),
       lastRemoval: {
@@ -751,6 +770,7 @@ export function createBotWatch(opts: {
   let state: BotWatchState = {
     ledger: [],
     rules: [],
+    experiments: [],
     reattached: false,
     watch: { loaded: false },
     registeredHere: [],
@@ -782,6 +802,9 @@ export function createBotWatch(opts: {
       patch({
         ledger: adoptCheckins(store.load(), state.ledger).entries,
         rules: state.lastListing ? state.rules : rulesStore.load(),
+        experiments: state.lastListing
+          ? state.experiments
+          : experimentsStore.load(),
         reattached: true,
       });
     },

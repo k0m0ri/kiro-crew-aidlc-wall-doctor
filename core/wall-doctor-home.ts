@@ -2,9 +2,10 @@
  * Wall Doctor's stable per-user area, `~/.wall-doctor` (Issue #113).
  *
  * It holds the imports area (core/import.ts), the Bot watch registry
- * (`watch.json`, core/watch.ts) and the check-in inbox (`checkins/`,
- * core/checkin.ts). This module resolves the area once and holds the
- * confinement helpers the registry and the inbox share:
+ * (`watch.json`, core/watch.ts), the check-in inbox (`checkins/`,
+ * core/checkin.ts) and the frozen experiments with their observations
+ * (`experiments/`, `observations/`, core/experiment.ts, Issue #51). This
+ * module resolves the area once and holds the confinement helpers they share:
  * - every directory is created with mode 0700, one level at a time, and must
  *   be a real directory (never a symlink), owned by the current user and not
  *   group- or world-writable on every use;
@@ -33,6 +34,10 @@ export const HOME_DIR_NAME = ".wall-doctor";
 export const CHECKINS_DIR_NAME = "checkins";
 /** The Bot watch registry, directly under the home. */
 export const WATCH_FILE_NAME = "watch.json";
+/** Frozen harness experiments (`npm run freeze-rule`, Issue #51), directly under the home. */
+export const EXPERIMENTS_DIR_NAME = "experiments";
+/** Their observations (written by `record-checkin`), directly under the home. */
+export const OBSERVATIONS_DIR_NAME = "observations";
 
 /**
  * The Wall Doctor home. `WALL_DOCTOR_HOME` wins when it is a non-empty
@@ -49,6 +54,12 @@ export function wallDoctorHome(env: NodeJS.ProcessEnv = process.env): string {
 export const checkinsDir = (home: string) => join(home, CHECKINS_DIR_NAME);
 /** `<home>/watch.json` (not checked). */
 export const watchFile = (home: string) => join(home, WATCH_FILE_NAME);
+/** `<home>/experiments` (not checked). */
+export const experimentsDir = (home: string) =>
+  join(home, EXPERIMENTS_DIR_NAME);
+/** `<home>/observations` (not checked). */
+export const observationsDir = (home: string) =>
+  join(home, OBSERVATIONS_DIR_NAME);
 
 /**
  * Verify a Wall Doctor directory and return its real path. Fails closed unless

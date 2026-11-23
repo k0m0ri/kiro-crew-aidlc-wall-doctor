@@ -13,6 +13,7 @@ import {
 } from "./checkins.ts";
 import { DIAGNOSIS_SCHEMA, type LiveDiagnosis } from "./live-treatment.ts";
 import { memoryRulesStore } from "./rules-manifest.ts";
+import { memoryExperimentsStore } from "./experiments.ts";
 import {
   CHECKIN_LIST_SLOT_PREFIX,
   PINNED_DONE_REPLY,
@@ -1050,4 +1051,99 @@ test("rules observations: Delete (dropProject) clears the project's observation 
   );
   assert.deepEqual(b.getState().rules, [obs(OTHER_KEY, 3)]);
   assert.deepEqual(rules.load(), [obs(OTHER_KEY, 3)]);
+});
+
+// --- Live harness experiments (Issue #51, S1) ------------------------------------
+
+const exp = (projectKey: string, checkins: number) => ({
+  projectKey,
+  experimentId: "exp-1",
+  frozenAt: "2026-11-02T00:00:00.000Z",
+  rule: { file: "CLAUDE.md", text: "Use report.*" },
+  checker: { id: "pattern-count" as const, version: 1, preset: null },
+  harnessHash: "a".repeat(64),
+  model: { id: "auto", version: null, source: "unknown" as const },
+  kiroVersion: null,
+  thresholds: { minOpportunities: 5, minDrop: 0.3 },
+  baseline: { opportunities: 9, violations: 9 },
+  post: { opportunities: checkins, violations: 0 },
+  checkins,
+  lastAt: "2026-11-23T00:01:00.000Z",
+  harnessChangedAt: null,
+  checkerChangedAt: null,
+  verdict: {
+    value: "undetermined" as const,
+    reasons: ["insufficient-opportunities" as const],
+    baselineRate: 1,
+    postRate: 0,
+    drop: 1,
+  },
+});
+
+function botWithExperiments() {
+  const h = harness();
+  const experiments = memoryExperimentsStore();
+  const b = createBotWatch({
+    gateway: createGateway(h.api),
+    ledger: memoryLedgerStore(),
+    rules: memoryRulesStore(),
+    experiments,
+    now: tick,
+  });
+  return { h, b, experiments };
+}
+
+const listingWithExperiments =
+  (experiments: ReturnType<typeof exp>[]) => (nonce: string) =>
+    checkinListLine(
+      {
+        area: INBOX,
+        exists: true,
+        entries: [record(KEY, IMPORT, "2026-11-23T00:01:00.000Z")] as never,
+        skipped: { invalid: 0, symlink: 0, oversized: 0 },
+        omitted: 0,
+        rules: [],
+        experiments,
+      },
+      nonce,
+    );
+
+test("experiments: reattach reads their cache; each adopted listing replaces them wholesale and saves", async () => {
+  const { h, b, experiments } = botWithExperiments();
+  experiments.save([exp(OTHER_KEY, 1)]);
+  b.reattach();
+  assert.deepEqual(b.getState().experiments, [exp(OTHER_KEY, 1)]);
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    listingWithExperiments([exp(KEY, 2), exp(OTHER_KEY, 3)]),
+  );
+  assert.deepEqual(b.getState().experiments, [exp(KEY, 2), exp(OTHER_KEY, 3)]);
+  assert.deepEqual(experiments.load(), [exp(KEY, 2), exp(OTHER_KEY, 3)]);
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    listingWithExperiments([]),
+  );
+  assert.deepEqual(b.getState().experiments, []);
+  assert.deepEqual(experiments.load(), []);
+});
+
+test("experiments: Delete (dropProject) clears the project's experiments from the page and its cache", async () => {
+  const { h, b, experiments } = botWithExperiments();
+  experiments.save([exp(KEY, 2), exp(OTHER_KEY, 3)]);
+  b.reattach();
+  await runThrough(
+    h,
+    b,
+    "remove",
+    () => b.remove(APP, IMPORT),
+    (nonce) => removeImportLine(removed(null), nonce),
+  );
+  assert.deepEqual(b.getState().experiments, [exp(OTHER_KEY, 3)]);
+  assert.deepEqual(experiments.load(), [exp(OTHER_KEY, 3)]);
 });
