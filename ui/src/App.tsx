@@ -147,11 +147,20 @@ import {
   otherTreatmentKinds,
   treatmentTitle,
 } from "./glossary";
+import {
+  HalloweenDecor,
+  HalloweenTitle,
+  THEME_CSS,
+  ThemeToggle,
+  storageThemeStore,
+  type ThemeName,
+} from "./theme";
 
 const NO_MATERIAL = "no material (excluded)";
 
 // Colors come only from the host's semantic theme tokens, so the page follows
-// the dashboard's light, dark and custom palettes. No color literals here.
+// the dashboard's light, dark and custom palettes. No color literals here: the
+// optional Halloween palette (theme.tsx) retints the generic tokens only.
 const SURFACE = "var(--card)";
 const BORDER = "var(--border)";
 const TEXT = "var(--text)";
@@ -168,10 +177,12 @@ const TONES: Record<Tone, { fg: string; bg: string; border: string }> = {
     bg: "var(--ok-subtle)",
     border: tint("--ok", 45),
   },
+  // The --wd-gray-* pins are set only by the Halloween theme, to the host's
+  // own values, so the gray tone stays the host's in both themes.
   gray: {
-    fg: "var(--muted)",
-    bg: "var(--bg-hover)",
-    border: "var(--border-strong)",
+    fg: "var(--wd-gray-fg, var(--muted))",
+    bg: "var(--wd-gray-bg, var(--bg-hover))",
+    border: "var(--wd-gray-border, var(--border-strong))",
   },
   red: {
     fg: "var(--danger-text, var(--danger))",
@@ -203,7 +214,7 @@ const BAR_FILL: Record<"green" | "yellow" | "red" | "gray", string> = {
   green: "var(--ok)",
   yellow: "var(--warn)",
   red: "var(--danger)",
-  gray: "var(--muted)",
+  gray: "var(--wd-gray-fg, var(--muted))",
 };
 
 const CSS = `
@@ -465,7 +476,7 @@ function Section({
           alignItems: "center",
           gap: 10,
           marginBottom: 4,
-          color: "var(--accent)",
+          color: "var(--wd-accent-text, var(--accent))",
         }}
       >
         <Icon d={ICONS[icon]} />
@@ -912,7 +923,12 @@ function EvidenceList({ items }: { items: FindingEvidence[] }) {
           }}
         >
           {e.file && (
-            <code style={{ fontFamily: MONO, color: "var(--accent)" }}>
+            <code
+              style={{
+                fontFamily: MONO,
+                color: "var(--wd-accent-text, var(--accent))",
+              }}
+            >
               {evidenceLocation(e)}
             </code>
           )}
@@ -4142,15 +4158,34 @@ export default function WallDoctor() {
   }, [removal, picker, live]);
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const pastHero = useScrolledPast(cards);
+  // Standard or Halloween (Issue 130); Halloween on first load.
+  const [themeStore] = useState(() => storageThemeStore(storageOrNull()));
+  const [theme, setTheme] = useState<ThemeName>(() => themeStore.load());
+  const halloween = theme === "halloween";
+  const pickTheme = (t: ThemeName) => {
+    setTheme(t);
+    themeStore.save(t);
+  };
   return (
-    <div className="wd-root">
+    <div
+      className="wd-root"
+      data-wd-theme={halloween ? "halloween" : undefined}
+    >
       <style>{CSS}</style>
+      <style>{THEME_CSS}</style>
       {/* Header: the title block on the first row and the dataset picker row
           always on its own row under it, at every width (never beside the
           title, so the SDK header's actions slot is not used). */}
       <div className="wd-header">
+        {halloween && <HalloweenDecor />}
         <PageHeader
-          title="AI-DLC Wall Doctor"
+          title={
+            halloween ? (
+              <HalloweenTitle>AI-DLC Wall Doctor</HalloweenTitle>
+            ) : (
+              "AI-DLC Wall Doctor"
+            )
+          }
           subtitle={
             sel.kind === "live"
               ? `Live session${liveView.targetName ? ` on ${liveView.targetName}` : ""}: barriers, approvals, treatment.`
@@ -4169,17 +4204,28 @@ export default function WallDoctor() {
             flexWrap: "wrap",
             alignItems: "center",
           }}
-          role="group"
-          aria-label="Dataset"
         >
-          <RecordedPulldown
-            options={recordedOptions(DATASETS, lt.state, ledger)}
-            value={pulldownValue(sel)}
-            onSelect={setId}
-          />
-          <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
-            {liveView.tabLabel}
-          </Btn>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "center",
+            }}
+            role="group"
+            aria-label="Dataset"
+          >
+            <RecordedPulldown
+              options={recordedOptions(DATASETS, lt.state, ledger)}
+              value={pulldownValue(sel)}
+              onSelect={setId}
+            />
+            <Btn onClick={() => setId(LIVE_ENTRY_ID)} disabled={onLive}>
+              {liveView.tabLabel}
+            </Btn>
+          </div>
+          {/* The theme toggle sits at the end of the picker row (Issue 130). */}
+          <ThemeToggle theme={theme} onChange={pickTheme} />
         </div>
       </div>
       <div
