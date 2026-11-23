@@ -10,7 +10,11 @@ import {
   readSnapshots,
   renderDashboardData,
 } from "./generate-dashboard-data.ts";
-import { datasetFromSnapshot, measure } from "./snapshot.ts";
+import {
+  WITHHELD_TARGET_COMMIT,
+  datasetFromSnapshot,
+  measure,
+} from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 
 describe("dashboard-data.ts is generated from the snapshots", () => {
@@ -44,16 +48,23 @@ describe("dashboard-data.ts is generated from the snapshots", () => {
       const p = s.provenance;
       assert.match(p.measuredOn, /^\d{4}-\d{2}-\d{2}$/);
       assert.match(p.engineCommit, /^[0-9a-f]{40}$/);
-      assert.match(p.targetCommit, /^[0-9a-f]{40}$/);
-      assert.ok(p.repository.includes("/"));
+      // Third-party datasets ship a neutral label and no commit (Issue #21).
+      const thirdParty = s.display.id.startsWith("third-party-dataset-");
+      if (thirdParty) {
+        assert.equal(p.targetCommit, WITHHELD_TARGET_COMMIT);
+        assert.equal(p.repository, s.display.targetName);
+      } else {
+        assert.match(p.targetCommit, /^[0-9a-f]{40}$/);
+        assert.ok(p.repository.includes("/"));
+      }
       assert.equal(s.evaluation.axes.length, 5);
     }
     assert.deepEqual(
       snaps.map((s) => s.display.targetName),
       [
         "dead-memo-cli",
-        "4regab/kiro-mobile-bridge",
-        "midnight480/saga-bus-navigator",
+        "Third-party dataset A",
+        "Third-party dataset B",
         "dead-link-cli",
         "healthy-mini",
       ],

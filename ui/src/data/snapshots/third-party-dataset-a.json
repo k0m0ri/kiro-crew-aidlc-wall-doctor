@@ -1,9 +1,9 @@
 {
   "provenance": {
-    "repository": "4regab/kiro-mobile-bridge",
+    "repository": "Third-party dataset A",
     "measuredOn": "2026-11-22",
-    "engineCommit": "14dbb02162d210168347d16ae170d2308822a9d7",
-    "targetCommit": "b4c49bd8cec3c35dc929cc2fec3a697204e1b741",
+    "engineCommit": "bc11ab7609bdb6751c318b2833e5de4c282d518e",
+    "targetCommit": "recorded commit (kept in the maintainer's local audit records)",
     "targetCommitDate": "2026-04-05",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
     "caveats": [
@@ -11,9 +11,9 @@
     ]
   },
   "display": {
-    "id": "kiro-mobile-bridge",
-    "tabLabel": "A: kiro-mobile-bridge",
-    "targetName": "4regab/kiro-mobile-bridge",
+    "id": "third-party-dataset-a",
+    "tabLabel": "Third-party dataset A",
+    "targetName": "Third-party dataset A",
     "status": "Real repository",
     "meta": []
   },
@@ -319,7 +319,7 @@
         ]
       },
       {
-        "path": ".kiro/specs/kiro-mobile-bridge",
+        "path": ".kiro/specs/Third-party dataset A",
         "kind": "spec",
         "why": "AI-DLC から読まれない（KB へ取り込んでも参照のみで拘束力は無い）",
         "notes": [
@@ -350,7 +350,7 @@
       {
         "id": "R2",
         "severity": "sign",
-        "title": ".kiro/specs/kiro-mobile-bridge/requirements.md: 例外/異常系・非機能 の見出しが無い",
+        "title": ".kiro/specs/Third-party dataset A/requirements.md: 例外/異常系・非機能 の見出しが無い",
         "note": "KB 取り込みは参照のみ。補助表示"
       },
       {
@@ -2700,7 +2700,7 @@
         "lostOnAdoption": true
       },
       {
-        "path": ".kiro/specs/kiro-mobile-bridge",
+        "path": ".kiro/specs/Third-party dataset A",
         "section": null,
         "kind": "spec",
         "origin": "kiro",
@@ -2934,20 +2934,20 @@
       "axis": "requirements",
       "id": "R1",
       "severity": "info",
-      "title": "spec「kiro-mobile-bridge」: requirements/design/tasks が揃っている",
+      "title": "spec「Third-party dataset A」: requirements/design/tasks が揃っている",
       "meaning": "Inception成果物（requirements/design/tasks）が揃っていないと、AIが従うべき要件の拠り所が無く開発が壁にぶつかる。",
       "scoring": "scored",
       "evidence": [
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/requirements.md",
+          "file": ".kiro/specs/Third-party dataset A/requirements.md",
           "note": "あり"
         },
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/design.md",
+          "file": ".kiro/specs/Third-party dataset A/design.md",
           "note": "あり"
         },
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/tasks.md",
+          "file": ".kiro/specs/Third-party dataset A/tasks.md",
           "note": "あり"
         }
       ]
@@ -2956,20 +2956,20 @@
       "axis": "requirements",
       "id": "R2",
       "severity": "sign",
-      "title": ".kiro/specs/kiro-mobile-bridge/requirements.md: 例外/異常系・非機能 の見出しが無い",
+      "title": ".kiro/specs/Third-party dataset A/requirements.md: 例外/異常系・非機能 の見出しが無い",
       "meaning": "例外・非機能・受け入れ条件が要件に無いと、完了の定義が曖昧になりAIが「できたつもり」で止まる/暴走する。",
       "scoring": "scored",
       "evidence": [
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/requirements.md",
+          "file": ".kiro/specs/Third-party dataset A/requirements.md",
           "note": "例外/異常系: なし（該当する見出しが見つからない）"
         },
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/requirements.md",
+          "file": ".kiro/specs/Third-party dataset A/requirements.md",
           "note": "非機能: なし（該当する見出しが見つからない）"
         },
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/requirements.md",
+          "file": ".kiro/specs/Third-party dataset A/requirements.md",
           "line": 20,
           "value": "Acceptance Criteria",
           "note": "受け入れ条件: あり"
@@ -2993,12 +2993,12 @@
       "axis": "requirements",
       "id": "R4",
       "severity": "info",
-      "title": "spec「kiro-mobile-bridge」: 全48タスク完了",
+      "title": "spec「Third-party dataset A」: 全48タスク完了",
       "meaning": "未完了タスクや最終タスクの未完は、実装が途中で止まったまま放置された（Unfinished work）兆候である。",
       "scoring": "scored",
       "evidence": [
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/tasks.md",
+          "file": ".kiro/specs/Third-party dataset A/tasks.md",
           "value": "checked=48 / unchecked=0 / total=48"
         }
       ]
@@ -3007,16 +3007,16 @@
       "axis": "requirements",
       "id": "R5",
       "severity": "no-material",
-      "title": "spec「kiro-mobile-bridge」: 片方または両方に一致方式の記述が無く比較できない",
+      "title": "spec「Third-party dataset A」: 片方または両方に一致方式の記述が無く比較できない",
       "meaning": "要件と設計で一致方式などの前提が食い違うと、実装がどちらかに倒れて受け入れ時に必ず手戻りする。",
       "scoring": "scored",
       "evidence": [
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/requirements.md",
+          "file": ".kiro/specs/Third-party dataset A/requirements.md",
           "note": "一致方式: 記述なし"
         },
         {
-          "file": ".kiro/specs/kiro-mobile-bridge/design.md",
+          "file": ".kiro/specs/Third-party dataset A/design.md",
           "note": "一致方式: 記述なし"
         }
       ]

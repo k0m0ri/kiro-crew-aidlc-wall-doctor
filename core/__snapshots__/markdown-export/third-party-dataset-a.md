@@ -1,4 +1,4 @@
-# AI-DLC adoption diagnosis: 4regab/kiro-mobile-bridge
+# AI-DLC adoption diagnosis: Third-party dataset A
 
 > **Provisional · static evaluation.** Provisional: static evaluation only. Nothing in the target was built, tested or run.
 
@@ -11,8 +11,8 @@ Adoptable once the listed barriers are removed and confirmed.
 
 ## Provenance
 
-- Snapshot: measured 2026-11-22 · engine commit `14dbb02` · target commit `b4c49bd`
-- Dataset: `kiro-mobile-bridge` · 1 spec · Last commit: 2026-04-05 · Diagnosed read-only on 2026-11-22
+- Snapshot: measured 2026-11-22 · engine commit `bc11ab7` · target: recorded commit (kept in the maintainer's local audit records)
+- Dataset: `third-party-dataset-a` · 1 spec · Last commit: 2026-04-05 · Diagnosed read-only on 2026-11-22
 
 ## Why this verdict
 

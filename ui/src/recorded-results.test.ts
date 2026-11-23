@@ -90,8 +90,8 @@ const found = (target: string, generatedAt?: string): FoundDiagnosis => ({
 
 const BUILT_IN_LABELS = [
   "dead-memo-cli (demo)",
-  "A: kiro-mobile-bridge",
-  "B: saga-bus-navigator",
+  "Third-party dataset A",
+  "Third-party dataset B",
   "dead-link-cli (revived)",
   "healthy-mini (fixture)",
 ];

@@ -5,12 +5,24 @@
 // Usage: node scripts/measure-snapshot.ts <targetDir> --repo <owner/name>
 //   --engine-commit <sha> --target-commit <sha> --target-commit-date <YYYY-MM-DD>
 //   --measured-on <YYYY-MM-DD> --out <snapshot.json>
+//   [--withhold-target-commit] [--redact <from>=<to>]...
 // --target-commit-date is the committer date in UTC (git log -1 --format=%cd
 // --date=format-local:%F with TZ=UTC).
+// Third-party datasets (Issue #21): --repo takes the neutral label,
+// --withhold-target-commit stores WITHHELD_TARGET_COMMIT instead of the SHA
+// (the SHA is still checked against the checkout), and each --redact replaces
+// a real name in the engine output with the label. The real names come from
+// the maintainer's local records and are never written into this repository.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isInside } from "../core/cli.ts";
-import { measureTarget, targetCheckout } from "./snapshot.ts";
+import {
+  WITHHELD_TARGET_COMMIT,
+  measureTarget,
+  redact,
+  redactionsOf,
+  targetCheckout,
+} from "./snapshot.ts";
 import type { Snapshot } from "./snapshot.ts";
 
 const REQUIRED = [
@@ -22,12 +34,16 @@ const REQUIRED = [
   "out",
 ] as const;
 
+/** Options that take no value. */
+const FLAGS = new Set(["withhold-target-commit"]);
+
 function parse(argv: string[]): { target: string; o: Record<string, string> } {
   const o: Record<string, string> = {};
   let target: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
-    if (a.startsWith("--")) o[a.slice(2)] = argv[++i] ?? "";
+    if (FLAGS.has(a.slice(2))) o[a.slice(2)] = "1";
+    else if (a.startsWith("--")) o[a.slice(2)] = argv[++i] ?? "";
     else target = a;
   }
   for (const k of REQUIRED) if (!o[k]) throw new Error(`missing --${k}`);
@@ -35,7 +51,9 @@ function parse(argv: string[]): { target: string; o: Record<string, string> } {
   return { target: resolve(target), o };
 }
 
-const { target, o } = parse(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const { target, o } = parse(argv);
+const redactions = redactionsOf(argv);
 const out = resolve(o["out"] as string);
 
 // Provenance convention: targetCommitDate is the committer date in UTC. When
@@ -57,7 +75,7 @@ if (isInside(target, out)) throw new Error("--out must be outside the target");
 checkTargetCommit(target);
 
 const now = new Date(`${o["measured-on"]}T00:00:00Z`);
-const m = measureTarget(target, now);
+const m = redact(measureTarget(target, now), redactions);
 
 const specsDir = join(target, ".kiro", "specs");
 const specCount = existsSync(specsDir)
@@ -80,7 +98,9 @@ const snapshot = {
     repository: o["repo"],
     measuredOn: o["measured-on"],
     engineCommit: o["engine-commit"],
-    targetCommit: o["target-commit"],
+    targetCommit: o["withhold-target-commit"]
+      ? WITHHELD_TARGET_COMMIT
+      : o["target-commit"],
     targetCommitDate: o["target-commit-date"],
     method:
       "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
