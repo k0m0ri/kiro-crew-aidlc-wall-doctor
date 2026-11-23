@@ -30,7 +30,7 @@ import {
 } from "./live-treatment.ts";
 import { IMPORTS_DIR_NAME as CORE_IMPORTS_DIR_NAME } from "../../core/import.ts";
 
-const HOME = { home: "/home/k0m0ri", source: "imports-area" as const };
+const HOME = { home: "/home/user", source: "imports-area" as const };
 const AT = new Date("2026-11-22T09:05:07.123Z");
 
 function memoryStorage() {
@@ -48,8 +48,8 @@ function memoryStorage() {
 test("the home comes from the default imports area the CLI resolved", () => {
   assert.equal(CORE_IMPORTS_DIR_NAME, "wall-doctor-imports");
   assert.equal(
-    homeFromImportsArea("/home/k0m0ri/.wall-doctor/wall-doctor-imports"),
-    "/home/k0m0ri",
+    homeFromImportsArea("/home/user/.wall-doctor/wall-doctor-imports"),
+    "/home/user",
   );
   assert.equal(
     homeFromImportsArea("/Users/a/.wall-doctor/wall-doctor-imports/"),
@@ -66,10 +66,10 @@ test("the home comes from the default imports area the CLI resolved", () => {
 });
 
 test("the home from a path covers /home/<user>, /Users/<user> and /root only", () => {
-  assert.equal(homeFromPath("/home/k0m0ri/muse/wall-doctor"), "/home/k0m0ri");
+  assert.equal(homeFromPath("/home/user/src/wall-doctor"), "/home/user");
   assert.equal(homeFromPath("/Users/a/src/wd"), "/Users/a");
   assert.equal(homeFromPath("/root/wd"), "/root");
-  assert.equal(homeFromPath("/home/k0m0ri"), "/home/k0m0ri");
+  assert.equal(homeFromPath("/home/user"), "/home/user");
   assert.equal(homeFromPath("/opt/wd"), null);
   assert.equal(homeFromPath("/home"), null);
   assert.equal(homeFromPath("relative/home/x"), null);
@@ -111,14 +111,14 @@ test("runStamp is UTC date, time and 4 hex digits", () => {
 
 test("the copy directory is generated under ~/.wall-doctor/copies per patient and run", () => {
   const stamp = runStamp(AT, () => 0.5);
-  const v = generatedCopyDir("/home/k0m0ri/muse/dead-memo-cli/", HOME, stamp);
+  const v = generatedCopyDir("/home/user/src/dead-memo-cli/", HOME, stamp);
   assert.ok(v.ok);
   assert.equal(
     v.path,
-    "/home/k0m0ri/.wall-doctor/copies/dead-memo-cli-20261122-090507-8000",
+    "/home/user/.wall-doctor/copies/dead-memo-cli-20261122-090507-8000",
   );
   const next = generatedCopyDir(
-    "/home/k0m0ri/muse/dead-memo-cli",
+    "/home/user/src/dead-memo-cli",
     HOME,
     runStamp(new Date(AT.getTime() + 1000), () => 0.5),
   );
@@ -155,8 +155,8 @@ test("an override wins over the generated path; neither leaves an empty run path
 });
 
 test("the generated path passes validation and is exactly what the prompt and pins carry", () => {
-  const appDir = "/home/k0m0ri/muse/kiro-crew-aidlc-wall-doctor";
-  const target = "/home/k0m0ri/muse/dead-memo-cli";
+  const appDir = "/home/user/src/kiro-crew-aidlc-wall-doctor";
+  const target = "/home/user/src/dead-memo-cli";
   const v = generatedCopyDir(
     target,
     deriveHome(undefined, appDir),
@@ -182,20 +182,19 @@ test("the generated path passes validation and is exactly what the prompt and pi
 // --- Patient candidates ------------------------------------------------------------------
 
 test("candidates: imported, then the Bot's watched projects, then recent, each path once", () => {
-  const appDir = "/home/k0m0ri/muse/kiro-crew-aidlc-wall-doctor";
+  const appDir = "/home/user/src/kiro-crew-aidlc-wall-doctor";
   const c = patientCandidates({
     imported: [
       {
         name: "repo-0123abcd",
-        path: "/home/k0m0ri/.wall-doctor/wall-doctor-imports/repo-0123abcd",
+        path: "/home/user/.wall-doctor/wall-doctor-imports/repo-0123abcd",
       },
     ],
-    home: HOME,
     appDir: `${appDir}/`,
     recent: [
-      "/home/k0m0ri/muse/dead-memo-cli",
+      "/home/user/src/dead-memo-cli",
       "/srv/other-patient",
-      "/home/k0m0ri/.wall-doctor/wall-doctor-imports/repo-0123abcd",
+      "/home/user/.wall-doctor/wall-doctor-imports/repo-0123abcd",
     ],
   });
   assert.deepEqual(
@@ -204,30 +203,40 @@ test("candidates: imported, then the Bot's watched projects, then recent, each p
       [
         "imported",
         "repo-0123abcd",
-        "/home/k0m0ri/.wall-doctor/wall-doctor-imports/repo-0123abcd",
+        "/home/user/.wall-doctor/wall-doctor-imports/repo-0123abcd",
       ],
-      ["watched", "dead-memo-cli", "/home/k0m0ri/muse/dead-memo-cli"],
-      ["watched", "dead-link-cli", "/home/k0m0ri/muse/dead-link-cli"],
+      ["watched", "dead-memo-cli", "/home/user/src/dead-memo-cli"],
+      ["watched", "dead-link-cli", "/home/user/src/dead-link-cli"],
       ["watched", "healthy-mini (fixture)", `${appDir}/fixtures/healthy-mini`],
       ["recent", "other-patient", "/srv/other-patient"],
     ],
   );
 });
 
-test("candidates need a home for ~/muse and a checkout for the fixture", () => {
+test("candidates need a checkout for the sibling demo clones and the fixture", () => {
   assert.deepEqual(
-    patientCandidates({ imported: [], home: null, appDir: "", recent: [] }),
+    patientCandidates({ imported: [], appDir: "", recent: [] }),
     [],
   );
-  const onlyFixture = patientCandidates({
+  const fromCheckout = patientCandidates({
     imported: [],
-    home: null,
     appDir: "/opt/wd",
     recent: ["not/absolute", "/a b"],
   });
   assert.deepEqual(
-    onlyFixture.map((x) => x.path),
-    ["/opt/wd/fixtures/healthy-mini"],
+    fromCheckout.map((x) => x.path),
+    [
+      "/opt/dead-memo-cli",
+      "/opt/dead-link-cli",
+      "/opt/wd/fixtures/healthy-mini",
+    ],
+  );
+  // a checkout directly under / has no parent to hold sibling clones
+  assert.deepEqual(
+    patientCandidates({ imported: [], appDir: "/wd", recent: [] }).map(
+      (x) => x.path,
+    ),
+    ["/wd/fixtures/healthy-mini"],
   );
 });
 
@@ -262,13 +271,12 @@ test("the healthy-mini fixture inside the checkout is a valid patient; other che
 test("selectedCandidate matches the field to a candidate, else the placeholder", () => {
   const c = patientCandidates({
     imported: [],
-    home: HOME,
-    appDir: "",
+    appDir: "/home/user/src/kiro-crew-aidlc-wall-doctor",
     recent: [],
   });
   assert.equal(
-    selectedCandidate(c, "/home/k0m0ri/muse/dead-link-cli/"),
-    "/home/k0m0ri/muse/dead-link-cli",
+    selectedCandidate(c, "/home/user/src/dead-link-cli/"),
+    "/home/user/src/dead-link-cli",
   );
   assert.equal(selectedCandidate(c, "/somewhere/else"), "");
 });
@@ -332,9 +340,9 @@ test("a local install names its source folder as the checkout", () => {
     checkoutFromAppRecord({
       name: APP_NAME,
       origin: "local",
-      source: "/home/k0m0ri/muse/kiro-crew-aidlc-wall-doctor/",
+      source: "/home/user/src/kiro-crew-aidlc-wall-doctor/",
     }),
-    { path: "/home/k0m0ri/muse/kiro-crew-aidlc-wall-doctor" },
+    { path: "/home/user/src/kiro-crew-aidlc-wall-doctor" },
   );
 });
 

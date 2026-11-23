@@ -736,8 +736,8 @@ test("Delete drops the project's ledger entries (and the cache) and its watch en
     entryOf(KEY, IMPORT, "2026-11-16T00:00:00.000Z"),
   ];
   const other = entryOf(
-    "users-u-muse-dead-memo-cli-0a1b2c3d",
-    "/Users/u/muse/dead-memo-cli",
+    "users-u-src-dead-memo-cli-0a1b2c3d",
+    "/Users/u/src/dead-memo-cli",
     "2026-11-23T00:00:00.000Z",
   );
   ledger.save([...mine, other]);
@@ -981,7 +981,7 @@ const obs = (projectKey: string, n: number) => ({
   incomplete: false,
   definitionChangedAt: null,
 });
-const OTHER_KEY = "users-u-muse-dead-memo-cli-0a1b2c3d";
+const OTHER_KEY = "users-u-src-dead-memo-cli-0a1b2c3d";
 
 function botWithRules() {
   const h = harness();

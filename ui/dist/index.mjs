@@ -13763,9 +13763,12 @@ function ai(e) {
 		}));
 	};
 	for (let t of e.imported) r("imported", t.name, t.path);
-	if (e.home) for (let t of ni) r("watched", t, `${e.home.home}/muse/${t}`);
 	let i = z(e.appDir.trim());
-	if (R(i)) for (let e of ri) r("watched", `${e} (fixture)`, `${i}/fixtures/${e}`);
+	if (R(i)) {
+		let e = i.slice(0, i.lastIndexOf("/"));
+		if (e) for (let t of ni) r("watched", t, `${e}/${t}`);
+		for (let e of ri) r("watched", `${e} (fixture)`, `${i}/fixtures/${e}`);
+	}
 	for (let t of e.recent) r("recent", we(t), t);
 	return t;
 }
@@ -17255,7 +17258,6 @@ function Bs({ state: e, live: r, imp: i, bot: a }) {
 		copyDir: ti(c.copyDir, re)
 	}, ae = ai({
 		imported: i ? Bn(i.pickerState.list, "").options : [],
-		home: ne,
 		appDir: c.appDir,
 		recent: x
 	}), oe = Se(w), se = w.appDir && w.target && w.copyDir, ce = Xe[M(e).status];

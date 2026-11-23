@@ -340,7 +340,7 @@ test("the Live panel keeps its own patient picker", () => {
 
 // --- Bot check-ins in the pulldown (Issue #113) -------------------------------------
 
-const DEMO = "/Users/u/muse/dead-memo-cli";
+const DEMO = "/Users/u/src/dead-memo-cli";
 const checkin = (
   projectKey: string,
   target: string,
@@ -371,7 +371,7 @@ const LEDGER = [
   checkin("other-app-1a2b3c4d", IMPORTED, "2026-11-23T00:01:00.000Z"),
   checkin("other-app-1a2b3c4d", IMPORTED, "2026-11-09T00:00:00.000Z"),
   checkin(
-    "users-u-muse-dead-memo-cli-0a1b2c3d",
+    "users-u-src-dead-memo-cli-0a1b2c3d",
     DEMO,
     "2026-11-23T00:00:00.000Z",
   ),
