@@ -11,7 +11,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-memo-cli",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "14dbb02",
+      engineCommit: "bc11ab7",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -1108,14 +1108,15 @@ export const DATASETS: Dataset[] = [
     },
   },
   {
-    id: "kiro-mobile-bridge",
+    id: "third-party-dataset-a",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "14dbb02",
-      targetCommit: "b4c49bd",
+      engineCommit: "bc11ab7",
+      targetCommit:
+        "recorded commit (kept in the maintainer's local audit records)",
     },
-    tabLabel: "A: kiro-mobile-bridge",
-    targetName: "4regab/kiro-mobile-bridge",
+    tabLabel: "Third-party dataset A",
+    targetName: "Third-party dataset A",
     meta: [
       "1 spec",
       "Last commit: 2026-04-05",
@@ -1290,7 +1291,7 @@ export const DATASETS: Dataset[] = [
           ],
         },
         {
-          path: ".kiro/specs/kiro-mobile-bridge",
+          path: ".kiro/specs/Third-party dataset A",
           kind: "spec",
           why: "AI-DLC から読まれない（KB へ取り込んでも参照のみで拘束力は無い）",
           notes: [
@@ -1313,7 +1314,7 @@ export const DATASETS: Dataset[] = [
           id: "R2",
           severity: "sign",
           title:
-            ".kiro/specs/kiro-mobile-bridge/requirements.md: 例外/異常系・非機能 の見出しが無い",
+            ".kiro/specs/Third-party dataset A/requirements.md: 例外/異常系・非機能 の見出しが無い",
           note: "KB 取り込みは参照のみ。補助表示",
         },
         {
@@ -3392,7 +3393,7 @@ export const DATASETS: Dataset[] = [
           lostOnAdoption: true,
         },
         {
-          path: ".kiro/specs/kiro-mobile-bridge",
+          path: ".kiro/specs/Third-party dataset A",
           section: null,
           kind: "spec",
           origin: "kiro",
@@ -3626,21 +3627,21 @@ export const DATASETS: Dataset[] = [
         id: "R1",
         severity: "info",
         title:
-          "spec「kiro-mobile-bridge」: requirements/design/tasks が揃っている",
+          "spec「Third-party dataset A」: requirements/design/tasks が揃っている",
         meaning:
           "Inception成果物（requirements/design/tasks）が揃っていないと、AIが従うべき要件の拠り所が無く開発が壁にぶつかる。",
         scoring: "scored",
         evidence: [
           {
-            file: ".kiro/specs/kiro-mobile-bridge/requirements.md",
+            file: ".kiro/specs/Third-party dataset A/requirements.md",
             note: "あり",
           },
           {
-            file: ".kiro/specs/kiro-mobile-bridge/design.md",
+            file: ".kiro/specs/Third-party dataset A/design.md",
             note: "あり",
           },
           {
-            file: ".kiro/specs/kiro-mobile-bridge/tasks.md",
+            file: ".kiro/specs/Third-party dataset A/tasks.md",
             note: "あり",
           },
         ],
@@ -3650,21 +3651,21 @@ export const DATASETS: Dataset[] = [
         id: "R2",
         severity: "sign",
         title:
-          ".kiro/specs/kiro-mobile-bridge/requirements.md: 例外/異常系・非機能 の見出しが無い",
+          ".kiro/specs/Third-party dataset A/requirements.md: 例外/異常系・非機能 の見出しが無い",
         meaning:
           "例外・非機能・受け入れ条件が要件に無いと、完了の定義が曖昧になりAIが「できたつもり」で止まる/暴走する。",
         scoring: "scored",
         evidence: [
           {
-            file: ".kiro/specs/kiro-mobile-bridge/requirements.md",
+            file: ".kiro/specs/Third-party dataset A/requirements.md",
             note: "例外/異常系: なし（該当する見出しが見つからない）",
           },
           {
-            file: ".kiro/specs/kiro-mobile-bridge/requirements.md",
+            file: ".kiro/specs/Third-party dataset A/requirements.md",
             note: "非機能: なし（該当する見出しが見つからない）",
           },
           {
-            file: ".kiro/specs/kiro-mobile-bridge/requirements.md",
+            file: ".kiro/specs/Third-party dataset A/requirements.md",
             line: 20,
             value: "Acceptance Criteria",
             note: "受け入れ条件: あり",
@@ -3689,13 +3690,13 @@ export const DATASETS: Dataset[] = [
         axis: "requirements",
         id: "R4",
         severity: "info",
-        title: "spec「kiro-mobile-bridge」: 全48タスク完了",
+        title: "spec「Third-party dataset A」: 全48タスク完了",
         meaning:
           "未完了タスクや最終タスクの未完は、実装が途中で止まったまま放置された（Unfinished work）兆候である。",
         scoring: "scored",
         evidence: [
           {
-            file: ".kiro/specs/kiro-mobile-bridge/tasks.md",
+            file: ".kiro/specs/Third-party dataset A/tasks.md",
             value: "checked=48 / unchecked=0 / total=48",
           },
         ],
@@ -3705,17 +3706,17 @@ export const DATASETS: Dataset[] = [
         id: "R5",
         severity: "no-material",
         title:
-          "spec「kiro-mobile-bridge」: 片方または両方に一致方式の記述が無く比較できない",
+          "spec「Third-party dataset A」: 片方または両方に一致方式の記述が無く比較できない",
         meaning:
           "要件と設計で一致方式などの前提が食い違うと、実装がどちらかに倒れて受け入れ時に必ず手戻りする。",
         scoring: "scored",
         evidence: [
           {
-            file: ".kiro/specs/kiro-mobile-bridge/requirements.md",
+            file: ".kiro/specs/Third-party dataset A/requirements.md",
             note: "一致方式: 記述なし",
           },
           {
-            file: ".kiro/specs/kiro-mobile-bridge/design.md",
+            file: ".kiro/specs/Third-party dataset A/design.md",
             note: "一致方式: 記述なし",
           },
         ],
@@ -3917,14 +3918,15 @@ export const DATASETS: Dataset[] = [
     ],
   },
   {
-    id: "saga-bus-navigator",
+    id: "third-party-dataset-b",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "14dbb02",
-      targetCommit: "e04b183",
+      engineCommit: "bc11ab7",
+      targetCommit:
+        "recorded commit (kept in the maintainer's local audit records)",
     },
-    tabLabel: "B: saga-bus-navigator",
-    targetName: "midnight480/saga-bus-navigator",
+    tabLabel: "Third-party dataset B",
+    targetName: "Third-party dataset B",
     meta: [
       "Active control repository",
       "28 specs",
@@ -10814,7 +10816,7 @@ export const DATASETS: Dataset[] = [
     id: "dead-link-cli",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "14dbb02",
+      engineCommit: "bc11ab7",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -11598,7 +11600,7 @@ export const DATASETS: Dataset[] = [
     id: "healthy-mini",
     measurement: {
       generatedAt: "2026-11-22",
-      engineCommit: "14dbb02",
+      engineCommit: "bc11ab7",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",
