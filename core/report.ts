@@ -4,8 +4,64 @@ import type {
   DiagnosisResult,
   Evidence,
   Finding,
+  OutsideLinksNote,
   Severity,
 } from "./types.ts";
+
+/** Outside-link paths a note lists; the rest is counted. */
+export const MAX_OUTSIDE_LINK_PATHS = 20;
+
+// Same character class and shape rules as isRulePath (rules-manifest.ts):
+// C0 and C1 controls, DEL, and the bidi marks / embeddings / overrides /
+// isolates, so a planted link name cannot spoof the report line.
+const UNSAFE_PATH_CHARS =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const MAX_PRINTED_PATH = 512;
+
+/** A repo-relative POSIX path that is safe to print in a report line. */
+export function isPrintableRepoPath(v: string): boolean {
+  return (
+    v.length > 0 &&
+    v.length <= MAX_PRINTED_PATH &&
+    !v.startsWith("/") &&
+    !UNSAFE_PATH_CHARS.test(v) &&
+    v.split("/").every((s) => s !== "" && s !== "." && s !== "..")
+  );
+}
+
+/**
+ * The outside-links note for a sorted, de-duplicated list of link paths, or
+ * undefined when there is nothing to say (so the result JSON is unchanged).
+ */
+export function outsideLinksNote(
+  links: readonly string[],
+  truncated: boolean,
+): OutsideLinksNote | undefined {
+  if (links.length === 0 && !truncated) return undefined;
+  const paths = links
+    .filter(isPrintableRepoPath)
+    .slice(0, MAX_OUTSIDE_LINK_PATHS);
+  return {
+    paths,
+    omitted: links.length - paths.length,
+    ...(truncated ? { truncated: true as const } : {}),
+  };
+}
+
+/** The one header line for the note; the link targets are never printed. */
+function outsideLinksLine(n: OutsideLinksNote): string {
+  const shown = n.paths
+    .filter(isPrintableRepoPath)
+    .slice(0, MAX_OUTSIDE_LINK_PATHS);
+  const omitted = n.omitted + (n.paths.length - shown.length);
+  const total = shown.length + omitted;
+  let line = `- 対象リポジトリの外を指すリンク: ${total} 件（リンク先は読んでいない）`;
+  if (shown.length > 0) line += `: ${shown.map(code).join(", ")}`;
+  if (shown.length > 0 && omitted > 0) line += ` 他 ${omitted} 件`;
+  if (n.truncated)
+    line += "。リンク経由のディレクトリ走査は上限に達したため打ち切った";
+  return line;
+}
 
 export function countBySeverity(findings: Finding[]): Record<Severity, number> {
   const c: Record<Severity, number> = {
@@ -118,6 +174,7 @@ export function renderReport(r: DiagnosisResult): string {
     `- パス: ${code(r.repoPath)}`,
     `- 診断日時: ${r.generatedAt}`,
     `- 対象の状態: ${r.targetState}`,
+    ...(r.outsideLinks ? [outsideLinksLine(r.outsideLinks)] : []),
     "- 診断範囲: 静的チェックのみ（LLM判定・ハーネス採点は未実施）。対象リポジトリは読み取り専用で参照し、変更していない。",
     "",
     "## 総合判定",

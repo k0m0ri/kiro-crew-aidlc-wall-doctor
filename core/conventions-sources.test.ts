@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { runAdoptionEvaluation } from "./adoption.ts";
 import {
@@ -10,8 +11,9 @@ import {
   conventionLines,
   conventionSources,
   normalizeRuleLine,
+  ruleFileCandidates,
 } from "./checks/conventions.ts";
-import { withRepo } from "./test-helpers.ts";
+import { withLinkedRepo, withOutside, withRepo } from "./test-helpers.ts";
 import type { Finding } from "./types.ts";
 
 // Fixtures for issue #47 point 2 (conventions in root CLAUDE.md / AGENTS.md).
@@ -474,5 +476,79 @@ describe("normalizeRuleLine", () => {
     assert.equal(normalizeRuleLine("CommonJS"), "CommonJS");
     assert.notEqual(normalizeRuleLine("commonjs"), "CommonJS");
     assert.equal(normalizeRuleLine("   "), "");
+  });
+});
+
+describe("conventions sources: root rule files that are links (Issue #122)", () => {
+  const TOKEN = "OUTSIDE_RULE_4d2b";
+  const leaky = RULES.replace("`src/index.ts`", `\`src/${TOKEN}.ts\``);
+  const shape = (fs: Finding[]) =>
+    fs.map((f) => [f.id, f.severity, f.title, f.evidence]);
+
+  test("CLAUDE.md / AGENTS.md linked out of the root are not conventions: same findings as neither", () => {
+    withOutside({ "CLAUDE.md": leaky, "AGENTS.md": leaky }, (out) => {
+      const expected = withRepo(FIXTURES.neither, (repo) =>
+        shape(checkConventions(repo)),
+      );
+      withLinkedRepo(
+        BASE,
+        {
+          "CLAUDE.md": join(out, "CLAUDE.md"),
+          "AGENTS.md": join(out, "AGENTS.md"),
+        },
+        (repo) => {
+          assert.deepEqual(conventionSources(repo), []);
+          const fs = checkConventions(repo);
+          assert.deepEqual(shape(fs), expected);
+          assert.doesNotMatch(JSON.stringify(fs), new RegExp(TOKEN));
+          assert.deepEqual(repo.outsideLinks(), ["AGENTS.md", "CLAUDE.md"]);
+          // The rules manifest still lists them (and records outside-root).
+          assert.deepEqual(
+            ruleFileCandidates(repo).map((c) => c.file),
+            ["CLAUDE.md", "AGENTS.md"],
+          );
+        },
+      );
+    });
+  });
+
+  test("CLAUDE.md -> AGENTS.md inside the root reads like two regular copies", () => {
+    const expected = withRepo(
+      { ...BASE, "CLAUDE.md": RULES, "AGENTS.md": RULES },
+      (repo) => shape(checkConventions(repo)),
+    );
+    withLinkedRepo(
+      { ...BASE, "AGENTS.md": RULES },
+      { "CLAUDE.md": "AGENTS.md" },
+      (repo) => {
+        assert.deepEqual(conventionSources(repo), [
+          { file: "CLAUDE.md", origin: "CLAUDE.md" },
+          { file: "AGENTS.md", origin: "AGENTS.md" },
+        ]);
+        assert.deepEqual(shape(checkConventions(repo)), expected);
+        assert.deepEqual(repo.outsideLinks(), []);
+      },
+    );
+  });
+
+  test("an outside rule file does not change the adoption result of a target without it", () => {
+    withOutside({ "CLAUDE.md": leaky }, (out) => {
+      const at = new Date("2026-01-01T00:00:00Z");
+      const expected = withRepo(FIXTURES.neither, (_r, dir) =>
+        JSON.stringify(runAdoptionEvaluation(dir, at).adoption),
+      );
+      withLinkedRepo(
+        BASE,
+        { "CLAUDE.md": join(out, "CLAUDE.md") },
+        (_r, dir) => {
+          const r = runAdoptionEvaluation(dir, at);
+          assert.equal(JSON.stringify(r.adoption), expected);
+          assert.deepEqual(r.outsideLinks, {
+            paths: ["CLAUDE.md"],
+            omitted: 0,
+          });
+        },
+      );
+    });
   });
 });

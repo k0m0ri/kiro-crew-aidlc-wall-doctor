@@ -4,6 +4,7 @@ import { checkArchitecture } from "./checks/architecture.ts";
 import { checkConventions } from "./checks/conventions.ts";
 import { checkHarness } from "./checks/harness.ts";
 import { checkRequirements } from "./checks/requirements.ts";
+import { outsideLinksNote } from "./report.ts";
 import type { DiagnosisResult } from "./types.ts";
 
 /** Cheap, read-only git state: parse .git/HEAD (never runs git, so nothing can be written). */
@@ -31,16 +32,22 @@ export function runDiagnosis(
   now: Date = new Date(),
 ): DiagnosisResult {
   const repo = openRepo(rootPath);
+  const targetState = readTargetState(repo);
+  const findings = [
+    ...checkRequirements(repo),
+    ...checkConventions(repo),
+    ...checkHarness(repo),
+    ...checkArchitecture(repo),
+  ];
+  // Filled after the checks (fixed order, so deterministic); omitted when
+  // empty so the result is unchanged for targets without such links.
+  const note = outsideLinksNote(repo.outsideLinks(), repo.linkWalkTruncated());
   return {
     repoPath: repo.root,
     repoName: repo.name,
     generatedAt: now.toISOString(),
-    targetState: readTargetState(repo),
-    findings: [
-      ...checkRequirements(repo),
-      ...checkConventions(repo),
-      ...checkHarness(repo),
-      ...checkArchitecture(repo),
-    ],
+    targetState,
+    findings,
+    ...(note ? { outsideLinks: note } : {}),
   };
 }

@@ -28,7 +28,8 @@ import {
 } from "./evaluation.ts";
 import type { EvalFinding } from "./evaluation.ts";
 import { openRepo } from "./repo.ts";
-import { withRepo } from "./test-helpers.ts";
+import { runAdoptionEvaluation } from "./adoption.ts";
+import { withLinkedRepo, withOutside, withRepo } from "./test-helpers.ts";
 import type { Severity } from "./types.ts";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -524,6 +525,64 @@ describe("end to end", () => {
         assert.ok(jx.axes.every((a) => "projected" in a));
       },
     );
+  });
+});
+
+describe("end to end: links out of the target (Issue #122)", () => {
+  const TOKEN = "OUTSIDE_SKILL_e81c";
+  const at = new Date("2026-01-01T00:00:00Z");
+
+  test("outside directory links are absent from the inventory and passed through as the note", () => {
+    const files = {
+      "package.json": '{"type":"module","engines":{"node":">=22"}}',
+      ".kiro/steering/product.md": "# Product\nA CLI.\n",
+    };
+    const outsideFiles = {
+      [`skills/${TOKEN}-skill/SKILL.md`]: "# s\n",
+      [`rules/${TOKEN}.md`]: `# ${TOKEN}\n`,
+    };
+    /** The legacy JSON without its absolute target path. */
+    const legacy = (dir: string): string =>
+      JSON.stringify({
+        ...(toJson(runEvaluation(dir, at)) as object),
+        target: "",
+      });
+    withOutside(outsideFiles, (out) => {
+      const clean = withRepo(files, (_r, dir) => ({
+        evaluation: legacy(dir),
+        adoption: runAdoptionEvaluation(dir, at),
+      }));
+      assert.equal("outsideLinks" in clean.adoption, false);
+      withLinkedRepo(
+        files,
+        {
+          ".claude/skills": join(out, "skills"),
+          ".kiro/steering/shared": join(out, "rules"),
+        },
+        (_r, dir) => {
+          const note = {
+            paths: [".claude/skills", ".kiro/steering/shared"],
+            omitted: 0,
+          };
+          const ev = runEvaluation(dir, at);
+          assert.deepEqual(ev.outsideLinks, note);
+          assert.equal(legacy(dir), clean.evaluation);
+          const ad = runAdoptionEvaluation(dir, at);
+          assert.deepEqual(ad.outsideLinks, note);
+          assert.ok(
+            ad.adoption.inventory.every(
+              (a) => !a.path.startsWith(".claude/skills/"),
+            ),
+          );
+          assert.doesNotMatch(JSON.stringify(ad), new RegExp(TOKEN));
+          assert.ok(!JSON.stringify(ad).includes(out));
+          assert.equal(
+            JSON.stringify(ad.adoption),
+            JSON.stringify(clean.adoption.adoption),
+          );
+        },
+      );
+    });
   });
 });
 

@@ -30,12 +30,27 @@ export interface Finding {
   detail?: string;
 }
 
+/**
+ * Links in the target whose real path leaves it (Issue #122). Nothing behind
+ * them was read. A note, not a finding: it has no severity and no score.
+ */
+export interface OutsideLinksNote {
+  /** Repo-relative link paths, sorted, at most MAX_OUTSIDE_LINK_PATHS. */
+  paths: string[];
+  /** Links not in `paths` (over the cap, or a path unsafe to print). */
+  omitted: number;
+  /** A walk stopped following directory links (LINK_VISIT_BUDGET spent). */
+  truncated?: true;
+}
+
 export interface DiagnosisResult {
   repoPath: string;
   repoName: string;
   generatedAt: string;
   targetState: string;
   findings: Finding[];
+  /** Present only when a link leaves the target or a walk was truncated. */
+  outsideLinks?: OutsideLinksNote;
 }
 
 export const AXES: readonly Axis[] = [

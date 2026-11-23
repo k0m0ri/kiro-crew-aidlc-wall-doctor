@@ -626,6 +626,7 @@ export function runAdoptionEvaluation(
     repoName: diag.repoName,
     timestamp: diag.generatedAt,
     targetState: diag.targetState,
+    ...(diag.outsideLinks ? { outsideLinks: diag.outsideLinks } : {}),
     ...evaluateFindings(
       diag.findings,
       { tests: checkTestFoundation(repo), review: checkReviewSystem(repo) },
