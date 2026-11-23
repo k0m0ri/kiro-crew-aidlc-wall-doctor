@@ -111,7 +111,14 @@ export function listMain(
         ),
         ...l.experiments.map(
           (x) =>
-            `  experiment ${x.projectKey}/${x.experimentId}: ${x.verdict.value}${x.verdict.reasons.length > 0 ? ` (${x.verdict.reasons.join(", ")})` : ""}, ${x.checkins} check-in(s) since freeze`,
+            `  experiment ${x.projectKey}/${x.experimentId}: ${x.segments
+              .map(
+                (g) =>
+                  `segment ${g.index} ${g.verdict.value}${g.verdict.reasons.length > 0 ? ` (${g.verdict.reasons.join(", ")})` : ""}`,
+              )
+              .join(
+                "; ",
+              )}${x.superseded ? `; superseded at ${x.superseded.at} (rule file ${x.superseded.change})` : ""}, ${x.checkins} check-in(s) since freeze`,
         ),
         ...(s.invalid + s.symlink + s.oversized + l.omitted > 0
           ? [

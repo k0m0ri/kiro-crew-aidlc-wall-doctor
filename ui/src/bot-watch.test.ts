@@ -1053,7 +1053,7 @@ test("rules observations: Delete (dropProject) clears the project's observation 
   assert.deepEqual(rules.load(), [obs(OTHER_KEY, 3)]);
 });
 
-// --- Live harness experiments (Issue #51, S1) ------------------------------------
+// --- Live harness experiments (Issue #51, S1 and S2) ------------------------------------
 
 const exp = (projectKey: string, checkins: number) => ({
   projectKey,
@@ -1066,18 +1066,40 @@ const exp = (projectKey: string, checkins: number) => ({
   kiroVersion: null,
   thresholds: { minOpportunities: 5, minDrop: 0.3 },
   baseline: { opportunities: 9, violations: 9 },
-  post: { opportunities: checkins, violations: 0 },
   checkins,
   lastAt: "2026-11-23T00:01:00.000Z",
-  harnessChangedAt: null,
-  checkerChangedAt: null,
-  verdict: {
-    value: "undetermined" as const,
-    reasons: ["insufficient-opportunities" as const],
-    baselineRate: 1,
-    postRate: 0,
-    drop: 1,
+  superseded: null,
+  ruleEditsVisible: true,
+  segments: [
+    {
+      index: 1,
+      since: "2026-11-02T00:00:00.000Z",
+      openedBy: { harnessChange: null, modelChanges: [] },
+      harnessHash: "a".repeat(64),
+      model: { id: "auto", version: null, source: "unknown" as const },
+      merged: [],
+      closed: false,
+      checkins,
+      lastAt: "2026-11-23T00:01:00.000Z",
+      post: { opportunities: checkins, violations: 0 },
+      checkerChangedAt: null,
+      verdict: {
+        value: "undetermined" as const,
+        reasons: ["insufficient-opportunities" as const],
+        baselineRate: 1,
+        postRate: 0,
+        drop: 1,
+      },
+    },
+  ],
+  modelChanges: [],
+  confounds: {
+    harnessChanges: [],
+    ruleFiles: [],
+    ruleFilesOmitted: 0,
+    ruleFilesIncomplete: false,
   },
+  declarationsIgnored: 0,
 });
 
 function botWithExperiments() {

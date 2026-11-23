@@ -20,6 +20,7 @@ import { listCheckins, recordCheckin } from "./checkin.ts";
 import type { RecordOptions } from "./checkin.ts";
 import { listMain } from "./checkin-cli.ts";
 import {
+  DECLARATION_SCHEMA,
   DEFAULT_THRESHOLDS,
   FREEZE_SCHEMA,
   MAX_RULE_TEXT,
@@ -28,18 +29,22 @@ import {
   freezeRule,
   judge,
   observeExperiments,
+  parseDeclarationRecord,
   parseFreezeRecord,
   parseObservationRecord,
 } from "./experiment.ts";
 import type {
+  DeclarationRecord,
   FreezeInput,
   FreezeRecord,
   JudgeInput,
   ObservationRecord,
 } from "./experiment.ts";
+import { main as declareMain } from "./declare-cli.ts";
 import { main as freezeMain } from "./freeze-cli.ts";
 import { HARNESS_MANIFEST_SCHEMA } from "./harness-manifest.ts";
 import { presetParams } from "./rule-checkers.ts";
+import type { RulesRecord } from "./rules-manifest.ts";
 import { EXP001_BASELINE, EXP001_POST } from "./test-helpers.ts";
 import {
   CHECKINS_DIR_NAME,
@@ -598,11 +603,16 @@ test("observeExperiments never observes an import", () => {
 
 // ------------------------------------------------------------ derive/judge
 
+const T3 = "2026-12-14T00:00:05.123Z";
+const T4 = "2026-12-21T00:00:05.123Z";
+const H1 = "1".repeat(64);
+const H2 = "2".repeat(64);
+const STEERING_RULE = ".kiro/steering/tech.md";
+
 const J = (o: Partial<JudgeInput> = {}): JudgeInput => ({
   thresholds: { minOpportunities: 5, minDrop: 0.3 },
   baseline: { opportunities: 9, violations: 9 },
   post: { opportunities: 16, violations: 0 },
-  harnessChanged: false,
   checkerChanged: false,
   latestComplete: true,
   ...o,
@@ -667,7 +677,6 @@ test("judge: every undetermined reason, alone and together, in the design's orde
   assert.deepEqual(r({ post: { opportunities: 3, violations: 0 } }), [
     "insufficient-opportunities",
   ]);
-  assert.deepEqual(r({ harnessChanged: true }), ["harness-changed"]);
   assert.deepEqual(r({ checkerChanged: true }), ["checker-changed"]);
   assert.deepEqual(r({ latestComplete: false }), ["incomplete-observation"]);
   // Ceiling: a baseline violation rate below minDrop (0.2 < 0.3), or no baseline opportunities.
@@ -688,42 +697,40 @@ test("judge: every undetermined reason, alone and together, in the design's orde
   assert.deepEqual(
     r({
       post: { opportunities: 0, violations: 0 },
-      harnessChanged: true,
       checkerChanged: true,
       baseline: { opportunities: 0, violations: 0 },
       latestComplete: false,
     }),
     [
       "insufficient-opportunities",
-      "harness-changed",
       "checker-changed",
       "ceiling",
       "incomplete-observation",
     ],
   );
-  for (const o of [{ harnessChanged: true }, { checkerChanged: true }])
-    assert.equal(judge(J(o)).value, "undetermined");
+  assert.equal(judge(J({ checkerChanged: true })).value, "undetermined");
 });
 
-function freezeStub(): FreezeRecord {
+function freezeStub(o: Partial<FreezeInput> = {}): FreezeRecord {
   const s = setup();
   try {
-    return freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) })
+    return freezeRule(s.target, input(o), { ...s.loc, now: at(T_FREEZE) })
       .record;
   } finally {
     s.cleanup();
   }
 }
 
+/** An observation; each changed file is [path, opportunities, violations, content version]. */
 const obs = (
   f: FreezeRecord,
   generatedAt: string,
-  changed: [string, number, number][],
+  changed: [string, number, number, string?][],
   o: Partial<ObservationRecord> = {},
 ): ObservationRecord => {
-  const files = changed.map(([path, opportunities, violations]) => ({
+  const files = changed.map(([path, opportunities, violations, v]) => ({
     path,
-    sha256: sha(path + generatedAt),
+    sha256: sha(path + (v ?? generatedAt)),
     opportunities,
     violations,
   }));
@@ -745,57 +752,808 @@ const obs = (
   };
 };
 
-test("deriveExperiment: the latest observation's totals are cumulative since the freeze; counts toward the threshold", () => {
+/**
+ * A check-in's rules manifest: the freeze's rules-set entries with `edit`
+ * applied (a string is the new content, null removes the file; an unknown
+ * path is added as steering).
+ */
+function rulesAt(
+  f: FreezeRecord,
+  generatedAt: string,
+  edit: Record<string, string | null> = {},
+  o: { complete?: boolean } = {},
+): RulesRecord {
+  const files: Record<string, unknown>[] = [];
+  for (const x of f.harness.files) {
+    if (!["steering", "CLAUDE.md", "AGENTS.md"].includes(x.origin)) continue;
+    if (!(x.path in edit)) files.push({ ...x });
+    else if (edit[x.path] !== null)
+      files.push({
+        ...x,
+        bytes: edit[x.path]!.length,
+        sha256: sha(edit[x.path]!),
+      });
+  }
+  for (const [p, v] of Object.entries(edit))
+    if (v !== null && !files.some((x) => x.path === p))
+      files.push({
+        path: p,
+        origin: "steering",
+        bytes: v.length,
+        sha256: sha(v),
+      });
+  files.sort((a, b) => ((a.path as string) < (b.path as string) ? -1 : 1));
+  const complete = o.complete ?? true;
+  return {
+    projectKey: f.projectKey,
+    diagnosis: { generatedAt },
+    rules: {
+      schema: "wall-doctor/rules-manifest@1",
+      algorithm: "sha256",
+      complete,
+      omitted: complete ? 0 : 1,
+      files: files as never,
+    },
+  };
+}
+
+const chainOf = (records: RulesRecord[], truncated = false) => ({
+  checkins: { records, truncated },
+});
+
+const mark = (
+  f: FreezeRecord,
+  change: { at: string; fromHash: string; toHash: string },
+  reason = "Reformatted the hooks file; no rule text changed.",
+  declaredAt = "2026-12-22T09:00:00.000Z",
+): DeclarationRecord => ({
+  schema: DECLARATION_SCHEMA,
+  experimentId: f.experimentId,
+  projectKey: f.projectKey,
+  declaredAt,
+  kind: "unrelated-harness-change",
+  reason,
+  change,
+});
+
+const modelDecl = (
+  f: FreezeRecord,
+  from: string,
+  id: string,
+  declaredAt = "2026-12-22T09:00:00.000Z",
+): DeclarationRecord => ({
+  schema: DECLARATION_SCHEMA,
+  experimentId: f.experimentId,
+  projectKey: f.projectKey,
+  declaredAt,
+  kind: "model-change",
+  reason: "Switched the workspace model.",
+  from,
+  model: { id, version: null, source: "declared" },
+});
+
+test("segments: no harness change is one open segment with S1's numbers (cumulative since the freeze)", () => {
   const f = freezeStub();
   const none = deriveExperiment(f, []);
-  assert.deepEqual(none.post, { opportunities: 0, violations: 0 });
-  assert.equal(none.checkins, 0);
-  assert.equal(none.lastAt, null);
-  assert.deepEqual(none.verdict.reasons, ["insufficient-opportunities"]);
+  assert.equal(none.segments.length, 1);
+  assert.deepEqual(none.segments[0]!.post, { opportunities: 0, violations: 0 });
+  assert.equal(none.segments[0]!.checkins, 0);
+  assert.equal(none.segments[0]!.lastAt, null);
+  assert.equal(none.segments[0]!.since, T_FREEZE);
+  assert.equal(none.segments[0]!.closed, false);
+  assert.deepEqual(none.segments[0]!.verdict.reasons, [
+    "insufficient-opportunities",
+  ]);
+  assert.equal(none.superseded, null);
   // Check-in 1: cli.ts changed with 3 opportunities ("3 of 5 needed").
   const o1 = obs(f, T1, [["src/cli.ts", 3, 0]]);
   const d1 = deriveExperiment(f, [o1]);
-  assert.deepEqual(d1.post, { opportunities: 3, violations: 0 });
-  assert.equal(d1.thresholds.minOpportunities, 5);
-  assert.deepEqual(d1.verdict.reasons, ["insufficient-opportunities"]);
+  assert.deepEqual(d1.segments[0]!.post, { opportunities: 3, violations: 0 });
+  assert.deepEqual(d1.segments[0]!.verdict.reasons, [
+    "insufficient-opportunities",
+  ]);
   // Check-in 2: cli.ts still differs from the baseline, stats.ts is new.
   const o2 = obs(f, T2, [
     ["src/cli.ts", 16, 0],
     ["src/stats.ts", 2, 0],
   ]);
   const d2 = deriveExperiment(f, [o1, o2]);
-  assert.deepEqual(d2.post, { opportunities: 18, violations: 0 });
+  assert.equal(d2.segments.length, 1);
+  const s = d2.segments[0]!;
+  assert.deepEqual(s.post, { opportunities: 18, violations: 0 });
+  assert.equal(s.checkins, 2);
+  assert.equal(s.lastAt, T2);
+  assert.equal(s.harnessHash, f.harness.hash);
+  assert.deepEqual(s.openedBy, { harnessChange: null, modelChanges: [] });
+  assert.deepEqual(s.merged, []);
+  assert.deepEqual(s.model, { id: "auto", version: null, source: "unknown" });
+  assert.equal(s.verdict.value, "working");
   assert.equal(d2.checkins, 2);
   assert.equal(d2.lastAt, T2);
   assert.deepEqual(d2.baseline, { opportunities: 9, violations: 9 });
-  assert.equal(d2.verdict.value, "working");
-  assert.equal(d2.harnessChangedAt, null);
-  assert.deepEqual(d2.model, { id: "auto", version: null, source: "unknown" });
+  assert.deepEqual(d2.confounds.harnessChanges, []);
+  assert.deepEqual(d2.modelChanges, []);
+  assert.equal(d2.declarationsIgnored, 0);
 });
 
-test("deriveExperiment: a harness change or another checker version in any observation is named with the check-in that showed it", () => {
+test("segments: one harness change closes segment 1 at the last old-hash check-in and opens segment 2; verdicts are never pooled", () => {
   const f = freezeStub();
-  const o1 = obs(f, T1, [["src/cli.ts", 16, 0]], {
-    harnessHash: "0".repeat(64),
+  const o1 = obs(f, T1, [["src/cli.ts", 16, 0, "v1"]]);
+  // The harness changed; cli.ts is unchanged since T1, stats.ts is new.
+  const o2 = obs(
+    f,
+    T2,
+    [
+      ["src/cli.ts", 16, 0, "v1"],
+      ["src/stats.ts", 3, 0, "v1"],
+    ],
+    { harnessHash: H1 },
+  );
+  const d = deriveExperiment(f, [o1, o2]);
+  assert.equal(d.segments.length, 2);
+  const [s1, s2] = d.segments;
+  assert.equal(s1!.closed, true);
+  assert.equal(s1!.checkins, 1);
+  assert.equal(s1!.lastAt, T1);
+  assert.deepEqual(s1!.post, { opportunities: 16, violations: 0 });
+  assert.equal(s1!.verdict.value, "working");
+  assert.equal(s2!.index, 2);
+  assert.equal(s2!.since, T2);
+  assert.equal(s2!.harnessHash, H1);
+  assert.equal(s2!.closed, false);
+  assert.deepEqual(s2!.openedBy.harnessChange, {
+    at: T2,
+    fromHash: f.harness.hash,
+    toHash: H1,
+    unrelated: null,
   });
-  const o2 = obs(f, T2, [["src/cli.ts", 16, 0]]);
-  const h = deriveExperiment(f, [o1, o2]);
-  assert.equal(h.harnessChangedAt, T1);
-  assert.deepEqual(h.verdict.reasons, ["harness-changed"]);
-  const c = deriveExperiment(f, [
-    obs(f, T1, [["src/cli.ts", 16, 0]], {
-      checker: { id: "pattern-count", version: 2 },
-    }),
+  // Only the work attributed to segment 2: stats.ts, not cli.ts from segment 1.
+  assert.deepEqual(s2!.post, { opportunities: 3, violations: 0 });
+  assert.deepEqual(s2!.verdict.reasons, ["insufficient-opportunities"]);
+  // Pooled, the latest observation would read 19 opportunities and "working".
+  assert.deepEqual(o2.totals, { opportunities: 19, violations: 0 });
+  assert.notEqual(s2!.verdict.value, "working");
+  // A file edited again in segment 2 counts there with its new content.
+  const o3 = obs(
+    f,
+    T3,
+    [
+      ["src/cli.ts", 20, 4, "v2"],
+      ["src/stats.ts", 3, 0, "v1"],
+    ],
+    { harnessHash: H1 },
+  );
+  const e = deriveExperiment(f, [o1, o2, o3]);
+  assert.deepEqual(e.segments[1]!.post, { opportunities: 23, violations: 4 });
+  assert.deepEqual(e.segments[0]!.post, { opportunities: 16, violations: 0 });
+  assert.deepEqual(
+    e.confounds.harnessChanges.map((c) => [c.at, c.toHash]),
+    [[T2, H1]],
+  );
+});
+
+test("segments: multiple changes, also back to an earlier hash, each open their own segment", () => {
+  const f = freezeStub();
+  const H0 = f.harness.hash;
+  const d = deriveExperiment(f, [
+    obs(f, T1, [["src/cli.ts", 6, 0, "a"]]),
+    obs(
+      f,
+      T2,
+      [
+        ["src/cli.ts", 6, 0, "a"],
+        ["src/b.ts", 5, 5, "a"],
+      ],
+      { harnessHash: H1 },
+    ),
+    obs(
+      f,
+      T3,
+      [
+        ["src/cli.ts", 6, 0, "a"],
+        ["src/b.ts", 5, 5, "a"],
+      ],
+      { harnessHash: H2 },
+    ),
+    obs(
+      f,
+      T4,
+      [
+        ["src/cli.ts", 6, 0, "a"],
+        ["src/b.ts", 5, 5, "a"],
+        ["src/c.ts", 7, 0, "a"],
+      ],
+      { harnessHash: H0 },
+    ),
   ]);
-  assert.equal(c.checkerChangedAt, T1);
-  assert.deepEqual(c.verdict.reasons, ["checker-changed"]);
+  assert.deepEqual(
+    d.segments.map((s) => [
+      s.index,
+      s.harnessHash,
+      s.since,
+      s.checkins,
+      s.post.opportunities,
+      s.verdict.value,
+    ]),
+    [
+      [1, H0, T_FREEZE, 1, 6, "working"],
+      [2, H1, T2, 1, 5, "not-working"],
+      [3, H2, T3, 1, 0, "undetermined"],
+      [4, H0, T4, 1, 7, "working"],
+    ],
+  );
+  assert.deepEqual(
+    d.segments.map((s) => s.closed),
+    [true, true, true, false],
+  );
+  assert.deepEqual(
+    d.confounds.harnessChanges.map((c) => [c.fromHash, c.toHash]),
+    [
+      [H0, H1],
+      [H1, H2],
+      [H2, H0],
+    ],
+  );
+});
+
+test("segments: a change at the first check-in leaves segment 1 empty and undetermined", () => {
+  const f = freezeStub();
+  const d = deriveExperiment(f, [
+    obs(f, T1, [["src/cli.ts", 16, 0]], { harnessHash: H1 }),
+  ]);
+  assert.equal(d.segments.length, 2);
+  assert.equal(d.segments[0]!.checkins, 0);
+  assert.deepEqual(d.segments[0]!.verdict.reasons, [
+    "insufficient-opportunities",
+  ]);
+  assert.equal(d.segments[0]!.closed, true);
+  assert.deepEqual(d.segments[1]!.post, { opportunities: 16, violations: 0 });
+  assert.equal(d.segments[1]!.verdict.value, "working");
+});
+
+test("segments: a change declared unrelated does not split; the mark and its reason stay on the merged segment", () => {
+  const f = freezeStub();
+  const o1 = obs(f, T1, [["src/cli.ts", 3, 0, "a"]]);
+  const o2 = obs(
+    f,
+    T2,
+    [
+      ["src/cli.ts", 3, 0, "a"],
+      ["src/s.ts", 13, 0, "a"],
+    ],
+    { harnessHash: H1 },
+  );
+  const o3 = obs(
+    f,
+    T3,
+    [
+      ["src/cli.ts", 3, 0, "a"],
+      ["src/s.ts", 13, 0, "a"],
+    ],
+    { harnessHash: H2 },
+  );
+  const m = mark(f, { at: T2, fromHash: f.harness.hash, toHash: H1 });
+  const d = deriveExperiment(f, [o1, o2, o3], { declarations: [m] });
+  // The marked change merges; the unmarked one at T3 still splits.
+  assert.equal(d.segments.length, 2);
+  const s1 = d.segments[0]!;
+  assert.equal(s1.checkins, 2);
+  assert.equal(s1.harnessHash, f.harness.hash);
+  assert.deepEqual(s1.merged, [
+    {
+      at: T2,
+      fromHash: f.harness.hash,
+      toHash: H1,
+      unrelated: { reason: m.reason, declaredAt: m.declaredAt },
+    },
+  ]);
+  // Cumulative across the merged change, as one segment.
+  assert.deepEqual(s1.post, { opportunities: 16, violations: 0 });
+  assert.equal(s1.verdict.value, "working");
+  assert.equal(d.segments[1]!.openedBy.harnessChange!.fromHash, H1);
+  // The confound list still names the merged change, with its mark.
+  assert.deepEqual(
+    d.confounds.harnessChanges.map((c) => [c.at, c.unrelated?.reason ?? null]),
+    [
+      [T2, m.reason],
+      [T3, null],
+    ],
+  );
+  // Both marked: one segment.
+  const both = deriveExperiment(f, [o1, o2, o3], {
+    declarations: [
+      m,
+      mark(f, { at: T3, fromHash: H1, toHash: H2 }, "Settings only."),
+    ],
+  });
+  assert.equal(both.segments.length, 1);
+  assert.equal(both.segments[0]!.merged.length, 2);
+  // A mark that matches no change (wrong hashes), and a second mark of one, are ignored.
+  const off = deriveExperiment(f, [o1, o2, o3], {
+    declarations: [
+      mark(f, { at: T2, fromHash: H2, toHash: H1 }),
+      m,
+      mark(
+        f,
+        { at: T2, fromHash: f.harness.hash, toHash: H1 },
+        "again",
+        "2026-12-23T00:00:00.000Z",
+      ),
+    ],
+    invalidDeclarations: 1,
+  });
+  assert.equal(off.segments.length, 2);
+  assert.equal(off.segments[0]!.merged[0]!.unrelated!.reason, m.reason);
+  assert.equal(off.declarationsIgnored, 3);
+});
+
+test("segments: a declared model change splits like a harness change and sets the segment's model", () => {
+  const f = freezeStub();
+  const o1 = obs(f, T1, [["src/cli.ts", 6, 0, "a"]]);
+  const o2 = obs(f, T2, [
+    ["src/cli.ts", 6, 0, "a"],
+    ["src/s.ts", 5, 0, "a"],
+  ]);
+  const mc = modelDecl(f, "2026-12-01T00:00:00.000Z", "claude-sonnet-4.5");
+  const d = deriveExperiment(f, [o1, o2], { declarations: [mc] });
+  assert.equal(d.segments.length, 2);
+  assert.deepEqual(d.segments[0]!.model, {
+    id: "auto",
+    version: null,
+    source: "unknown",
+  });
+  assert.equal(d.segments[0]!.checkins, 1);
+  const s2 = d.segments[1]!;
+  assert.equal(s2.since, "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(s2.model, {
+    id: "claude-sonnet-4.5",
+    version: null,
+    source: "declared",
+  });
+  assert.equal(s2.openedBy.harnessChange, null);
+  assert.equal(s2.openedBy.modelChanges.length, 1);
+  assert.equal(s2.harnessHash, f.harness.hash);
+  assert.deepEqual(s2.post, { opportunities: 5, violations: 0 });
+  assert.equal(d.modelChanges.length, 1);
+  // Not declared: no split (the model is invisible to the repo).
+  assert.equal(deriveExperiment(f, [o1, o2]).segments.length, 1);
+  // After the last check-in: an empty, open segment with the new model.
+  const late = deriveExperiment(f, [o1, o2], {
+    declarations: [modelDecl(f, "2026-12-10T00:00:00.000Z", "gpt-5")],
+  });
+  assert.equal(late.segments.length, 2);
+  assert.equal(late.segments[1]!.checkins, 0);
+  assert.equal(late.segments[1]!.model.id, "gpt-5");
+  assert.equal(late.segments[0]!.closed, true);
+  // Same boundary as a harness change: one segment opened by both.
+  const both = deriveExperiment(f, [o1, { ...o2, harnessHash: H1 }], {
+    declarations: [mc],
+  });
+  assert.equal(both.segments.length, 2);
+  assert.equal(both.segments[1]!.openedBy.harnessChange!.toHash, H1);
+  assert.equal(both.segments[1]!.openedBy.modelChanges.length, 1);
+  assert.equal(both.segments[1]!.since, "2026-12-01T00:00:00.000Z");
+  // Before the freeze: ignored.
+  const early = deriveExperiment(f, [o1, o2], {
+    declarations: [modelDecl(f, "2026-11-01T00:00:00.000Z", "gpt-5")],
+  });
+  assert.equal(early.segments.length, 1);
+  assert.equal(early.declarationsIgnored, 1);
+});
+
+test("supersede: an edit to the frozen rule's own file ends the experiment; verdicts stop at the last check-in before it", () => {
+  const f = freezeStub({ ruleFile: STEERING_RULE });
+  const o1 = obs(f, T1, [["src/cli.ts", 16, 0, "a"]]);
+  const o2 = obs(
+    f,
+    T2,
+    [
+      ["src/cli.ts", 16, 0, "a"],
+      ["src/s.ts", 9, 9, "a"],
+    ],
+    { harnessHash: H1 },
+  );
+  const o3 = obs(
+    f,
+    T3,
+    [
+      ["src/cli.ts", 16, 0, "a"],
+      ["src/s.ts", 9, 9, "a"],
+    ],
+    { harnessHash: H1 },
+  );
+  const records = [
+    rulesAt(f, T1),
+    rulesAt(f, T2, { [STEERING_RULE]: "# Tech\nnew rule text\n" }),
+    rulesAt(f, T3, { [STEERING_RULE]: "# Tech\nnew rule text\n" }),
+  ];
+  const d = deriveExperiment(f, [o1, o2, o3], chainOf(records));
+  assert.equal(d.ruleEditsVisible, true);
+  assert.deepEqual(d.superseded, { at: T2, change: "changed" });
+  // No new segment for the edit; segment 1 ends at T1 and is closed.
+  assert.equal(d.segments.length, 1);
+  assert.equal(d.segments[0]!.checkins, 1);
+  assert.equal(d.segments[0]!.lastAt, T1);
+  assert.equal(d.segments[0]!.closed, true);
+  assert.equal(d.segments[0]!.verdict.value, "working");
+  assert.equal(d.checkins, 3);
+  assert.deepEqual(d.confounds.harnessChanges, []);
+  assert.deepEqual(d.confounds.ruleFiles, [
+    { path: STEERING_RULE, change: "changed", seenAt: T2 },
+  ]);
+  // A mark of the edit's hash change cannot keep it going.
+  const marked = deriveExperiment(f, [o1, o2, o3], {
+    ...chainOf(records),
+    declarations: [mark(f, { at: T2, fromHash: f.harness.hash, toHash: H1 })],
+  });
+  assert.deepEqual(marked.superseded, { at: T2, change: "changed" });
+  assert.equal(marked.segments.length, 1);
+  assert.equal(marked.declarationsIgnored, 1);
+  // Removal supersedes too.
+  const gone = deriveExperiment(
+    f,
+    [o1, o2],
+    chainOf([rulesAt(f, T1), rulesAt(f, T2, { [STEERING_RULE]: null })]),
+  );
+  assert.deepEqual(gone.superseded, { at: T2, change: "removed" });
+  // Another rule file's edit does not supersede: it splits, and is a confound.
+  const other = deriveExperiment(
+    f,
+    [o1, o2],
+    chainOf([rulesAt(f, T1), rulesAt(f, T2, { "CLAUDE.md": "# Claude v2\n" })]),
+  );
+  assert.equal(other.superseded, null);
+  assert.equal(other.segments.length, 2);
+  assert.deepEqual(other.confounds.ruleFiles, [
+    { path: "CLAUDE.md", change: "changed", seenAt: T2 },
+  ]);
+});
+
+test("supersede: found at the first edit even when the rule file changes more often than the event cap", () => {
+  const f = freezeStub({ ruleFile: STEERING_RULE });
+  const times = Array.from({ length: 30 }, (_, i) =>
+    new Date(Date.parse(T1) + i * 86_400_000).toISOString(),
+  );
+  const records = times.map((t, i) =>
+    rulesAt(f, t, i < 3 ? {} : { [STEERING_RULE]: `v${i}` }),
+  );
+  const d = deriveExperiment(
+    f,
+    [obs(f, times[0]!, [["src/cli.ts", 6, 0]])],
+    chainOf(records),
+  );
+  assert.deepEqual(d.superseded, { at: times[3], change: "changed" });
+});
+
+test("supersede: a rule in the memory layer is not visible in the check-in records, so its edit splits a segment and the entry says so", () => {
+  const f = freezeStub();
+  assert.equal(f.rule.file, RULE_FILE);
+  const d = deriveExperiment(
+    f,
+    [
+      obs(f, T1, [["src/cli.ts", 6, 0]]),
+      obs(f, T2, [["src/cli.ts", 6, 0]], { harnessHash: H1 }),
+    ],
+    chainOf([rulesAt(f, T1), rulesAt(f, T2)]),
+  );
+  assert.equal(d.ruleEditsVisible, false);
+  assert.equal(d.superseded, null);
+  assert.equal(d.segments.length, 2);
+  // The hash change is a confound; no rule-file event explains it.
+  assert.equal(d.confounds.harnessChanges.length, 1);
+  assert.deepEqual(d.confounds.ruleFiles, []);
+});
+
+test("confounds: rule-file events of the window from the rules manifests; a check-in without one marks them incomplete", () => {
+  const f = freezeStub();
+  const o1 = obs(f, T1, [["src/cli.ts", 6, 0]], { harnessHash: H1 });
+  const o2 = obs(f, T2, [["src/cli.ts", 6, 0]], { harnessHash: H2 });
+  const before: RulesRecord = rulesAt(f, "2026-11-20T00:00:00.000Z", {
+    "CLAUDE.md": "old",
+  });
+  const d = deriveExperiment(
+    f,
+    [o1, o2],
+    chainOf([
+      before,
+      rulesAt(f, T1, {
+        ".kiro/steering/new.md": "# new\n",
+        "CLAUDE.md": "# Claude v2\n",
+      }),
+      rulesAt(f, T2, { "CLAUDE.md": "# Claude v2\n" }),
+    ]),
+  );
+  // The record before the freeze is not in the window: the freeze is the anchor.
+  assert.deepEqual(d.confounds.ruleFiles, [
+    { path: ".kiro/steering/new.md", change: "added", seenAt: T1 },
+    { path: "CLAUDE.md", change: "changed", seenAt: T1 },
+    { path: ".kiro/steering/new.md", change: "removed", seenAt: T2 },
+  ]);
+  assert.equal(d.confounds.ruleFilesIncomplete, false);
+  assert.equal(d.confounds.ruleFilesOmitted, 0);
+  assert.equal(d.confounds.harnessChanges.length, 2);
+  // T2's check-in carried no manifest: its events cannot be shown.
+  const gap = deriveExperiment(
+    f,
+    [o1, o2],
+    chainOf([
+      rulesAt(f, T1),
+      { projectKey: f.projectKey, diagnosis: { generatedAt: T2 } },
+    ]),
+  );
+  assert.equal(gap.confounds.ruleFilesIncomplete, true);
+  // No check-in records at all, with observations: incomplete too.
+  assert.equal(deriveExperiment(f, [o1]).confounds.ruleFilesIncomplete, true);
+  assert.equal(deriveExperiment(f, []).confounds.ruleFilesIncomplete, false);
+  // A truncated history.
+  assert.equal(
+    deriveExperiment(f, [o1], chainOf([rulesAt(f, T1)], true)).confounds
+      .ruleFilesIncomplete,
+    true,
+  );
+});
+
+test("segments: another checker version in a segment makes only that segment checker-changed", () => {
+  const f = freezeStub();
+  const d = deriveExperiment(f, [
+    obs(f, T1, [["src/cli.ts", 16, 0, "a"]]),
+    obs(
+      f,
+      T2,
+      [
+        ["src/cli.ts", 16, 0, "a"],
+        ["src/s.ts", 6, 0, "a"],
+      ],
+      {
+        harnessHash: H1,
+        checker: { id: "pattern-count", version: 2 },
+      },
+    ),
+  ]);
+  assert.deepEqual(d.segments[0]!.verdict.reasons, []);
+  assert.equal(d.segments[1]!.checkerChangedAt, T2);
+  assert.deepEqual(d.segments[1]!.verdict.reasons, ["checker-changed"]);
   const inc = deriveExperiment(f, [
     obs(f, T1, [["src/cli.ts", 16, 0]], { complete: false, omitted: 1 }),
   ]);
-  assert.deepEqual(inc.verdict.reasons, ["incomplete-observation"]);
+  assert.deepEqual(inc.segments[0]!.verdict.reasons, [
+    "incomplete-observation",
+  ]);
 });
 
-test("list-checkins: the envelope carries one experiment per freeze, judged in core across check-ins", () => {
+// ------------------------------------------------------------ declarations
+
+const omit = (o: object, key: string) => {
+  const c = { ...(o as Record<string, unknown>) };
+  delete c[key];
+  return c;
+};
+
+test("declaration records: both kinds parse strictly; anything else is refused", () => {
+  const f = freezeStub();
+  const m = mark(f, { at: T2, fromHash: f.harness.hash, toHash: H1 });
+  const mc = modelDecl(f, T1, "claude-sonnet-4.5");
+  assert.deepEqual(parseDeclarationRecord(m), m);
+  assert.deepEqual(parseDeclarationRecord(mc), mc);
+  const unknownModel = {
+    ...mc,
+    model: { id: "auto", version: null, source: "unknown" },
+  };
+  assert.deepEqual(parseDeclarationRecord(unknownModel), unknownModel);
+  const bad: [string, Record<string, unknown>][] = [
+    ["an unknown key", { ...m, extra: 1 }],
+    ["a missing reason", omit(m, "reason")],
+    [
+      "another schema",
+      { ...m, schema: "wall-doctor/experiment-declaration@2" },
+    ],
+    ["an unknown kind", { ...m, kind: "rule-edit" }],
+    [
+      "the same hash on both sides",
+      { ...m, change: { at: T2, fromHash: H1, toHash: H1 } },
+    ],
+    [
+      "a change with an extra key",
+      { ...m, change: { ...(m as { change: object }).change, note: 1 } },
+    ],
+    ["a short hash", { ...m, change: { at: T2, fromHash: "abc", toHash: H1 } }],
+    [
+      "a change on a model declaration",
+      { ...mc, change: { at: T2, fromHash: H1, toHash: H2 } },
+    ],
+    ["a model declaration without from", omit(mc, "from")],
+    [
+      "an unknown model with a name",
+      { ...mc, model: { id: "gpt", version: null, source: "unknown" } },
+    ],
+    [
+      "a declared model named auto",
+      { ...mc, model: { id: "auto", version: null, source: "declared" } },
+    ],
+    ["a reason with a bidi override", { ...m, reason: "a\u202eb" }],
+    ["a reason over the cap", { ...m, reason: "x".repeat(501) }],
+    ["a non-ISO date", { ...m, declaredAt: "2026-12-22" }],
+    ["a bad experiment id", { ...m, experimentId: "Bad/Id" }],
+  ];
+  for (const [what, v] of bad)
+    assert.equal(parseDeclarationRecord(v), null, what);
+});
+
+test("declare-change CLI: an unrelated mark and a model change round-trip into the listing; the records are 0600 in a 0700 directory next to the freeze", () => {
+  const s = setup();
+  try {
+    freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
+    // Check-in 1: the feature lands and a hook file changes (a harness change).
+    write(s.target, {
+      ...EXP001_POST,
+      ".kiro/hooks/lint.json": '{"version":"v2"}\n',
+    });
+    checkin(s, T1);
+    let x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.segments.length, 2);
+    assert.equal(x.segments[0]!.checkins, 0);
+    const run = (argv: string[], now = T2) => {
+      const o: string[] = [];
+      const e: string[] = [];
+      const code = declareMain(
+        argv,
+        { out: (l) => o.push(l), err: (l) => e.push(l), now: at(now) },
+        s.loc,
+      );
+      return { code, o: o.join("\n"), e: e.join("\n") };
+    };
+    const id = ["--id", "exp-001-output-via-report"];
+    const reason = "Hook formatting only; no rule changed.";
+    const ok = run([
+      "unrelated",
+      s.target,
+      ...id,
+      "--at",
+      "2026-11-30",
+      "--reason",
+      reason,
+    ]);
+    assert.equal(ok.code, 0, ok.e);
+    assert.match(ok.o, /declared unrelated: it no longer splits a segment/);
+    const ddir = join(
+      s.home,
+      EXPERIMENTS_DIR_NAME,
+      s.key,
+      "exp-001-output-via-report.declarations",
+    );
+    const files = readdirSync(ddir);
+    assert.deepEqual(files, ["20261207T000005123Z.json"]);
+    assert.equal(statSync(ddir).mode & 0o777, 0o700);
+    assert.equal(statSync(join(ddir, files[0]!)).mode & 0o777, 0o600);
+    const rec = JSON.parse(readFileSync(join(ddir, files[0]!), "utf8"));
+    assert.deepEqual(Object.keys(rec), [
+      "schema",
+      "experimentId",
+      "projectKey",
+      "declaredAt",
+      "kind",
+      "reason",
+      "change",
+    ]);
+    assert.equal(rec.schema, DECLARATION_SCHEMA);
+    assert.equal(rec.change.at, T1);
+    x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.segments.length, 1);
+    assert.equal(x.segments[0]!.merged[0]!.unrelated!.reason, reason);
+    assert.equal(x.segments[0]!.verdict.value, "working");
+    assert.equal(x.declarationsIgnored, 0);
+    // The declarations directory is not taken for a freeze record.
+    const r2 = checkin(s, T2);
+    assert.equal(r2.observations.outcomes.length, 1);
+    assert.ok(r2.observations.outcomes[0]!.ok);
+    // Errors the owner can fix exit 2 and write nothing.
+    for (const argv of [
+      ["unrelated", s.target, ...id, "--at", "2026-11-30", "--reason", "again"],
+      ["unrelated", s.target, ...id, "--at", "2026-12-25", "--reason", "r"],
+      ["unrelated", s.target, ...id, "--at", "yesterday", "--reason", "r"],
+      [
+        "unrelated",
+        s.target,
+        "--id",
+        "nope",
+        "--at",
+        "2026-11-30",
+        "--reason",
+        "r",
+      ],
+      ["unrelated", s.target, ...id, "--at", "2026-11-30"],
+      [
+        "unrelated",
+        s.target,
+        ...id,
+        "--at",
+        "2026-11-30",
+        "--reason",
+        "r",
+        "--model",
+        "x",
+      ],
+      [
+        "model",
+        s.target,
+        ...id,
+        "--model",
+        "gpt-5",
+        "--from",
+        "2026-11-01T00:00:00.000Z",
+        "--reason",
+        "r",
+      ],
+      [
+        "model",
+        s.target,
+        ...id,
+        "--model",
+        "gpt-5",
+        "--from",
+        "2027-01-01T00:00:00.000Z",
+        "--reason",
+        "r",
+      ],
+      [
+        "model",
+        s.target,
+        ...id,
+        "--model",
+        "auto",
+        "--model-version",
+        "1",
+        "--reason",
+        "r",
+      ],
+      ["model", s.target, ...id, "--reason", "r"],
+      ["rule-edit", s.target, ...id, "--reason", "r"],
+      [s.target],
+    ]) {
+      const r = run(argv, T3);
+      assert.equal(r.code, 2, `${argv.join(" ")}: ${r.o}`);
+    }
+    assert.equal(readdirSync(ddir).length, 1);
+    // A declared model change from check-in 2 on: a new segment with that model.
+    const m = run(
+      [
+        "model",
+        s.target,
+        ...id,
+        "--model",
+        "claude-sonnet-4.5",
+        "--from",
+        "2026-12-01T00:00:00.000Z",
+        "--reason",
+        "Switched the workspace model.",
+      ],
+      T3,
+    );
+    assert.equal(m.code, 0, m.e);
+    assert.match(
+      m.o,
+      /model change from 2026-12-01T00:00:00.000Z: claude-sonnet-4\.5 \(declared\)/,
+    );
+    x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.segments.length, 2);
+    assert.equal(x.segments[1]!.model.id, "claude-sonnet-4.5");
+    assert.equal(x.segments[1]!.checkins, 1);
+    assert.equal(x.modelChanges.length, 1);
+    // A tampered declaration file is left out and counted.
+    writeFileSync(join(ddir, "20261215T000000000Z.json"), "{ nope", {
+      mode: 0o600,
+    });
+    x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.declarationsIgnored, 1);
+    assert.equal(x.segments.length, 2);
+  } finally {
+    s.cleanup();
+  }
+});
+
+// ----------------------------------------------------------- list-checkins
+
+test("list-checkins: the envelope carries one experiment per freeze, judged per segment in core across check-ins", () => {
   const s = setup();
   try {
     freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
@@ -803,7 +1561,7 @@ test("list-checkins: the envelope carries one experiment per freeze, judged in c
     const l0 = listCheckins({ home: s.home });
     assert.equal(l0.exists, false);
     assert.equal(l0.experiments.length, 1);
-    assert.deepEqual(l0.experiments[0]!.verdict.reasons, [
+    assert.deepEqual(l0.experiments[0]!.segments[0]!.verdict.reasons, [
       "insufficient-opportunities",
     ]);
     // Check-in 1: only part of the feature (3 report.* calls).
@@ -814,8 +1572,10 @@ test("list-checkins: the envelope carries one experiment per freeze, judged in c
     checkin(s, T1);
     let x = listCheckins({ home: s.home }).experiments[0]!;
     assert.equal(x.checkins, 1);
-    assert.deepEqual(x.post, { opportunities: 3, violations: 0 });
-    assert.deepEqual(x.verdict.reasons, ["insufficient-opportunities"]);
+    assert.deepEqual(x.segments[0]!.post, { opportunities: 3, violations: 0 });
+    assert.deepEqual(x.segments[0]!.verdict.reasons, [
+      "insufficient-opportunities",
+    ]);
     // Check-in 2: the full feature. cli.ts still differs from the baseline,
     // so it counts again with its current content; stats.ts is new.
     write(s.target, EXP001_POST);
@@ -823,11 +1583,13 @@ test("list-checkins: the envelope carries one experiment per freeze, judged in c
     x = listCheckins({ home: s.home }).experiments[0]!;
     assert.equal(x.checkins, 2);
     assert.equal(x.lastAt, T2);
-    assert.deepEqual(x.post, { opportunities: 16, violations: 0 });
-    assert.equal(x.verdict.value, "working");
-    assert.deepEqual(x.verdict.reasons, []);
+    assert.equal(x.segments.length, 1);
+    assert.deepEqual(x.segments[0]!.post, { opportunities: 16, violations: 0 });
+    assert.equal(x.segments[0]!.verdict.value, "working");
+    assert.deepEqual(x.segments[0]!.verdict.reasons, []);
     assert.equal(x.rule.text, RULE_TEXT);
     assert.equal(x.checker.preset, "output-via-report");
+    assert.equal(x.confounds.ruleFilesIncomplete, false);
     // The listing line carries it.
     const o: string[] = [];
     assert.equal(
@@ -838,13 +1600,17 @@ test("list-checkins: the envelope carries one experiment per freeze, judged in c
       ),
       0,
     );
-    const line = o
-      .join("\n")
+    const text = o.join("\n");
+    assert.match(
+      text,
+      /experiment .*: segment 1 working, 2 check-in\(s\) since freeze/,
+    );
+    const line = text
       .split("\n")
       .find((l) => l.startsWith("WALL_DOCTOR_CHECKIN_LIST "))!;
     const env = JSON.parse(line.slice("WALL_DOCTOR_CHECKIN_LIST ".length));
     assert.equal(env.experiments.length, 1);
-    assert.equal(env.experiments[0].verdict.value, "working");
+    assert.equal(env.experiments[0].segments[0].verdict.value, "working");
     // The listed check-in entries stay checkin@1 records with five keys.
     for (const e of env.entries) assert.equal(Object.keys(e).length, 5);
   } finally {
@@ -852,7 +1618,32 @@ test("list-checkins: the envelope carries one experiment per freeze, judged in c
   }
 });
 
-test("list-checkins: an edit to the rule's own file after the freeze makes the verdict harness-changed", () => {
+test("list-checkins: an edit to a steering rule's own file supersedes the experiment (from the check-ins' rules manifests)", () => {
+  const s = setup();
+  try {
+    freezeRule(s.target, input({ ruleFile: STEERING_RULE }), {
+      ...s.loc,
+      now: at(T_FREEZE),
+    });
+    write(s.target, EXP001_POST);
+    checkin(s, T1);
+    write(s.target, { [STEERING_RULE]: "# Tech\nAlso: no emoji.\n" });
+    checkin(s, T2);
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.deepEqual(x.superseded, { at: T2, change: "changed" });
+    assert.equal(x.segments.length, 1);
+    assert.equal(x.segments[0]!.checkins, 1);
+    assert.equal(x.segments[0]!.verdict.value, "working");
+    assert.equal(x.checkins, 2);
+    assert.deepEqual(x.confounds.ruleFiles, [
+      { path: STEERING_RULE, change: "changed", seenAt: T2 },
+    ]);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list-checkins: an edit to a memory-layer rule's file opens a new segment and is flagged as not visible", () => {
   const s = setup();
   try {
     freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
@@ -862,9 +1653,37 @@ test("list-checkins: an edit to the rule's own file after the freeze makes the v
     });
     checkin(s, T1);
     const x = listCheckins({ home: s.home }).experiments[0]!;
-    assert.equal(x.harnessChangedAt, T1);
-    assert.equal(x.verdict.value, "undetermined");
-    assert.deepEqual(x.verdict.reasons, ["harness-changed"]);
+    assert.equal(x.ruleEditsVisible, false);
+    assert.equal(x.superseded, null);
+    assert.equal(x.segments.length, 2);
+    assert.equal(x.segments[1]!.openedBy.harnessChange!.at, T1);
+    assert.equal(x.segments[1]!.verdict.value, "working");
+    assert.deepEqual(x.confounds.ruleFiles, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list-checkins: rule-file confounds come from the real check-in records", () => {
+  const s = setup();
+  try {
+    freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
+    write(s.target, {
+      ...EXP001_POST,
+      ".kiro/steering/new.md": "# New\n",
+      "CLAUDE.md": "# Claude v2\n",
+    });
+    checkin(s, T1);
+    rmSync(join(s.target, ".kiro", "steering", "new.md"));
+    checkin(s, T2);
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.deepEqual(x.confounds.ruleFiles, [
+      { path: ".kiro/steering/new.md", change: "added", seenAt: T1 },
+      { path: "CLAUDE.md", change: "changed", seenAt: T1 },
+      { path: ".kiro/steering/new.md", change: "removed", seenAt: T2 },
+    ]);
+    assert.equal(x.confounds.harnessChanges.length, 2);
+    assert.equal(x.segments.length, 3);
   } finally {
     s.cleanup();
   }
@@ -893,7 +1712,7 @@ test("list-checkins: tampered observation files are left out of the derivation",
     );
     const x = listCheckins({ home: s.home }).experiments[0]!;
     assert.equal(x.checkins, 1);
-    assert.deepEqual(x.post, { opportunities: 16, violations: 0 });
+    assert.deepEqual(x.segments[0]!.post, { opportunities: 16, violations: 0 });
   } finally {
     s.cleanup();
   }

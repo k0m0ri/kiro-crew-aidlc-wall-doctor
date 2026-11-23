@@ -166,33 +166,65 @@ test("shell still needs a human approval and no tool was added", () => {
   assert.deepEqual(agent.allowedTools, ["read", "grep", "glob"]);
 });
 
-// Issue #51 (S1): `npm run freeze-rule` is owner-run from a terminal. It must
-// not become page-approvable or Bot-runnable: the agent's prompt does not
-// list it, no UI source emits it, and no pinned request kind approves it.
-test("freeze-rule stays owner-run: not allowed for the agent, never emitted or approved by the page", () => {
-  assert.match(
-    pkg.scripts["freeze-rule"] ?? "",
+// Issue #51: `npm run freeze-rule` (S1) and `npm run declare-change` (S2:
+// declared-unrelated marks and model-change declarations) are owner-run from
+// a terminal. They must not become page-approvable or Bot-runnable: the
+// agent's prompt does not list them, no UI source emits or names them, no
+// agent config names them, and no pinned request kind approves them.
+const OWNER_ONLY: [script: string, entry: RegExp, sample: string][] = [
+  [
+    "freeze-rule",
     /^node core\/freeze-rule-run\.ts$/,
-  );
-  assert.ok(
-    !agent.prompt.includes("freeze-rule"),
-    "the agent prompt lists freeze-rule",
-  );
-  assert.ok(!allowedScripts.has("freeze-rule"));
-  const sources = readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
-    .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
-  for (const [file, text] of sources)
-    assert.ok(!text.includes("freeze-rule"), `${file} mentions freeze-rule`);
-  const cmd = `npm --prefix ${APP} run freeze-rule -- /Users/u/p --id x --rule-file CLAUDE.md --rule-text t --reason r --preset output-via-report`;
-  const requests: PinnedRequest[] = [
-    { kind: "watch-list" },
-    { kind: "list-checkins" },
-    { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: true },
-  ];
-  for (const r of requests)
-    assert.equal(
-      classifyPinnedCommand("shell", cmd, APP, r, NONCE).approvable,
-      false,
+    "/Users/u/p --id x --rule-file CLAUDE.md --rule-text t --reason r --preset output-via-report",
+  ],
+  [
+    "declare-change",
+    /^node core\/declare-change-run\.ts$/,
+    "unrelated /Users/u/p --id x --at 2026-12-07 --reason r",
+  ],
+  [
+    "declare-change",
+    /^node core\/declare-change-run\.ts$/,
+    "model /Users/u/p --id x --model gpt-5 --reason r",
+  ],
+];
+
+for (const [script, entry, sample] of OWNER_ONLY)
+  test(`${script} stays owner-run: not allowed for the agent, never emitted or approved by the page (${sample.split(" ")[0]})`, () => {
+    assert.match(pkg.scripts[script] ?? "", entry);
+    assert.ok(
+      !agent.prompt.includes(script),
+      `the agent prompt lists ${script}`,
     );
-});
+    assert.ok(!allowedScripts.has(script));
+    for (const f of readdirSync(join(ROOT, "agents")))
+      assert.ok(
+        !readFileSync(join(ROOT, "agents", f), "utf8").includes(script),
+        `agents/${f} mentions ${script}`,
+      );
+    const sources = readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
+      .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
+    for (const [file, text] of sources)
+      assert.ok(!text.includes(script), `${file} mentions ${script}`);
+    const cmd = `npm --prefix ${APP} run ${script} -- ${sample}`;
+    const requests: PinnedRequest[] = [
+      { kind: "watch-list" },
+      { kind: "list-checkins" },
+      { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: true },
+      {
+        kind: "watch-add",
+        path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
+        diagnosedAt: "2026-11-23T00:00:00.000Z",
+      },
+      {
+        kind: "remove-import",
+        path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
+      },
+    ];
+    for (const r of requests)
+      assert.equal(
+        classifyPinnedCommand("shell", cmd, APP, r, NONCE).approvable,
+        false,
+      );
+  });

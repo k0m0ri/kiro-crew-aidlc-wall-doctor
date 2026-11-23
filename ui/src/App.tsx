@@ -2250,11 +2250,15 @@ function RegisterOffer({
 }
 
 /**
- * The "Harness observation (live)" block (Issue 51, S1): one row per frozen
- * experiment of the project, every line formatted from core's fields
- * (experiments.ts). Measured only; no trend or chart in this slice.
+ * The "Harness observation (live)" block (Issue 51, S1 and S2): one row per
+ * frozen experiment of the project with its harness-change segments in
+ * order, each with its own counts and verdict, then the superseded state,
+ * the declared model changes and the confound candidates. Every line is
+ * formatted from core's fields (experiments.ts). Measured only; no trend or
+ * chart in these slices.
  */
 function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
+  const line = { margin: 0 } as const;
   return (
     <div
       data-testid="harness-observation-live"
@@ -2269,21 +2273,72 @@ function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
       <Label>Harness observation (live)</Label>
       {rows.map((r) => (
         <div key={r.key} style={{ margin: "4px 0 10px" }}>
-          <p style={{ margin: 0 }}>{r.rule}</p>
-          <p style={{ margin: 0 }}>{r.frozen}</p>
-          <p style={{ margin: 0 }}>
-            {r.evidence} {r.baseline} {r.post}
+          <p style={line}>{r.rule}</p>
+          <p style={line}>{r.frozen}</p>
+          <p style={line}>
+            {r.evidence} {r.baseline}
           </p>
-          <p style={{ margin: 0 }}>
-            <strong>{r.verdict}</strong>
-          </p>
-          <Muted>{r.model}</Muted>
+          {r.superseded && (
+            <p style={line} data-testid="harness-observation-superseded">
+              <strong>{r.superseded}</strong>
+            </p>
+          )}
+          {r.ruleEdits && <Muted>{r.ruleEdits}</Muted>}
+          <ol
+            data-testid="harness-observation-segments"
+            style={{ margin: "4px 0", paddingLeft: 18 }}
+          >
+            {r.segments.map((s) => (
+              <li key={s.key} style={{ margin: "2px 0 6px" }}>
+                <p style={line}>{s.head}</p>
+                {s.opened && <p style={line}>{s.opened}</p>}
+                {s.merged.map((m) => (
+                  <p key={m} style={line}>
+                    {m}
+                  </p>
+                ))}
+                <p style={line}>{s.post}</p>
+                <p style={line}>
+                  <strong>{s.verdict}</strong>
+                </p>
+                <Muted>{s.model}</Muted>
+              </li>
+            ))}
+          </ol>
+          {r.modelChanges.length > 0 && (
+            <div data-testid="harness-observation-model-changes">
+              <p style={line}>Declared model changes:</p>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {r.modelChanges.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div data-testid="harness-observation-confounds">
+            <p style={line}>
+              {r.confounds.length === 0
+                ? "Confound candidates: no harness event since the freeze."
+                : "Confound candidates (harness events since the freeze; any of them may explain a change):"}
+            </p>
+            {r.confounds.length > 0 && (
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {r.confounds.map((c, i) => (
+                  <li key={`${i}-${c}`}>{c}</li>
+                ))}
+              </ul>
+            )}
+            {r.confoundsNote && <Muted>{r.confoundsNote}</Muted>}
+          </div>
+          {r.ignored && <Muted>{r.ignored}</Muted>}
         </div>
       ))}
       <Muted>
         Measured at each weekly Bot check-in against the baseline taken when the
-        rule was frozen; a trend with evidence, not proof of cause. Counts come
-        from a pattern count, which can miss cases.
+        rule was frozen; a trend with evidence, not proof of cause. A harness
+        change, or a model change the owner declared, starts a new segment;
+        verdicts are per segment and never pooled. Counts come from a pattern
+        count, which can miss cases.
       </Muted>
     </div>
   );
