@@ -134,8 +134,11 @@ export function effectiveCopyDir(override: string, view: CopyDirView): string {
 
 // --- Patient candidates -----------------------------------------------------------
 
-/** Projects the wall-doctor Bot watches, as clones under `~/muse` on the Crew host. */
-export const WATCHED_HOME_PROJECTS = ["dead-memo-cli", "dead-link-cli"];
+/**
+ * Projects the wall-doctor Bot watches, as clones next to the Wall Doctor
+ * checkout on the Crew host (siblings of the app repository root).
+ */
+export const WATCHED_SIBLING_PROJECTS = ["dead-memo-cli", "dead-link-cli"];
 /** The healthy control inside the Wall Doctor checkout. */
 export const WATCHED_FIXTURES = ["healthy-mini"];
 
@@ -160,7 +163,6 @@ export interface PatientCandidate {
  */
 export function patientCandidates(input: {
   imported: { name: string; path: string }[];
-  home: DerivedHome | null;
   appDir: string;
   recent: string[];
 }): PatientCandidate[] {
@@ -173,13 +175,15 @@ export function patientCandidates(input: {
     out.push({ group, name, path: p });
   };
   for (const p of input.imported) add("imported", p.name, p.path);
-  if (input.home)
-    for (const n of WATCHED_HOME_PROJECTS)
-      add("watched", n, `${input.home.home}/muse/${n}`);
   const appDir = norm(input.appDir.trim());
-  if (isSafePath(appDir))
+  if (isSafePath(appDir)) {
+    const parent = appDir.slice(0, appDir.lastIndexOf("/"));
+    if (parent)
+      for (const n of WATCHED_SIBLING_PROJECTS)
+        add("watched", n, `${parent}/${n}`);
     for (const n of WATCHED_FIXTURES)
       add("watched", `${n} (fixture)`, `${appDir}/fixtures/${n}`);
+  }
   for (const p of input.recent) add("recent", targetName(p), p);
   return out;
 }

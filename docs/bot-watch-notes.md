@@ -31,7 +31,7 @@ Shared confinement rules (`wall-doctor-home.ts`):
 The registry and the inbox share one key per project (`describeProject` in `core/watch.ts`):
 
 - An **import** (a real directory directly in the verified imports area named `<name>-<8 hex>`) is keyed by its directory name, which is already unique.
-- Any other directory is **manual**, keyed by a slug of its absolute real path plus 8 hex characters of the path's SHA-256 (for example `users-k0m0ri-src-dead-memo-cli-1a2b3c4d`), so two paths that slug alike still differ. `targetName` alone is not unique and is not used.
+- Any other directory is **manual**, keyed by a slug of its absolute real path plus 8 hex characters of the path's SHA-256 (for example `users-user-src-dead-memo-cli-1a2b3c4d`), so two paths that slug alike still differ. `targetName` alone is not unique and is not used.
 - Paths inside Wall Doctor's own home or imports area that are not an import directory are refused, as are paths with `..` and paths with characters outside `A-Za-z0-9._/-` (the panel's patient path rule). A project under a path with spaces or non-ASCII characters, such as `/Users/Jane Doe/...`, therefore cannot be watched or checked in; this is a known limit.
 
 Key pattern: `^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`.

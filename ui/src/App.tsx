@@ -2547,7 +2547,6 @@ function GatewayPanel({
   };
   const candidates = patientCandidates({
     imported: imp ? pickerView(imp.pickerState.list, "").options : [],
-    home,
     appDir: cfg.appDir,
     recent,
   });
