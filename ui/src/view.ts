@@ -738,18 +738,18 @@ export function observationView(e: ExperimentRecord): ObservationView {
   };
 }
 
-/** True for a (short or full) commit SHA; false for a withheld-commit note. */
-export function isCommitSha(s: string): boolean {
-  return /^[0-9a-f]{7,40}$/.test(s);
+/**
+ * True when a target-commit value is a note in words rather than a commit:
+ * a third-party dataset's commit is not shipped (Issue #21), and its snapshot
+ * carries a note instead of the SHA. A SHA or a blank value is not a note.
+ */
+export function isCommitNote(s: string): boolean {
+  return s.trim() !== "" && !/^[0-9a-f]{7,40}$/.test(s);
 }
 
-/**
- * The target-commit part of a dataset's measurement line. A third-party
- * dataset's commit is not shipped (Issue #21); its snapshot carries a note
- * instead of the SHA, shown as is.
- */
+/** The target-commit part of a dataset's measurement line. */
 export function targetCommitText(targetCommit: string): string {
-  return isCommitSha(targetCommit)
-    ? `target commit ${targetCommit}`
-    : `target: ${targetCommit}`;
+  return isCommitNote(targetCommit)
+    ? `target: ${targetCommit}`
+    : `target commit ${targetCommit}`;
 }

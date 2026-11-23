@@ -38,7 +38,7 @@ import {
   deltaRows,
   evidenceFor,
   evidenceLocation,
-  isCommitSha,
+  isCommitNote,
   outOfScopeCount,
   verdictDrivers,
   verdictSummary,
@@ -174,9 +174,9 @@ function provenanceLines(d: Dataset, l: LiveEntries): string[] {
     "",
     `- Snapshot: measured ${mdText(m.generatedAt)} · engine commit ${mdCode(m.engineCommit)} · ${
       // A third-party dataset's commit is withheld (Issue #21): a note, not a SHA.
-      isCommitSha(m.targetCommit)
-        ? `target commit ${mdCode(m.targetCommit)}`
-        : `target: ${mdText(m.targetCommit)}`
+      isCommitNote(m.targetCommit)
+        ? `target: ${mdText(m.targetCommit)}`
+        : `target commit ${mdCode(m.targetCommit)}`
     }`,
     `- Dataset: ${mdCode(d.id)} · ${d.meta.map(mdText).join(" · ")}`,
   ];
