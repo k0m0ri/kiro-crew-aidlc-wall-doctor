@@ -397,7 +397,7 @@ test("live block: one row per experiment; one segment without a change reads as 
       "Baseline at freeze: 9 violations of 9 opportunities (violation rate 1.00).",
     superseded: null,
     ruleEdits:
-      "The rule file aidlc/spaces/default/memory/project.md is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), so an edit to it cannot be seen: any harness change below may be one.",
+      "The rule file aidlc/spaces/default/memory/project.md is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), and its observations were recorded before they carried per-file harness hashes, so an edit to it cannot be seen: any harness change below may be one.",
     segments: [
       {
         key: `${KEY}/exp-001-output-via-report#1`,

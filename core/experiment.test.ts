@@ -42,7 +42,8 @@ import type {
 } from "./experiment.ts";
 import { main as declareMain } from "./declare-cli.ts";
 import { main as freezeMain } from "./freeze-cli.ts";
-import { HARNESS_MANIFEST_SCHEMA } from "./harness-manifest.ts";
+import { HARNESS_MANIFEST_SCHEMA, harnessHash } from "./harness-manifest.ts";
+import type { HarnessFileEntry, HarnessManifest } from "./harness-manifest.ts";
 import { presetParams } from "./rule-checkers.ts";
 import type { RulesRecord } from "./rules-manifest.ts";
 import { EXP001_BASELINE, EXP001_POST } from "./test-helpers.ts";
@@ -480,9 +481,20 @@ test("record-checkin writes one observation per freeze next to the check-in: the
       "totals",
       "complete",
       "omitted",
+      "harness",
     ]);
     assert.equal(o.schema, OBSERVATION_SCHEMA);
     assert.equal(o.generatedAt, T1);
+    // Issue #138: the harness manifest behind harnessHash, per file.
+    assert.ok(o.harness);
+    assert.equal(o.harness.schema, HARNESS_MANIFEST_SCHEMA);
+    assert.equal(o.harness.hash, o.harnessHash);
+    assert.ok(
+      o.harness.files.some(
+        (f: { path: string; sha256?: string }) =>
+          f.path === RULE_FILE && f.sha256 === sha(EXP001_BASELINE[RULE_FILE]!),
+      ),
+    );
     assert.deepEqual(o.checker, { id: "pattern-count", version: 1 });
     assert.deepEqual(
       o.changed.map(
@@ -1244,6 +1256,230 @@ test("supersede: a rule in the memory layer is not visible in the check-in recor
   assert.deepEqual(d.confounds.ruleFiles, []);
 });
 
+/**
+ * The freeze's harness manifest with `edit` applied (a string is the new
+ * content, null removes the file), as an observation's per-file hashes
+ * (Issue #138). `complete: false` marks one candidate omitted.
+ */
+function harnessAt(
+  f: FreezeRecord,
+  edit: Record<string, string | null> = {},
+  o: { complete?: boolean } = {},
+): HarnessManifest {
+  const files: HarnessFileEntry[] = [];
+  for (const x of f.harness.files) {
+    if (!(x.path in edit)) files.push({ ...x });
+    else if (edit[x.path] !== null)
+      files.push({
+        path: x.path,
+        origin: x.origin,
+        bytes: edit[x.path]!.length,
+        sha256: sha(edit[x.path]!),
+      });
+  }
+  const complete = o.complete ?? true;
+  return {
+    schema: HARNESS_MANIFEST_SCHEMA,
+    algorithm: "sha256",
+    hash: harnessHash(files),
+    complete,
+    omitted: complete ? 0 : 1,
+    files,
+  };
+}
+
+/** An observation carrying per-file harness hashes (its harnessHash follows them). */
+const hobs = (
+  f: FreezeRecord,
+  generatedAt: string,
+  changed: [string, number, number, string?][],
+  harness: HarnessManifest,
+): ObservationRecord =>
+  obs(f, generatedAt, changed, { harnessHash: harness.hash, harness });
+
+test("observation@1: the optional harness key is parsed strictly; every pre-#138 rejection still holds", () => {
+  const f = freezeStub();
+  const old = obs(f, T1, [["src/cli.ts", 6, 0]]);
+  // A pre-#138 record (ten keys) still parses, unchanged.
+  assert.deepEqual(parseObservationRecord(old), old);
+  const h = harnessAt(f);
+  const withH = { ...old, harnessHash: h.hash, harness: h };
+  assert.deepEqual(parseObservationRecord(withH), withH);
+  // The manifest must be the one harnessHash was computed from.
+  assert.equal(
+    parseObservationRecord({ ...withH, harnessHash: H1 }),
+    null,
+    "harnessHash differs from harness.hash",
+  );
+  // A manifest that is not strictly harness-manifest@1 rejects the record.
+  assert.equal(
+    parseObservationRecord({ ...withH, harness: { ...h, hash: H1 } }),
+    null,
+  );
+  assert.equal(
+    parseObservationRecord({ ...withH, harness: { ...h, extra: 1 } }),
+    null,
+  );
+  assert.equal(parseObservationRecord({ ...withH, harness: null }), null);
+  assert.equal(
+    parseObservationRecord({
+      ...withH,
+      harness: {
+        ...h,
+        files: [
+          ...h.files,
+          { path: "src/x.ts", origin: "memory", bytes: 1, sha256: H1 },
+        ],
+      },
+    }),
+    null,
+  );
+  // Any other eleventh key, or an extra twelfth one, still rejects.
+  assert.equal(parseObservationRecord({ ...old, harnessFiles: h }), null);
+  assert.equal(parseObservationRecord({ ...withH, extra: 1 }), null);
+  // Ten keys with `harness` standing in for a required one: rejected.
+  const missing: Record<string, unknown> = { ...withH };
+  delete missing.omitted;
+  assert.equal(parseObservationRecord(missing), null);
+});
+
+test("supersede (per-file hashes): a memory-layer rule edited after the freeze is superseded at the first observation that shows it", () => {
+  const f = freezeStub();
+  assert.equal(f.rule.file, RULE_FILE);
+  const edited = harnessAt(f, { [RULE_FILE]: "# Project\nnew text\n" });
+  const o1 = hobs(f, T1, [["src/cli.ts", 16, 0, "a"]], harnessAt(f));
+  const o2 = hobs(f, T2, [["src/cli.ts", 16, 0, "a"]], edited);
+  const o3 = hobs(f, T3, [["src/cli.ts", 16, 0, "a"]], edited);
+  // No check-in records at all: the observations alone are enough.
+  const d = deriveExperiment(f, [o1, o2, o3]);
+  assert.equal(d.ruleEditsVisible, true);
+  assert.deepEqual(d.superseded, { at: T2, change: "changed" });
+  assert.equal(d.segments.length, 1);
+  assert.equal(d.segments[0]!.checkins, 1);
+  assert.equal(d.segments[0]!.lastAt, T1);
+  assert.equal(d.segments[0]!.closed, true);
+  assert.equal(d.segments[0]!.verdict.value, "working");
+  assert.deepEqual(d.confounds.harnessChanges, []);
+  // A mark of the edit's hash change cannot keep it going.
+  const marked = deriveExperiment(f, [o1, o2, o3], {
+    declarations: [
+      mark(f, { at: T2, fromHash: f.harness.hash, toHash: edited.hash }),
+    ],
+  });
+  assert.deepEqual(marked.superseded, { at: T2, change: "changed" });
+  assert.equal(marked.segments.length, 1);
+  assert.equal(marked.declarationsIgnored, 1);
+});
+
+test("supersede (per-file hashes): removed from a complete manifest is superseded; an incomplete or unreadable one is not evidence", () => {
+  const f = freezeStub();
+  const o1 = hobs(f, T1, [["src/cli.ts", 16, 0, "a"]], harnessAt(f));
+  const gone = deriveExperiment(f, [
+    o1,
+    hobs(f, T2, [], harnessAt(f, { [RULE_FILE]: null })),
+  ]);
+  assert.deepEqual(gone.superseded, { at: T2, change: "removed" });
+  assert.equal(gone.segments.length, 1);
+  assert.equal(gone.segments[0]!.lastAt, T1);
+  // Missing from an incomplete manifest: maybe just left out by the cap.
+  const capped = deriveExperiment(f, [
+    o1,
+    hobs(f, T2, [], harnessAt(f, { [RULE_FILE]: null }, { complete: false })),
+  ]);
+  assert.equal(capped.superseded, null);
+  // Unreadable: no hash, so neither changed nor removed (as in the rules manifest).
+  const files = f.harness.files.map((x) =>
+    x.path === RULE_FILE
+      ? { path: x.path, origin: x.origin, unreadable: "io-error" as const }
+      : { ...x },
+  );
+  const unreadable: HarnessManifest = {
+    ...f.harness,
+    hash: harnessHash(files),
+    files,
+  };
+  const u = deriveExperiment(f, [o1, hobs(f, T2, [], unreadable)]);
+  assert.equal(u.superseded, null);
+});
+
+test("supersede (per-file hashes): a .kiro/agents rule edited after the freeze is superseded", () => {
+  const agents = ".kiro/agents/dev.json";
+  const f = freezeStub({ ruleFile: agents, ruleText: "The dev agent rule." });
+  const d = deriveExperiment(f, [
+    hobs(f, T1, [["src/cli.ts", 16, 0, "a"]], harnessAt(f)),
+    hobs(f, T2, [], harnessAt(f, { [agents]: '{"name":"dev2"}\n' })),
+  ]);
+  assert.equal(d.ruleEditsVisible, true);
+  assert.deepEqual(d.superseded, { at: T2, change: "changed" });
+  assert.equal(d.segments.length, 1);
+});
+
+test("supersede fallback: an old-format observation chain behaves exactly as before #138", () => {
+  // Memory-layer rule, observations without per-file hashes.
+  const f = freezeStub();
+  const olds = [
+    obs(f, T1, [["src/cli.ts", 6, 0]]),
+    obs(f, T2, [["src/cli.ts", 6, 0]], { harnessHash: H1 }),
+  ];
+  const d = deriveExperiment(
+    f,
+    olds,
+    chainOf([rulesAt(f, T1), rulesAt(f, T2)]),
+  );
+  assert.equal(d.ruleEditsVisible, false);
+  assert.equal(d.superseded, null);
+  assert.equal(d.segments.length, 2);
+  assert.equal(d.segments[1]!.openedBy.harnessChange!.toHash, H1);
+  // Steering rule, old observations: the check-in chain still supersedes.
+  const g = freezeStub({ ruleFile: STEERING_RULE });
+  const s = deriveExperiment(
+    g,
+    [obs(g, T1, [["src/cli.ts", 6, 0]]), obs(g, T2, [], { harnessHash: H1 })],
+    chainOf([rulesAt(g, T1), rulesAt(g, T2, { [STEERING_RULE]: "v2" })]),
+  );
+  assert.equal(s.ruleEditsVisible, true);
+  assert.deepEqual(s.superseded, { at: T2, change: "changed" });
+});
+
+test("supersede on a mixed chain: unhashed then hashed observations; found from the hashed part", () => {
+  const f = freezeStub();
+  const edited = harnessAt(f, { [RULE_FILE]: "# Project\nnew text\n" });
+  const chain = [
+    obs(f, T1, [["src/cli.ts", 16, 0, "a"]]),
+    obs(f, T2, [["src/cli.ts", 16, 0, "a"]]),
+    hobs(f, T3, [["src/cli.ts", 16, 0, "a"]], harnessAt(f)),
+    hobs(f, T4, [["src/cli.ts", 16, 0, "a"]], edited),
+  ];
+  const d = deriveExperiment(
+    f,
+    chain,
+    chainOf([rulesAt(f, T1), rulesAt(f, T2)]),
+  );
+  assert.equal(d.ruleEditsVisible, true);
+  assert.deepEqual(d.superseded, { at: T4, change: "changed" });
+  assert.equal(d.segments.length, 1);
+  assert.equal(d.segments[0]!.checkins, 3);
+  assert.equal(d.segments[0]!.lastAt, T3);
+  assert.equal(d.checkins, 4);
+  // Unchanged rule across the hashed part: not superseded, nothing breaks.
+  const same = deriveExperiment(f, chain.slice(0, 3));
+  assert.equal(same.superseded, null);
+  assert.equal(same.segments.length, 1);
+  assert.equal(same.segments[0]!.checkins, 3);
+  // A steering rule: the earlier of the check-in chain and the per-file hashes wins.
+  const g = freezeStub({ ruleFile: STEERING_RULE });
+  const e = deriveExperiment(
+    g,
+    [
+      obs(g, T1, []),
+      hobs(g, T2, [], harnessAt(g)),
+      hobs(g, T3, [], harnessAt(g, { [STEERING_RULE]: "v2" })),
+    ],
+    chainOf([rulesAt(g, T1, { [STEERING_RULE]: "v2" })]),
+  );
+  assert.deepEqual(e.superseded, { at: T1, change: "changed" });
+});
+
 test("confounds: rule-file events of the window from the rules manifests; a check-in without one marks them incomplete", () => {
   const f = freezeStub();
   const o1 = obs(f, T1, [["src/cli.ts", 6, 0]], { harnessHash: H1 });
@@ -1643,7 +1879,34 @@ test("list-checkins: an edit to a steering rule's own file supersedes the experi
   }
 });
 
-test("list-checkins: an edit to a memory-layer rule's file opens a new segment and is flagged as not visible", () => {
+test("list-checkins: an edit to a memory-layer rule's file supersedes the experiment (from the observations' per-file harness hashes, Issue #138)", () => {
+  const s = setup();
+  try {
+    freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
+    write(s.target, EXP001_POST);
+    checkin(s, T1);
+    write(s.target, {
+      [RULE_FILE]: `${EXP001_BASELINE[RULE_FILE]}\nAlso: no emoji.\n`,
+    });
+    checkin(s, T2);
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.rule.file, "aidlc/spaces/default/memory/project.md");
+    assert.equal(x.ruleEditsVisible, true);
+    assert.deepEqual(x.superseded, { at: T2, change: "changed" });
+    // Same as S2's steering supersede: no segment opens, verdicts stop at T1.
+    assert.equal(x.segments.length, 1);
+    assert.equal(x.segments[0]!.checkins, 1);
+    assert.equal(x.segments[0]!.lastAt, T1);
+    assert.equal(x.segments[0]!.closed, true);
+    assert.equal(x.segments[0]!.verdict.value, "working");
+    assert.equal(x.checkins, 2);
+    assert.deepEqual(x.confounds.harnessChanges, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list-checkins: a memory-layer rule edited at the first check-in supersedes it there; a declared-unrelated mark cannot rescue it", () => {
   const s = setup();
   try {
     freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
@@ -1651,14 +1914,133 @@ test("list-checkins: an edit to a memory-layer rule's file opens a new segment a
       ...EXP001_POST,
       [RULE_FILE]: `${EXP001_BASELINE[RULE_FILE]}\nAlso: no emoji.\n`,
     });
+    const r = checkin(s, T1);
+    const o = r.observations.outcomes[0]!;
+    assert.ok(o.ok);
+    // The owner marks the edit's hash change as unrelated.
+    const pdir = join(s.home, EXPERIMENTS_DIR_NAME, s.key);
+    const ddir = join(pdir, "exp-001-output-via-report.declarations");
+    mkdirSync(ddir, { mode: 0o700 });
+    const freeze = parseFreezeRecord(
+      JSON.parse(
+        readFileSync(join(pdir, "exp-001-output-via-report.json"), "utf8"),
+      ),
+    )!;
+    const decl = mark(freeze, {
+      at: T1,
+      fromHash: freeze.harness.hash,
+      toHash: o.observation.harnessHash,
+    });
+    writeFileSync(
+      join(ddir, `${decl.declaredAt.replace(/[-:.]/g, "")}.json`),
+      JSON.stringify(decl),
+      { mode: 0o600 },
+    );
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.deepEqual(x.superseded, { at: T1, change: "changed" });
+    assert.equal(x.segments.length, 1);
+    assert.equal(x.segments[0]!.checkins, 0);
+    assert.equal(x.segments[0]!.verdict.value, "undetermined");
+    assert.equal(x.declarationsIgnored, 1);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list-checkins: removing a memory-layer rule's file supersedes the experiment as removed", () => {
+  const s = setup();
+  try {
+    freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
+    write(s.target, EXP001_POST);
+    checkin(s, T1);
+    rmSync(join(s.target, ...RULE_FILE.split("/")));
+    checkin(s, T2);
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.ruleEditsVisible, true);
+    assert.deepEqual(x.superseded, { at: T2, change: "removed" });
+    assert.equal(x.segments.length, 1);
+    assert.equal(x.segments[0]!.lastAt, T1);
+    assert.equal(x.segments[0]!.closed, true);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list-checkins: an edit to a .kiro/agents rule's file supersedes the experiment", () => {
+  const s = setup();
+  try {
+    const agents = ".kiro/agents/dev.json";
+    freezeRule(
+      s.target,
+      input({
+        experimentId: "exp-agents",
+        ruleFile: agents,
+        ruleText: "The dev agent routes output through src/report.ts.",
+      }),
+      { ...s.loc, now: at(T_FREEZE) },
+    );
+    write(s.target, EXP001_POST);
+    checkin(s, T1);
+    write(s.target, { [agents]: '{"name":"dev","prompt":"no emoji"}\n' });
+    checkin(s, T2);
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.rule.file, agents);
+    assert.equal(x.ruleEditsVisible, true);
+    assert.deepEqual(x.superseded, { at: T2, change: "changed" });
+    assert.equal(x.segments.length, 1);
+    assert.equal(x.segments[0]!.lastAt, T1);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("list-checkins: another memory-layer file's edit does not supersede; it opens a segment as before", () => {
+  const s = setup();
+  try {
+    freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
+    write(s.target, {
+      ...EXP001_POST,
+      "aidlc/spaces/default/memory/other.md": "# Other\n",
+    });
     checkin(s, T1);
     const x = listCheckins({ home: s.home }).experiments[0]!;
-    assert.equal(x.ruleEditsVisible, false);
+    assert.equal(x.ruleEditsVisible, true);
     assert.equal(x.superseded, null);
     assert.equal(x.segments.length, 2);
     assert.equal(x.segments[1]!.openedBy.harnessChange!.at, T1);
     assert.equal(x.segments[1]!.verdict.value, "working");
-    assert.deepEqual(x.confounds.ruleFiles, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("record-checkin: an observation over the record cap with its per-file harness hashes is written without them (pre-#138 shape)", () => {
+  const s = setup();
+  try {
+    // 480 memory files with long paths (inside the 500-file manifest cap,
+    // sorted after the rule file): the manifest alone exceeds 256 KiB.
+    const long = "z".repeat(220);
+    const many: Record<string, string> = {};
+    for (let i = 0; i < 480; i++)
+      many[
+        `aidlc/spaces/default/memory/${long}/${String(i).padStart(3, "0")}${"n".repeat(200)}.md`
+      ] = `${i}\n`;
+    write(s.target, many);
+    freezeRule(s.target, input(), { ...s.loc, now: at(T_FREEZE) });
+    write(s.target, EXP001_POST);
+    const r = checkin(s, T1);
+    const out = r.observations.outcomes[0]!;
+    assert.ok(out.ok);
+    const text = readFileSync(out.file, "utf8");
+    assert.ok(Buffer.byteLength(text, "utf8") <= 256 * 1024);
+    const o = JSON.parse(text);
+    assert.equal(Object.hasOwn(o, "harness"), false);
+    assert.equal(Object.keys(o).length, 10);
+    assert.ok(parseObservationRecord(o));
+    // The derivation falls back: the memory rule's edits are not visible.
+    const x = listCheckins({ home: s.home }).experiments[0]!;
+    assert.equal(x.ruleEditsVisible, false);
+    assert.equal(x.superseded, null);
   } finally {
     s.cleanup();
   }

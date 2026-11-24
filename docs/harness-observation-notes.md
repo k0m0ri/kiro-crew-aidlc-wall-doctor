@@ -184,7 +184,14 @@ Written by `npm run record-checkin -- <target>` after the check-in record, once 
   ],
   "totals": { "opportunities": 16, "violations": 0 },
   "complete": true,
-  "omitted": 0
+  "omitted": 0,
+  "harness": {
+    "schema": "wall-doctor/harness-manifest@1", "algorithm": "sha256",
+    "hash": "<the same hex as harnessHash>", "complete": true, "omitted": 0,
+    "files": [
+      { "path": "aidlc/spaces/default/memory/project.md", "origin": "memory", "bytes": 92, "sha256": "<hex>" }
+    ]
+  }
 }
 ```
 
@@ -192,6 +199,7 @@ Written by `npm run record-checkin -- <target>` after the check-in record, once 
 - `changed`: the measured scope files whose `sha256` differs from the baseline's, plus files the baseline does not list (new, or unmeasured at freeze). Files deleted since the freeze are not listed. A changed file counts with all its lines, old ones included, which is exp-001's own caveat ("not new-code-only").
 - `totals` are the sums of `changed`. Each observation compares with the baseline, never with the previous observation, so the latest observation's totals are cumulative since the freeze. A missed week only delays the verdict.
 - `complete: false` and `omitted > 0` when scope files could not be measured.
+- `harness` (Issue #138, optional): the harness manifest (`wall-doctor/harness-manifest@1`, unchanged: the same file list, per-file `sha256`, unreadable convention and caps as the freeze's `harness`) captured at this check-in. Its `hash` must equal `harnessHash`. Records without it stay valid (the parser accepts exactly the ten keys, or the ten plus `harness`; any other key still rejects the record). When the record with it would exceed 256 KiB, it is written without it, exactly in the pre-#138 shape, and the derivation falls back for that observation; no other cap is involved.
 - Strict key sets; at most 256 KiB; at most 520 observation files per experiment (`MAX_RULES_HISTORY`), after which nothing more is written and the check-in output says so.
 
 **Failure never fails the check-in.** The check-in record is written first and is complete on its own. Then:
@@ -259,7 +267,7 @@ Causation; an effect beyond one project; that a rule keeps working after a model
 
 ## Slice S2: harness-change segments and confound listing
 
-S2 follows the design comment's slice table and §4 ("Harness change mid-observation"). Segments, the superseded state and the confound list are **derived in core** at `list-checkins` time from records that already exist: the freeze record, the observation records, the project's check-in records (their `rules` manifests, as already read for the "Rules since observation start" line) and the owner's declarations. Nothing new is written at check-in time. `checkin@1`, `experiment-observation@1`, `experiment-freeze@1` and `harness-manifest@1` are unchanged.
+S2 follows the design comment's slice table and §4 ("Harness change mid-observation"). Segments, the superseded state and the confound list are **derived in core** at `list-checkins` time from records that already exist: the freeze record, the observation records, the project's check-in records (their `rules` manifests, as already read for the "Rules since observation start" line) and the owner's declarations. Nothing new is written at check-in time. `checkin@1`, `experiment-observation@1`, `experiment-freeze@1` and `harness-manifest@1` are unchanged. (Issue #138 later added the optional `harness` key to `experiment-observation@1`; see Superseded below.)
 
 ### Segments
 
@@ -274,7 +282,9 @@ S2 follows the design comment's slice table and §4 ("Harness change mid-observa
 
 - An edit to (or the removal of) the frozen rule's own file ends the experiment as **superseded** at the first check-in that showed it. Observations from that check-in on are left out of every segment, no segment opens for the edit, and the last segment is closed. A new freeze is needed to observe the edited rule.
 - The edit is found with `deriveRulesObservation` over the chain *freeze (its rules-set entries as a rules manifest) → each manifest-bearing check-in after the freeze*, narrowed to the rule's path. Its event cap keeps the newest 20 events, so when it drops some, the chain is cut at the earliest kept event and derived again; the first edit is always found.
-- **Limit: only a rule file in the rules-manifest set can be seen** (`.kiro/steering/**/*.md`, root `CLAUDE.md`, root `AGENTS.md`). Check-in records carry per-file hashes only for that set; observations carry only the overall harness hash. For a rule in the memory layer (`aidlc/spaces/*/memory/**`, exp-001's case) or in `.kiro/agents|hooks|settings/**`, an edit to it is indistinguishable from any other harness change: it opens a new segment, and the entry carries `ruleEditsVisible: false`, which the page prints. Closing this gap needs a per-check-in record of the harness manifest's file hashes, which is a schema change S2 does not make.
+- **Since Issue #138, every file of the harness set can be seen.** Each observation now carries `harness`, the harness manifest its `harnessHash` was computed from (see the observation record below). The rule's own file is compared across the freeze and each observation after it: a hash that differs from the freeze's is `changed`; the path missing from a complete manifest is `removed`; a path missing from an incomplete manifest (the 500-file cap) or an unreadable entry is no evidence either way, as in the rules-manifest comparison. The first such observation supersedes, with the same effect as above, and a declared-unrelated mark of its harness change cannot rescue it. This covers the AI-DLC memory layer (`aidlc/spaces/*/memory/**`, exp-001's case) and `.kiro/agents|hooks|settings/**`.
+- **Both sources, the earlier wins.** For a rule in the rules-manifest set (`.kiro/steering/**/*.md`, root `CLAUDE.md`, root `AGENTS.md`), the check-in chain above still applies, and the supersede is the earlier of the two (a tie keeps the check-in chain's).
+- **Older records: fallback.** Observations written before Issue #138 have no `harness` key and are skipped by the per-file comparison. For them the S2 behaviour holds: only a rules-manifest-set rule's edit is seen (through the check-in records); for any other rule an edit opens a new segment like any harness change. `ruleEditsVisible` is false only when the rule file is outside the rules-manifest set and the experiment has observations of which none carries `harness`; the page prints it. On a mixed chain (older observations, then newer ones), an edit made during the older part is seen at the first observation with `harness`.
 
 ### Confound candidates
 
@@ -346,7 +356,7 @@ The envelope key stays `experiments`; the entries change shape. The page and cor
   "baseline": { "opportunities": 9, "violations": 9 },
   "checkins": 3, "lastAt": "…",                 // all valid observations, also after a supersede
   "superseded": null,                            // or { "at": "…", "change": "changed" | "removed" }
-  "ruleEditsVisible": false,                     // the rule file is outside the rules-manifest set
+  "ruleEditsVisible": false,                     // outside the rules-manifest set, and no observation has per-file hashes
   "segments": [
     {
       "index": 1, "since": "<frozenAt>",
@@ -379,7 +389,7 @@ The "Harness observation (live)" block keeps its place. Per experiment, after th
 
 ```
 Superseded: the rule file .kiro/steering/tech.md was changed (first seen in the 2026-12-14 check-in). Verdicts stop at the last check-in before it; a new freeze is needed to observe the edited rule.
-The rule file aidlc/spaces/default/memory/project.md is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), so an edit to it cannot be seen: any harness change below may be one.
+The rule file aidlc/spaces/default/memory/project.md is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), and its observations were recorded before they carried per-file harness hashes, so an edit to it cannot be seen: any harness change below may be one.
 1. Segment 1 · harness f58646116739 · 2026-11-23 to 2026-11-30, 1 check-in · closed
    Declared unrelated by the owner on 2026-12-08: the harness change first seen in the 2026-12-07 check-in (f58646116739 → 111111111111) stays in this segment. Reason: "…"
    Since freeze, in the scope files changed or added: 0 violations of 16 opportunities (violation rate 0.00).

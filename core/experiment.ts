@@ -47,10 +47,14 @@
  *
  * - An edit to (or the removal of) the frozen rule's own file ends the
  *   experiment as superseded: observations from that check-in on are not
- *   judged, and no segment opens. This is visible only for a rule file in
- *   the rules-manifest set (steering, root CLAUDE.md / AGENTS.md); for a rule
- *   in the memory layer or .kiro/agents|hooks|settings the check-in records
- *   carry no per-file hash, and the entry says so (ruleEditsVisible: false).
+ *   judged, and no segment opens. Since Issue #138 each observation carries
+ *   its harness manifest (`harness`, the per-file hashes behind
+ *   `harnessHash`), so this is seen for every file of the harness set, the
+ *   memory layer and .kiro/agents|hooks|settings included. Older
+ *   observations lack it; for them only a rule file in the rules-manifest
+ *   set (steering, root CLAUDE.md / AGENTS.md) is seen, through the check-in
+ *   records, and an experiment whose observations all lack it says so
+ *   (ruleEditsVisible: false).
  *
  * Safety follows the check-in inbox (core/checkin.ts, wall-doctor-home.ts):
  * the target is only read (through Repo); every directory is a verified 0700
@@ -241,6 +245,13 @@ export interface ObservationRecord {
   totals: { opportunities: number; violations: number };
   complete: boolean;
   omitted: number;
+  /**
+   * The harness manifest this observation's `harnessHash` was computed from
+   * (Issue #138): every harness file's sha256, or why it has none. Optional:
+   * records written before Issue #138, and records that would exceed
+   * MAX_OBSERVATION_BYTES with it, do not carry it.
+   */
+  harness?: HarnessManifest;
 }
 
 export type VerdictValue = "working" | "not-working" | "undetermined";
@@ -384,7 +395,11 @@ export interface ExperimentObservation {
   lastAt: string | null;
   /** The first check-in that showed the rule's own file changed or removed, or null. */
   superseded: { at: string; change: "changed" | "removed" } | null;
-  /** False when the rule file is outside the rules-manifest set, so an edit to it cannot be seen. */
+  /**
+   * False when an edit to the rule file cannot be seen: the rule file is
+   * outside the rules-manifest set and every observation predates per-file
+   * harness hashes (Issue #138).
+   */
   ruleEditsVisible: boolean;
   /** In order; at least one. */
   segments: Segment[];
@@ -637,13 +652,21 @@ const OBSERVATION_KEYS = [
 
 /**
  * An observation record rebuilt from its fields, or null unless it matches
- * wall-doctor/experiment-observation@1 exactly: the ten keys, strict
- * per-file counts, and totals that are their sums.
+ * wall-doctor/experiment-observation@1 exactly: the ten keys, or eleven where
+ * the eleventh is `harness` (Issue #138), a manifest parseHarnessManifest
+ * accepts whose hash is the record's `harnessHash`; strict per-file counts,
+ * and totals that are their sums.
  */
 export function parseObservationRecord(v: unknown): ObservationRecord | null {
+  if (!isObj(v)) return null;
+  const hasHarness = Object.hasOwn(v, "harness");
+  const harness = hasHarness ? parseHarnessManifest(v.harness) : undefined;
+  if (harness === null) return null;
   if (
-    !isObj(v) ||
-    !sameKeys(v, OBSERVATION_KEYS) ||
+    !sameKeys(
+      v,
+      hasHarness ? [...OBSERVATION_KEYS, "harness"] : OBSERVATION_KEYS,
+    ) ||
     v.schema !== OBSERVATION_SCHEMA ||
     typeof v.experimentId !== "string" ||
     !EXPERIMENT_ID.test(v.experimentId) ||
@@ -654,7 +677,8 @@ export function parseObservationRecord(v: unknown): ObservationRecord | null {
     !SHA256.test(v.harnessHash) ||
     typeof v.complete !== "boolean" ||
     !isCount(v.omitted) ||
-    v.complete !== (v.omitted === 0)
+    v.complete !== (v.omitted === 0) ||
+    (harness !== undefined && harness.hash !== v.harnessHash)
   )
     return null;
   const c = v.checker;
@@ -685,6 +709,7 @@ export function parseObservationRecord(v: unknown): ObservationRecord | null {
     totals: s,
     complete: v.complete,
     omitted: v.omitted,
+    ...(harness ? { harness } : {}),
   };
 }
 
@@ -1155,10 +1180,19 @@ export function observeExperiments(
       if (typeof harness === "string") throw new Error(harness);
       const freeze = readFreeze(join(projectDir, name), name, info.projectKey);
       if (typeof freeze === "string") throw new Error(freeze);
-      const o = observe(repo, freeze, harness.hash, generatedAt, opts);
+      const bare = observe(repo, freeze, harness.hash, generatedAt, opts);
+      // The per-file harness hashes go inside the same record (Issue #138).
+      // Over the record cap with them, the record is written without them,
+      // exactly as before Issue #138 (the derivation then falls back for
+      // this observation), the way an oversized check-in drops its manifest.
+      let o: ObservationRecord = { ...bare, harness };
+      let text = serialise(o);
+      if (Buffer.byteLength(text, "utf8") > MAX_OBSERVATION_BYTES) {
+        o = bare;
+        text = serialise(o);
+      }
       if (!parseObservationRecord(o))
         throw new Error("the observation does not match its schema");
-      const text = serialise(o);
       const size = Buffer.byteLength(text, "utf8");
       if (size > MAX_OBSERVATION_BYTES)
         throw new Error(
@@ -1329,6 +1363,32 @@ function firstEditOf(
   }
 }
 
+/**
+ * The first observation whose per-file harness hashes (Issue #138) show the
+ * frozen rule's own file changed or removed, oldest first. The rules-manifest
+ * comparison's rules apply: changed is a hash that differs from the freeze's;
+ * removed is the path missing from a complete manifest; an unreadable entry
+ * has no hash and is never either. Observations without per-file hashes
+ * (older records) are skipped: they can show neither.
+ */
+function firstPerFileEditOf(
+  freeze: FreezeRecord,
+  observations: readonly ObservationRecord[],
+): { at: string; change: "changed" | "removed" } | null {
+  for (const o of observations) {
+    // After the freeze only, as for the check-in chain.
+    if (!o.harness || o.generatedAt <= freeze.frozenAt) continue;
+    const e = o.harness.files.find((f) => f.path === freeze.rule.file);
+    if (!e) {
+      if (o.harness.complete) return { at: o.generatedAt, change: "removed" };
+      continue;
+    }
+    if ("sha256" in e && e.sha256 !== freeze.rule.sha256)
+      return { at: o.generatedAt, change: "changed" };
+  }
+  return null;
+}
+
 const sameChange = (a: HarnessChangeRef, b: HarnessChangeRef) =>
   a.at === b.at && a.fromHash === b.fromHash && a.toHash === b.toHash;
 
@@ -1337,8 +1397,11 @@ const sameChange = (a: HarnessChangeRef, b: HarnessChangeRef) =>
  * first), the project's check-in records and the owner's declarations.
  *
  * - Superseded: the first check-in after the freeze that showed the rule's
- *   own file changed or removed (rules-manifest set only). Observations from
- *   then on are left out of every segment; no segment opens for it.
+ *   own file changed or removed, the earlier of two sources: the
+ *   observations' per-file harness hashes where present (any harness file,
+ *   Issue #138), and the check-in records' rules manifests (rules-manifest
+ *   set only). Observations from then on are left out of every segment; no
+ *   segment opens for it.
  * - Harness changes: each observation compared with the previous one (the
  *   first with the freeze). A change the owner declared unrelated (the same
  *   `at`, `fromHash` and `toHash`) stays in its segment as `merged`; any
@@ -1368,8 +1431,15 @@ export function deriveExperiment(
   const ruleEntry = freeze.harness.files.find(
     (f) => f.path === freeze.rule.file,
   );
-  const ruleEditsVisible =
+  const inRulesSet =
     ruleEntry !== undefined && RULES_SET_ORIGINS.has(ruleEntry.origin);
+  // Edits are visible through the check-ins' rules manifests (rules-manifest
+  // set), or through the observations' per-file harness hashes (Issue #138):
+  // false only when every observation is an older record without them.
+  const ruleEditsVisible =
+    inRulesSet ||
+    observations.length === 0 ||
+    observations.some((o) => o.harness !== undefined);
   const truncated = ctx.checkins?.truncated === true;
   const after = (ctx.checkins?.records ?? []).filter(
     (r) => r.diagnosis.generatedAt > freeze.frozenAt,
@@ -1381,9 +1451,15 @@ export function deriveExperiment(
   };
   const chain = [anchor, ...after];
 
-  const superseded = ruleEditsVisible
+  // The earlier of the two sources; a tie keeps the check-in chain's.
+  const byChain = inRulesSet
     ? firstEditOf(chain, freeze.rule.file, truncated)
     : null;
+  const byFile = firstPerFileEditOf(freeze, observations);
+  const superseded =
+    byFile !== null && (byChain === null || byFile.at < byChain.at)
+      ? byFile
+      : byChain;
   const inWindow = (at: string) => superseded === null || at < superseded.at;
   const obs = observations.filter((o) => inWindow(o.generatedAt));
 

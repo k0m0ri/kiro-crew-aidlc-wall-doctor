@@ -14450,7 +14450,7 @@ function Xa(e) {
 		evidence: `Measured (pattern count, checker ${e.checker.preset ?? e.checker.id} v${e.checker.version}).`,
 		baseline: `Baseline at freeze: ${Va(e.baseline, e.segments[0].verdict.baselineRate)}.`,
 		superseded: e.superseded ? `Superseded: the rule file ${e.rule.file} was ${e.superseded.change} (first seen in the ${z(e.superseded.at)} check-in). Verdicts stop at the last check-in before it; a new freeze is needed to observe the edited rule.` : null,
-		ruleEdits: e.ruleEditsVisible ? null : `The rule file ${e.rule.file} is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), so an edit to it cannot be seen: any harness change below may be one.`,
+		ruleEdits: e.ruleEditsVisible ? null : `The rule file ${e.rule.file} is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), and its observations were recorded before they carried per-file harness hashes, so an edit to it cannot be seen: any harness change below may be one.`,
 		segments: n,
 		modelChanges: e.modelChanges.map((e) => `Declared model change from ${z(e.from)} (declared on ${z(e.declaredAt)}, not verified): ${Ha(e.model)}. Reason: "${e.reason}"`),
 		confounds: Ya(e),

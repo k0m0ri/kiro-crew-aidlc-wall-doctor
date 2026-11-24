@@ -817,7 +817,7 @@ export function experimentRow(e: ExperimentObservation): ExperimentRow {
       : null,
     ruleEdits: e.ruleEditsVisible
       ? null
-      : `The rule file ${e.rule.file} is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), so an edit to it cannot be seen: any harness change below may be one.`,
+      : `The rule file ${e.rule.file} is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), and its observations were recorded before they carried per-file harness hashes, so an edit to it cannot be seen: any harness change below may be one.`,
     segments,
     modelChanges: e.modelChanges.map(
       (m) =>
