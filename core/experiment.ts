@@ -22,10 +22,35 @@
  *    The check-in record (checkin@1) is not touched, and nothing here can fail
  *    the check-in: a failure leaves out or degrades the observation.
  *
- * 3. Derive and judge (inside `list-checkins`): one entry per experiment with
- *    the latest observation's totals (cumulative since the freeze, because
- *    each observation compares with the baseline), and a verdict computed
- *    here, never on the page, from the thresholds the freeze pre-registered.
+ * 3. Derive and judge (inside `list-checkins`): one entry per experiment,
+ *    split into harness-change segments (S2, below), each with its own
+ *    counts and a verdict computed here, never on the page, from the
+ *    thresholds the freeze pre-registered. Verdicts are never pooled.
+ *
+ * Segments and confounds (Issue #51, slice S2) are derived from the records
+ * above plus the project's check-in records (their rules manifests) and the
+ * owner's declarations; nothing new is written at check-in time:
+ *
+ * - A harness hash change between consecutive observations (the first one
+ *   compared with the freeze) closes segment n at the last observation with
+ *   the old hash and opens segment n+1 at the first one with the new hash.
+ * - Every rule-file event in the window (added / changed / removed, from
+ *   deriveRulesObservation over the freeze's rules-set entries followed by
+ *   the check-ins' rules manifests) and every harness hash change is listed
+ *   as a confound candidate.
+ * - The owner may declare a harness change unrelated (it then does not
+ *   split), or declare a model change (it then splits like a harness
+ *   change), with `npm run declare-change` from a terminal only:
+ *
+ *      experiments/<projectKey>/<experimentId>.declarations/<YYYYMMDDTHHMMSSmmmZ>.json
+ *                                                (wall-doctor/experiment-declaration@1)
+ *
+ * - An edit to (or the removal of) the frozen rule's own file ends the
+ *   experiment as superseded: observations from that check-in on are not
+ *   judged, and no segment opens. This is visible only for a rule file in
+ *   the rules-manifest set (steering, root CLAUDE.md / AGENTS.md); for a rule
+ *   in the memory layer or .kiro/agents|hooks|settings the check-in records
+ *   carry no per-file hash, and the entry says so (ruleEditsVisible: false).
  *
  * Safety follows the check-in inbox (core/checkin.ts, wall-doctor-home.ts):
  * the target is only read (through Repo); every directory is a verified 0700
@@ -66,7 +91,19 @@ import type {
   FileCount,
   PatternCountParams,
 } from "./rule-checkers.ts";
-import { MAX_RULES_HISTORY, isRulePath } from "./rules-manifest.ts";
+import {
+  MAX_RULES_HISTORY,
+  RULES_ALGORITHM,
+  RULES_MANIFEST_SCHEMA,
+  deriveRulesObservation,
+  isRulePath,
+} from "./rules-manifest.ts";
+import type {
+  RulesEvent,
+  RulesFileEntry,
+  RulesManifest,
+  RulesRecord,
+} from "./rules-manifest.ts";
 import {
   PROJECT_KEY,
   WatchInputError,
@@ -122,6 +159,22 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 export const MAX_MIN_OPPORTUNITIES = 1_000_000;
 /** Float tolerance when comparing the drop with minDrop. */
 export const DROP_EPSILON = 1e-9;
+
+export const DECLARATION_SCHEMA = "wall-doctor/experiment-declaration@1";
+/** An experiment's declarations directory: `<experimentId>.declarations` (never a freeze file name). */
+export const DECLARATIONS_DIR = /^[a-z0-9][a-z0-9._-]{0,63}\.declarations$/;
+/** Declaration file names: declaredAt to the millisecond, UTC. */
+export const DECLARATION_FILE = /^\d{8}T\d{9}Z\.json$/;
+/** Larger declaration records are refused (when written) and skipped (when read). */
+export const MAX_DECLARATION_BYTES = 16 * 1024;
+/** An experiment holds at most this many declarations. */
+export const MAX_DECLARATIONS_PER_EXPERIMENT = 100;
+/** The harness-manifest origins that the rules manifest (check-in records) also lists. */
+const RULES_SET_ORIGINS = new Set<string>([
+  "steering",
+  "CLAUDE.md",
+  "AGENTS.md",
+]);
 
 const EXPERIMENTS_NAME = /^experiments$/;
 const OBSERVATIONS_NAME = /^observations$/;
@@ -191,9 +244,13 @@ export interface ObservationRecord {
 }
 
 export type VerdictValue = "working" | "not-working" | "undetermined";
+/**
+ * S1's `harness-changed` is gone: since S2 a harness change opens a new
+ * segment instead, and a segment's hash only changes through a change the
+ * owner declared unrelated.
+ */
 export type VerdictReason =
   | "insufficient-opportunities"
-  | "harness-changed"
   | "checker-changed"
   | "ceiling"
   | "incomplete-observation"
@@ -211,6 +268,98 @@ export interface Verdict {
   drop: number | null;
 }
 
+export interface Counts {
+  opportunities: number;
+  violations: number;
+}
+
+/** A harness hash change between two consecutive observations (or the freeze and the first one). */
+export interface HarnessChangeRef {
+  /** generatedAt of the first observation with the new hash. */
+  at: string;
+  fromHash: string;
+  toHash: string;
+}
+
+export type DeclarationRecord =
+  | {
+      schema: typeof DECLARATION_SCHEMA;
+      experimentId: string;
+      projectKey: string;
+      declaredAt: string;
+      kind: "unrelated-harness-change";
+      reason: string;
+      change: HarnessChangeRef;
+    }
+  | {
+      schema: typeof DECLARATION_SCHEMA;
+      experimentId: string;
+      projectKey: string;
+      declaredAt: string;
+      kind: "model-change";
+      reason: string;
+      /** From when the declared model is in force (inclusive). */
+      from: string;
+      model: ModelDeclaration;
+    };
+
+/** A harness change in the window, with the owner's "declared unrelated" mark if any. */
+export interface HarnessChange extends HarnessChangeRef {
+  unrelated: { reason: string; declaredAt: string } | null;
+}
+
+/** A declared model change that applies to the window. */
+export interface ModelChange {
+  from: string;
+  model: ModelDeclaration;
+  reason: string;
+  declaredAt: string;
+}
+
+/** One harness-change segment of an experiment: judged on its own, never pooled. */
+export interface Segment {
+  /** 1-based, in order. */
+  index: number;
+  /** frozenAt for segment 1, else when the change that opened it took effect. */
+  since: string;
+  /** What opened it: nothing for segment 1. */
+  openedBy: {
+    harnessChange: HarnessChange | null;
+    modelChanges: ModelChange[];
+  };
+  /** The harness hash in force when the segment opened. */
+  harnessHash: string;
+  /** The model in force: the freeze's, or the latest declared change. */
+  model: ModelDeclaration;
+  /** Harness changes inside the segment that the owner declared unrelated. */
+  merged: HarnessChange[];
+  /** A later segment opened, or the experiment was superseded. */
+  closed: boolean;
+  /** Observations in the segment. */
+  checkins: number;
+  lastAt: string | null;
+  /**
+   * The segment's latest observation, counting only the scope files whose
+   * hash differs from the state at the segment's start (for segment 1, the
+   * baseline): the work attributed to this segment alone.
+   */
+  post: Counts;
+  /** generatedAt of the segment's first observation run by another checker version. */
+  checkerChangedAt: string | null;
+  verdict: Verdict;
+}
+
+/** Harness events in the experiment window, listed next to the verdicts. */
+export interface Confounds {
+  /** Every harness hash change, declared unrelated or not. */
+  harnessChanges: HarnessChange[];
+  /** Rule-file events (rules-manifest set), oldest first, newest MAX_RULES_EVENTS kept. */
+  ruleFiles: RulesEvent[];
+  ruleFilesOmitted: number;
+  /** Not every rule-file change can be shown (a check-in without a manifest, an incomplete manifest, a truncated history). */
+  ruleFilesIncomplete: boolean;
+}
+
 /** One experiment as the listing carries it (never the records themselves). */
 export interface ExperimentObservation {
   projectKey: string;
@@ -224,21 +373,30 @@ export interface ExperimentObservation {
   };
   /** The harness hash at freeze. */
   harnessHash: string;
+  /** The model declared at freeze. */
   model: ModelDeclaration;
   kiroVersion: string | null;
   thresholds: Thresholds;
-  baseline: { opportunities: number; violations: number };
-  /** The latest observation's totals (0 / 0 before the first one). */
-  post: { opportunities: number; violations: number };
-  /** Valid observation records read (check-ins since the freeze). */
+  baseline: Counts;
+  /** Valid observation records read (check-ins since the freeze, also after a supersede). */
   checkins: number;
   /** generatedAt of the latest observation, or null. */
   lastAt: string | null;
-  /** generatedAt of the first observation whose harness hash differs from the freeze's. */
-  harnessChangedAt: string | null;
-  /** generatedAt of the first observation run by another checker version. */
-  checkerChangedAt: string | null;
-  verdict: Verdict;
+  /** The first check-in that showed the rule's own file changed or removed, or null. */
+  superseded: { at: string; change: "changed" | "removed" } | null;
+  /** False when the rule file is outside the rules-manifest set, so an edit to it cannot be seen. */
+  ruleEditsVisible: boolean;
+  /** In order; at least one. */
+  segments: Segment[];
+  /** Declared model changes that apply, by `from`. */
+  modelChanges: ModelChange[];
+  confounds: Confounds;
+  /**
+   * Declarations that do not apply: a mark matching no harness change in the
+   * window (or a second mark of one), a model change outside the window, or
+   * a declaration file that is not a valid record.
+   */
+  declarationsIgnored: number;
 }
 
 // ------------------------------------------------------------- validation
@@ -535,6 +693,92 @@ export function observationFileName(generatedAt: string): string {
   if (!isIsoTimestamp(generatedAt))
     throw new Error(`not an ISO timestamp: ${generatedAt}`);
   return `${generatedAt.replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")}.json`;
+}
+
+/** `2026-11-23T00:00:05.123Z` -> `20261123T000005123Z.json`. */
+export function declarationFileName(declaredAt: string): string {
+  if (!isIsoTimestamp(declaredAt))
+    throw new Error(`not an ISO timestamp: ${declaredAt}`);
+  return `${declaredAt.replace(/[-:.]/g, "")}.json`;
+}
+
+/** `<experimentId>.declarations`. */
+export const declarationsDirName = (experimentId: string) =>
+  `${experimentId}.declarations`;
+
+const DECLARATION_BASE = [
+  "schema",
+  "experimentId",
+  "projectKey",
+  "declaredAt",
+  "kind",
+  "reason",
+] as const;
+
+/**
+ * A declaration rebuilt from its fields, or null unless it matches
+ * wall-doctor/experiment-declaration@1 exactly: the six common keys plus
+ * `change` (kind unrelated-harness-change: two different hashes and the time
+ * of the observation that showed the new one) or `from` and `model` (kind
+ * model-change: a model declaration as in the freeze record). Unknown keys
+ * reject it.
+ */
+export function parseDeclarationRecord(v: unknown): DeclarationRecord | null {
+  if (
+    !isObj(v) ||
+    v.schema !== DECLARATION_SCHEMA ||
+    typeof v.experimentId !== "string" ||
+    !EXPERIMENT_ID.test(v.experimentId) ||
+    typeof v.projectKey !== "string" ||
+    !PROJECT_KEY.test(v.projectKey) ||
+    !isIsoTimestamp(v.declaredAt) ||
+    !isText(v.reason, MAX_REASON)
+  )
+    return null;
+  const common = {
+    schema: DECLARATION_SCHEMA,
+    experimentId: v.experimentId,
+    projectKey: v.projectKey,
+    declaredAt: v.declaredAt,
+  } as const;
+  if (v.kind === "unrelated-harness-change") {
+    const c = v.change;
+    if (
+      !sameKeys(v, [...DECLARATION_BASE, "change"]) ||
+      !isObj(c) ||
+      !sameKeys(c, ["at", "fromHash", "toHash"]) ||
+      !isIsoTimestamp(c.at) ||
+      typeof c.fromHash !== "string" ||
+      !SHA256.test(c.fromHash) ||
+      typeof c.toHash !== "string" ||
+      !SHA256.test(c.toHash) ||
+      c.fromHash === c.toHash
+    )
+      return null;
+    return {
+      ...common,
+      kind: "unrelated-harness-change",
+      reason: v.reason,
+      change: { at: c.at, fromHash: c.fromHash, toHash: c.toHash },
+    };
+  }
+  if (v.kind === "model-change") {
+    if (
+      !sameKeys(v, [...DECLARATION_BASE, "from", "model"]) ||
+      !isIsoTimestamp(v.from)
+    )
+      return null;
+    const model = parseModel(v.model);
+    if (!model) return null;
+    return {
+      ...common,
+      kind: "model-change",
+      reason: v.reason,
+      from: v.from,
+      model,
+    };
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ write
@@ -962,30 +1206,30 @@ export function observeExperiments(
 
 // ------------------------------------------------------------------ judge
 
-/** What the verdict is computed from. */
+/** What the verdict is computed from (one segment). */
 export interface JudgeInput {
   thresholds: Thresholds;
-  baseline: { opportunities: number; violations: number };
-  post: { opportunities: number; violations: number };
-  harnessChanged: boolean;
+  baseline: Counts;
+  post: Counts;
   checkerChanged: boolean;
-  /** False when the latest observation is incomplete. */
+  /** False when the segment's latest observation is incomplete. */
   latestComplete: boolean;
 }
 
 /**
- * The verdict, from the pre-registered thresholds only:
+ * The verdict of one segment, from the pre-registered thresholds only:
  * - undetermined, with every reason that holds: post opportunities below
- *   minOpportunities (insufficient-opportunities); a harness hash different
- *   from the freeze's in any observation (harness-changed); another checker
- *   version in any observation (checker-changed); a baseline violation rate
- *   below minDrop, or no baseline opportunities (ceiling: no drop that large
- *   is possible); an incomplete latest observation (incomplete-observation);
+ *   minOpportunities (insufficient-opportunities); another checker version
+ *   in any observation of the segment (checker-changed); a baseline
+ *   violation rate below minDrop, or no baseline opportunities (ceiling: no
+ *   drop that large is possible); an incomplete latest observation
+ *   (incomplete-observation);
  * - otherwise working when the drop (baseline rate - post rate) is at least
  *   minDrop, not-working when it is at most 0, else undetermined
  *   (small-effect).
  * The model declaration never enters: an unknown model is a caveat shown
- * with every verdict, not a blocker.
+ * with every verdict, not a blocker. A harness change never enters either:
+ * it opens a new segment (deriveExperiment).
  */
 export function judge(i: JudgeInput): Verdict {
   const baselineRate = violationRate(
@@ -999,7 +1243,6 @@ export function judge(i: JudgeInput): Verdict {
   const reasons: VerdictReason[] = [];
   if (i.post.opportunities < i.thresholds.minOpportunities)
     reasons.push("insufficient-opportunities");
-  if (i.harnessChanged) reasons.push("harness-changed");
   if (i.checkerChanged) reasons.push("checker-changed");
   if (
     baselineRate === null ||
@@ -1017,28 +1260,281 @@ export function judge(i: JudgeInput): Verdict {
   return { value: "undetermined", reasons: ["small-effect"], ...rates };
 }
 
-/** One experiment's listing entry from its freeze and its observations (oldest first). */
+// --------------------------------------------------------------- segments
+
+/** The project's check-in records the derivation reads (their rules manifests), in file-name order. */
+export interface CheckinChain {
+  records: readonly RulesRecord[];
+  /** The history was longer than what was read. */
+  truncated: boolean;
+}
+
+export interface DeriveContext {
+  checkins?: CheckinChain;
+  /** The experiment's valid declarations, in file-name order. */
+  declarations?: readonly DeclarationRecord[];
+  /** Declaration files that were not valid records (counted as ignored). */
+  invalidDeclarations?: number;
+}
+
+/** The freeze's rules-set entries as a rules manifest: the anchor of the rule-file chain. */
+function rulesViewOf(h: HarnessManifest): RulesManifest {
+  return {
+    schema: RULES_MANIFEST_SCHEMA,
+    algorithm: RULES_ALGORITHM,
+    // An incomplete harness manifest may have left rule files out.
+    complete: h.complete,
+    omitted: h.omitted,
+    files: h.files.filter((f) =>
+      RULES_SET_ORIGINS.has(f.origin),
+    ) as RulesFileEntry[],
+  };
+}
+
+const onlyPath = (r: RulesRecord, path: string): RulesRecord =>
+  r.rules
+    ? {
+        ...r,
+        rules: {
+          ...r.rules,
+          files: r.rules.files.filter((f) => f.path === path),
+        },
+      }
+    : r;
+
+/**
+ * The first check-in that showed `path` changed or removed, by
+ * deriveRulesObservation over the chain narrowed to that one path. Its
+ * event cap keeps the newest events, so when it drops some the chain is cut
+ * at the earliest kept one and derived again (the first edit is never later).
+ */
+function firstEditOf(
+  chain: readonly RulesRecord[],
+  path: string,
+  truncated: boolean,
+): { at: string; change: "changed" | "removed" } | null {
+  let c = chain.map((r) => onlyPath(r, path));
+  for (;;) {
+    const o = deriveRulesObservation(c, { truncated });
+    if (!o) return null;
+    if (o.eventsOmitted === 0) {
+      // The path is in the anchor, so its first event is never "added".
+      const e = o.events.find((x) => x.change !== "added");
+      return e
+        ? { at: e.seenAt, change: e.change as "changed" | "removed" }
+        : null;
+    }
+    const cut = o.events[0]!.seenAt;
+    c = c.filter((r) => r.diagnosis.generatedAt <= cut);
+  }
+}
+
+const sameChange = (a: HarnessChangeRef, b: HarnessChangeRef) =>
+  a.at === b.at && a.fromHash === b.fromHash && a.toHash === b.toHash;
+
+/**
+ * One experiment's listing entry from its freeze, its observations (oldest
+ * first), the project's check-in records and the owner's declarations.
+ *
+ * - Superseded: the first check-in after the freeze that showed the rule's
+ *   own file changed or removed (rules-manifest set only). Observations from
+ *   then on are left out of every segment; no segment opens for it.
+ * - Harness changes: each observation compared with the previous one (the
+ *   first with the freeze). A change the owner declared unrelated (the same
+ *   `at`, `fromHash` and `toHash`) stays in its segment as `merged`; any
+ *   other one opens a segment at its observation.
+ * - Model changes: a declared change opens a segment at the first
+ *   observation at or after its `from` (or an empty one after the last
+ *   observation), like a harness change. One with `from` before the freeze
+ *   or at or after the supersede is ignored.
+ * - Per segment: post counts the segment's latest observation's changed
+ *   files whose hash differs from the state at the segment's start (the
+ *   baseline overlaid with the previous observation's changed files), and
+ *   judge() runs on those counts against the freeze baseline with the
+ *   pre-registered thresholds. Segment 1 without any change is exactly S1.
+ * - Confounds: every harness change, plus the rule-file events of the
+ *   window from deriveRulesObservation (the freeze's rules-set entries, then
+ *   each manifest-bearing check-in after the freeze, up to the supersede).
+ */
 export function deriveExperiment(
   freeze: FreezeRecord,
   observations: readonly ObservationRecord[],
+  ctx: DeriveContext = {},
 ): ExperimentObservation {
-  const latest = observations.at(-1);
-  const post = latest
-    ? { ...latest.totals }
-    : { opportunities: 0, violations: 0 };
-  const harnessChangedAt =
-    observations.find((o) => o.harnessHash !== freeze.harness.hash)
-      ?.generatedAt ?? null;
-  const checkerChangedAt =
-    observations.find(
-      (o) =>
-        o.checker.id !== freeze.checker.id ||
-        o.checker.version !== freeze.checker.version,
-    )?.generatedAt ?? null;
   const baseline = {
     opportunities: freeze.baseline.opportunities,
     violations: freeze.baseline.violations,
   };
+  const ruleEntry = freeze.harness.files.find(
+    (f) => f.path === freeze.rule.file,
+  );
+  const ruleEditsVisible =
+    ruleEntry !== undefined && RULES_SET_ORIGINS.has(ruleEntry.origin);
+  const truncated = ctx.checkins?.truncated === true;
+  const after = (ctx.checkins?.records ?? []).filter(
+    (r) => r.diagnosis.generatedAt > freeze.frozenAt,
+  );
+  const anchor: RulesRecord = {
+    projectKey: freeze.projectKey,
+    diagnosis: { generatedAt: freeze.frozenAt },
+    rules: rulesViewOf(freeze.harness),
+  };
+  const chain = [anchor, ...after];
+
+  const superseded = ruleEditsVisible
+    ? firstEditOf(chain, freeze.rule.file, truncated)
+    : null;
+  const inWindow = (at: string) => superseded === null || at < superseded.at;
+  const obs = observations.filter((o) => inWindow(o.generatedAt));
+
+  let ignored = ctx.invalidDeclarations ?? 0;
+  const decls = ctx.declarations ?? [];
+  const marks = decls.filter((d) => d.kind === "unrelated-harness-change");
+  const usedMarks = new Set<DeclarationRecord>();
+
+  // Harness changes, each with its mark (the earliest declared one).
+  const changeAt = new Map<number, HarnessChange>();
+  let prevHash = freeze.harness.hash;
+  obs.forEach((o, i) => {
+    if (o.harnessHash === prevHash) return;
+    const ref = {
+      at: o.generatedAt,
+      fromHash: prevHash,
+      toHash: o.harnessHash,
+    };
+    const mark = marks.find(
+      (m) => !usedMarks.has(m) && sameChange(m.change, ref),
+    );
+    if (mark) usedMarks.add(mark);
+    changeAt.set(i, {
+      ...ref,
+      unrelated: mark
+        ? { reason: mark.reason, declaredAt: mark.declaredAt }
+        : null,
+    });
+    prevHash = o.harnessHash;
+  });
+  ignored += marks.length - usedMarks.size;
+
+  // Declared model changes that apply, by from (then declaredAt).
+  const modelChanges: ModelChange[] = [];
+  for (const d of decls) {
+    if (d.kind !== "model-change") continue;
+    if (d.from < freeze.frozenAt || !inWindow(d.from)) {
+      ignored++;
+      continue;
+    }
+    modelChanges.push({
+      from: d.from,
+      model: { ...d.model },
+      reason: d.reason,
+      declaredAt: d.declaredAt,
+    });
+  }
+  modelChanges.sort((a, b) =>
+    a.from !== b.from
+      ? a.from < b.from
+        ? -1
+        : 1
+      : a.declaredAt < b.declaredAt
+        ? -1
+        : a.declaredAt > b.declaredAt
+          ? 1
+          : 0,
+  );
+
+  // Segment boundaries: the observation index each segment after the first starts at.
+  const bounds = new Map<
+    number,
+    { harnessChange: HarnessChange | null; modelChanges: ModelChange[] }
+  >();
+  const bound = (i: number) => {
+    let b = bounds.get(i);
+    if (!b) {
+      b = { harnessChange: null, modelChanges: [] };
+      bounds.set(i, b);
+    }
+    return b;
+  };
+  for (const [i, c] of changeAt) if (!c.unrelated) bound(i).harnessChange = c;
+  for (const m of modelChanges) {
+    const i = obs.findIndex((o) => o.generatedAt >= m.from);
+    bound(i === -1 ? obs.length : i).modelChanges.push(m);
+  }
+  const starts = [0, ...[...bounds.keys()].sort((a, b) => a - b)];
+
+  const segments: Segment[] = [];
+  let model: ModelDeclaration = { ...freeze.model };
+  starts.forEach((start, k) => {
+    const end = k + 1 < starts.length ? starts[k + 1]! : obs.length;
+    const b = k === 0 ? undefined : bounds.get(start)!;
+    const lastModel = b?.modelChanges.at(-1);
+    if (lastModel) model = { ...lastModel.model };
+    const times = [
+      ...(b?.harnessChange ? [b.harnessChange.at] : []),
+      ...(b?.modelChanges.map((m) => m.from) ?? []),
+    ].sort();
+    const harnessHash =
+      k === 0
+        ? freeze.harness.hash
+        : (b?.harnessChange?.toHash ??
+          obs[start - 1]?.harnessHash ??
+          freeze.harness.hash);
+    const slice = obs.slice(start, end);
+    const state = new Map(
+      freeze.baseline.perFile.map((f) => [f.path, f.sha256]),
+    );
+    for (const f of obs[start - 1]?.changed ?? []) state.set(f.path, f.sha256);
+    const latest = slice.at(-1);
+    const post = latest
+      ? sum(latest.changed.filter((f) => state.get(f.path) !== f.sha256))
+      : { opportunities: 0, violations: 0 };
+    const checkerChangedAt =
+      slice.find(
+        (o) =>
+          o.checker.id !== freeze.checker.id ||
+          o.checker.version !== freeze.checker.version,
+      )?.generatedAt ?? null;
+    const merged: HarnessChange[] = [];
+    for (let i = start; i < end; i++) {
+      const c = changeAt.get(i);
+      if (c?.unrelated) merged.push(c);
+    }
+    segments.push({
+      index: k + 1,
+      since: k === 0 ? freeze.frozenAt : times[0]!,
+      openedBy: {
+        harnessChange: b?.harnessChange ?? null,
+        modelChanges: b?.modelChanges ?? [],
+      },
+      harnessHash,
+      model: { ...model },
+      merged,
+      closed: k + 1 < starts.length || superseded !== null,
+      checkins: slice.length,
+      lastAt: latest?.generatedAt ?? null,
+      post,
+      checkerChangedAt,
+      verdict: judge({
+        thresholds: freeze.thresholds,
+        baseline,
+        post,
+        checkerChanged: checkerChangedAt !== null,
+        latestComplete: latest ? latest.complete : true,
+      }),
+    });
+  });
+
+  // Confounds: the rule-file events of the window (the supersede included).
+  const windowChain = chain.filter(
+    (r) => superseded === null || r.diagnosis.generatedAt <= superseded.at,
+  );
+  const ro = deriveRulesObservation(windowChain, { truncated });
+  const manifested = new Set(
+    windowChain.filter((r) => r.rules).map((r) => r.diagnosis.generatedAt),
+  );
+  const unmanifested = obs.some((o) => !manifested.has(o.generatedAt));
+  const latest = observations.at(-1);
   return {
     projectKey: freeze.projectKey,
     experimentId: freeze.experimentId,
@@ -1054,21 +1550,23 @@ export function deriveExperiment(
     kiroVersion: freeze.kiroVersion,
     thresholds: { ...freeze.thresholds },
     baseline,
-    post,
     checkins: observations.length,
     lastAt: latest?.generatedAt ?? null,
-    harnessChangedAt,
-    checkerChangedAt,
-    verdict: judge({
-      thresholds: freeze.thresholds,
-      baseline,
-      post,
-      harnessChanged: harnessChangedAt !== null,
-      checkerChanged: checkerChangedAt !== null,
-      latestComplete: latest ? latest.complete : true,
-    }),
+    superseded,
+    ruleEditsVisible,
+    segments,
+    modelChanges,
+    confounds: {
+      harnessChanges: [...changeAt.values()],
+      ruleFiles: ro?.events ?? [],
+      ruleFilesOmitted: ro?.eventsOmitted ?? 0,
+      ruleFilesIncomplete: (ro?.incomplete ?? false) || unmanifested,
+    },
+    declarationsIgnored: ignored,
   };
 }
+
+// ------------------------------------------------------------------- read
 
 /** An experiment's valid observations, oldest first (the newest MAX_OBSERVATIONS_PER_EXPERIMENT files). */
 function readObservations(
@@ -1124,19 +1622,56 @@ function readObservations(
 }
 
 /**
- * Every experiment in the home, by projectKey then experimentId (read-only:
- * nothing is created). Only real directories named like a project key
- * directly in the experiments area are read, and in them at most
- * MAX_EXPERIMENTS_PER_PROJECT files named like a freeze record. A freeze or
- * observation file that is a symlink, oversized or not strictly valid is left
- * out. An unsafe directory (a symlink, another owner, group- or
- * world-writable) throws, as for the check-in inbox.
+ * An experiment's declarations, in file-name order (at most
+ * MAX_DECLARATIONS_PER_EXPERIMENT files), plus how many files named like one
+ * were not valid records for it (a symlink, oversized, not strictly valid,
+ * another experiment or project, or a name that is not its declaredAt).
+ * Nothing is created; an unsafe directory throws.
  */
-export function listExperiments(
-  opts: { home?: string } = {},
-): ExperimentObservation[] {
-  const home = opts.home ?? wallDoctorHome();
-  if (!exists(home) || !exists(experimentsDir(home))) return [];
+function readDeclarations(
+  projectDir: string,
+  freeze: FreezeRecord,
+): { declarations: DeclarationRecord[]; invalid: number } {
+  const ddir = existingDir(
+    projectDir,
+    declarationsDirName(freeze.experimentId),
+    DECLARATIONS_DIR,
+    "declarations directory",
+  );
+  if (!ddir) return { declarations: [], invalid: 0 };
+  const names = readdirSync(ddir)
+    .filter((n) => DECLARATION_FILE.test(n))
+    .sort()
+    .slice(0, MAX_DECLARATIONS_PER_EXPERIMENT);
+  const declarations: DeclarationRecord[] = [];
+  let invalid = 0;
+  for (const name of names) {
+    let d: DeclarationRecord | null = null;
+    try {
+      const r = readCapped(join(ddir, name), MAX_DECLARATION_BYTES);
+      d = r.ok ? parseDeclarationRecord(JSON.parse(r.text)) : null;
+    } catch {
+      d = null;
+    }
+    if (
+      !d ||
+      d.projectKey !== freeze.projectKey ||
+      d.experimentId !== freeze.experimentId ||
+      declarationFileName(d.declaredAt) !== name
+    ) {
+      invalid++;
+      continue;
+    }
+    declarations.push(d);
+  }
+  return { declarations, invalid };
+}
+
+/** The verified experiments area and observations area, or undefined when the experiments area does not exist. */
+function areasIfAny(
+  home: string,
+): { homeReal: string; area: string; obsArea: string | undefined } | undefined {
+  if (!exists(home) || !exists(experimentsDir(home))) return undefined;
   const homeReal = verifyPrivateDir(home, "Wall Doctor home");
   const area = existingDir(
     homeReal,
@@ -1144,7 +1679,7 @@ export function listExperiments(
     EXPERIMENTS_NAME,
     "experiments area",
   );
-  if (!area) return [];
+  if (!area) return undefined;
   const obsArea = exists(observationsDir(homeReal))
     ? existingDir(
         homeReal,
@@ -1153,6 +1688,28 @@ export function listExperiments(
         "observations area",
       )
     : undefined;
+  return { homeReal, area, obsArea };
+}
+
+/**
+ * Every experiment in the home, by projectKey then experimentId (read-only:
+ * nothing is created). Only real directories named like a project key
+ * directly in the experiments area are read, and in them at most
+ * MAX_EXPERIMENTS_PER_PROJECT files named like a freeze record. A freeze,
+ * observation or declaration file that is a symlink, oversized or not
+ * strictly valid is left out. An unsafe directory (a symlink, another owner,
+ * group- or world-writable) throws, as for the check-in inbox.
+ *
+ * `checkins` gives each project's check-in records (listCheckins passes the
+ * ones it read for the rules observation); without them no rule-file event
+ * and no supersede can be seen.
+ */
+export function listExperiments(
+  opts: { home?: string; checkins?: ReadonlyMap<string, CheckinChain> } = {},
+): ExperimentObservation[] {
+  const areas = areasIfAny(opts.home ?? wallDoctorHome());
+  if (!areas) return [];
+  const { area, obsArea } = areas;
   const out: ExperimentObservation[] = [];
   const dirs = readdirSync(area, { withFileTypes: true })
     .filter((d) => d.isDirectory() && PROJECT_KEY.test(d.name))
@@ -1179,8 +1736,236 @@ export function listExperiments(
         continue;
       }
       if (typeof freeze === "string") continue;
-      out.push(deriveExperiment(freeze, readObservations(obsArea, freeze)));
+      const { declarations, invalid } = readDeclarations(dir, freeze);
+      out.push(
+        deriveExperiment(freeze, readObservations(obsArea, freeze), {
+          checkins: opts.checkins?.get(key),
+          declarations,
+          invalidDeclarations: invalid,
+        }),
+      );
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------- declare
+
+export type DeclareInput =
+  | {
+      kind: "unrelated-harness-change";
+      experimentId: string;
+      /** The change's observation time (ISO), or its day (YYYY-MM-DD) when only one change falls on it. */
+      at: string;
+      reason: string;
+    }
+  | {
+      kind: "model-change";
+      experimentId: string;
+      /** A declared model, or null for "unknown" (recorded as "auto"). */
+      model: { id: string; version: string | null } | null;
+      /** From when it is in force (ISO); null for now. */
+      from: string | null;
+      reason: string;
+    };
+
+export interface Declared {
+  record: DeclarationRecord;
+  /** Absolute path of the declaration record. */
+  file: string;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Every harness hash change across an experiment's observations (the first compared with the freeze). */
+export function harnessChangesOf(
+  freeze: FreezeRecord,
+  observations: readonly ObservationRecord[],
+): HarnessChangeRef[] {
+  const out: HarnessChangeRef[] = [];
+  let prev = freeze.harness.hash;
+  for (const o of observations) {
+    if (o.harnessHash === prev) continue;
+    out.push({ at: o.generatedAt, fromHash: prev, toHash: o.harnessHash });
+    prev = o.harnessHash;
+  }
+  return out;
+}
+
+/**
+ * Record one owner declaration for a frozen experiment (`npm run
+ * declare-change`, owner-run from a terminal; never pinned on the page or
+ * run by the Bot). Throws WatchInputError for input the owner can fix (exit
+ * 2) and Error when the record cannot be written (exit 1). The target is
+ * only located (its project key), never changed; the record is created once
+ * (`wx`, 0600) in a 0700 directory next to the freeze record.
+ *
+ * - unrelated-harness-change: `at` must name exactly one harness change of
+ *   the experiment's observations that has no mark yet.
+ * - model-change: `from` (default now) must be at or after the freeze and
+ *   not in the future.
+ */
+export function declareChange(
+  targetInput: string,
+  input: DeclareInput,
+  opts: LocateOptions & { now?: () => Date } = {},
+): Declared {
+  const bad = (m: string) => new WatchInputError(m);
+  if (!EXPERIMENT_ID.test(input.experimentId))
+    throw bad(`--id is not an experiment id: ${input.experimentId}`);
+  if (!isText(input.reason, MAX_REASON))
+    throw bad(
+      `--reason must be one non-empty line of at most ${MAX_REASON} characters`,
+    );
+  const target = resolve(targetInput);
+  try {
+    if (!statSync(target).isDirectory()) throw new Error("not a directory");
+  } catch {
+    throw bad(`target repo path is not a readable directory: ${target}`);
+  }
+  const home = opts.home ?? wallDoctorHome();
+  if (isInside(target, home))
+    throw bad(
+      `the experiments area (${home}) must be outside the target repo (it is never modified)`,
+    );
+  const info = describeProject(target, opts);
+  const missing = () =>
+    bad(
+      `${info.projectKey} has no frozen experiment ${input.experimentId}; freeze one first with npm run freeze-rule`,
+    );
+  const areas = areasIfAny(home);
+  if (!areas) throw missing();
+  const dir = existingDir(
+    areas.area,
+    info.projectKey,
+    PROJECT_KEY,
+    "experiments project directory",
+  );
+  if (!dir) throw missing();
+  const name = `${input.experimentId}.json`;
+  const freezeFile = childPath(dir, name, FREEZE_FILE);
+  if (!exists(freezeFile)) throw missing();
+  const freeze = readFreeze(freezeFile, name, info.projectKey);
+  if (typeof freeze === "string") throw bad(freeze);
+  const now = (opts.now ?? (() => new Date()))();
+  const declaredAt = now.toISOString();
+  const { declarations } = readDeclarations(dir, freeze);
+  if (declarations.length >= MAX_DECLARATIONS_PER_EXPERIMENT)
+    throw bad(
+      `${input.experimentId} already has ${MAX_DECLARATIONS_PER_EXPERIMENT} declarations`,
+    );
+  const common = {
+    schema: DECLARATION_SCHEMA,
+    experimentId: freeze.experimentId,
+    projectKey: freeze.projectKey,
+    declaredAt,
+  } as const;
+
+  let record: DeclarationRecord;
+  if (input.kind === "unrelated-harness-change") {
+    const changes = harnessChangesOf(
+      freeze,
+      readObservations(areas.obsArea, freeze),
+    );
+    const list = () =>
+      changes.length === 0
+        ? "the experiment's observations show no harness change"
+        : `harness changes: ${changes.map((c) => c.at).join(", ")}`;
+    let hits: HarnessChangeRef[];
+    if (isIsoTimestamp(input.at))
+      hits = changes.filter((c) => c.at === input.at);
+    else if (DAY.test(input.at))
+      hits = changes.filter((c) => c.at.slice(0, 10) === input.at);
+    else
+      throw bad(
+        `--at must be a check-in time (such as 2026-12-07T00:00:05.123Z) or a day (YYYY-MM-DD): ${input.at}`,
+      );
+    if (hits.length === 0)
+      throw bad(
+        `no harness change of ${input.experimentId} at ${input.at}; ${list()}`,
+      );
+    if (hits.length > 1)
+      throw bad(
+        `more than one harness change of ${input.experimentId} on ${input.at}; give the full time (${hits.map((c) => c.at).join(", ")})`,
+      );
+    const change = hits[0]!;
+    if (
+      declarations.some(
+        (d) =>
+          d.kind === "unrelated-harness-change" && sameChange(d.change, change),
+      )
+    )
+      throw bad(
+        `the harness change at ${change.at} is already declared unrelated`,
+      );
+    record = {
+      ...common,
+      kind: "unrelated-harness-change",
+      reason: input.reason,
+      change: { ...change },
+    };
+  } else {
+    const from = input.from ?? declaredAt;
+    if (!isIsoTimestamp(from))
+      throw bad(
+        `--from must be a time such as 2026-12-01T00:00:00.000Z: ${from}`,
+      );
+    if (from < freeze.frozenAt)
+      throw bad(
+        `--from ${from} is before the freeze (${freeze.frozenAt}); a model change before it is not part of the experiment`,
+      );
+    if (from > declaredAt) throw bad(`--from ${from} is in the future`);
+    let model: ModelDeclaration = {
+      id: "auto",
+      version: null,
+      source: "unknown",
+    };
+    if (input.model && input.model.id !== "auto") {
+      if (!isDeclared(input.model.id))
+        throw bad(`--model is not a plain model id: ${input.model.id}`);
+      if (input.model.version !== null && !isDeclared(input.model.version))
+        throw bad(
+          `--model-version is not a plain version: ${input.model.version}`,
+        );
+      model = {
+        id: input.model.id,
+        version: input.model.version,
+        source: "declared",
+      };
+    } else if (input.model?.version != null) {
+      throw bad("--model-version needs a declared --model other than auto");
+    }
+    record = {
+      ...common,
+      kind: "model-change",
+      reason: input.reason,
+      from,
+      model,
+    };
+  }
+  if (!parseDeclarationRecord(record))
+    throw new Error("the declaration does not match its schema");
+  const text = serialise(record);
+  const size = Buffer.byteLength(text, "utf8");
+  if (size > MAX_DECLARATION_BYTES)
+    throw new Error(
+      `the declaration is ${size} bytes, over the ${MAX_DECLARATION_BYTES}-byte cap; nothing was written`,
+    );
+  const ddir = ensureChildDir(
+    dir,
+    declarationsDirName(freeze.experimentId),
+    DECLARATIONS_DIR,
+    "declarations directory",
+  );
+  const file = childPath(
+    ddir,
+    declarationFileName(declaredAt),
+    DECLARATION_FILE,
+  );
+  writeOnce(
+    file,
+    text,
+    `a declaration of ${freeze.experimentId} at this millisecond`,
+  );
+  return { record, file };
 }

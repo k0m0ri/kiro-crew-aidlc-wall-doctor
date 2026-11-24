@@ -23,7 +23,8 @@
  * per project on one `WALL_DOCTOR_CHECKIN_LIST` line for the dashboard, plus
  * one rules observation per project derived from all its manifest-bearing
  * records (the listed records never carry the manifests), and one entry per
- * frozen experiment with its verdict (Issue #51).
+ * frozen experiment with its harness-change segments and their verdicts
+ * (Issue #51).
  *
  * Safety:
  * - The target is only read. The inbox must not lie inside it.
@@ -66,7 +67,11 @@ import {
 } from "./rules-manifest.ts";
 import type { RulesManifest, RulesObservation } from "./rules-manifest.ts";
 import { listExperiments, observeExperiments } from "./experiment.ts";
-import type { ExperimentObservation, ObserveResult } from "./experiment.ts";
+import type {
+  CheckinChain,
+  ExperimentObservation,
+  ObserveResult,
+} from "./experiment.ts";
 import { PROJECT_KEY, WatchInputError, describeProject } from "./watch.ts";
 import type { LocateOptions } from "./watch.ts";
 import {
@@ -456,9 +461,10 @@ export interface CheckinList {
   rules: RulesObservation[];
   /**
    * One entry per frozen experiment (Issue #51), by projectKey then
-   * experimentId, each with its verdict computed in core. Read from the
-   * experiments and observations areas, not from the inbox, so it is listed
-   * also before the inbox exists.
+   * experimentId, with its segments and their verdicts computed in core.
+   * Read from the experiments and observations areas, so it is listed also
+   * before the inbox exists; the project's check-in records (as read for the
+   * rules observation) add the rule-file events and the supersede.
    */
   experiments: ExperimentObservation[];
 }
@@ -500,7 +506,6 @@ export function listCheckins(
   const maxHistory = opts.maxRulesHistory ?? MAX_RULES_HISTORY;
   const skipped: CheckinSkips = { invalid: 0, symlink: 0, oversized: 0 };
   const inbox = inboxIfAny(home);
-  const experiments = listExperiments({ home });
   if (!inbox)
     return {
       area: checkinsDir(home),
@@ -509,10 +514,13 @@ export function listCheckins(
       skipped,
       omitted: 0,
       rules: [],
-      experiments,
+      experiments: listExperiments({ home }),
     };
   const entries: CheckinRecord[] = [];
   const rules: RulesObservation[] = [];
+  // Each project's records as read for the rules observation, for the
+  // experiments' rule-file events and supersede (Issue #51, S2).
+  const chains = new Map<string, CheckinChain>();
   let omitted = 0;
   let projects = 0;
   const dirs = readdirSync(inbox, { withFileTypes: true }).sort((a, b) =>
@@ -577,10 +585,10 @@ export function listCheckins(
       const r = readOnce(name);
       if (r.ok) chain.push(r.record);
     }
-    const o = deriveRulesObservation(chain, {
-      truncated: records.length > history.length,
-    });
+    const truncated = records.length > history.length;
+    const o = deriveRulesObservation(chain, { truncated });
     if (o) rules.push(o);
+    chains.set(d.name, { records: chain, truncated });
   }
   return {
     area: inbox,
@@ -589,7 +597,7 @@ export function listCheckins(
     skipped,
     omitted,
     rules,
-    experiments,
+    experiments: listExperiments({ home, checkins: chains }),
   };
 }
 

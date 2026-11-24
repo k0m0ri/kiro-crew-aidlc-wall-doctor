@@ -66,7 +66,7 @@ export function isRulePath(v: unknown): v is string {
 }
 
 /** A path inside the rule-file set (steering Markdown or a root CLAUDE.md / AGENTS.md). */
-const isRuleSetPath = (p: string) =>
+export const isRuleSetPath = (p: string) =>
   ROOT_FILES.has(p) || (p.startsWith(".kiro/steering/") && p.endsWith(".md"));
 
 function isEntry(v: unknown): boolean {

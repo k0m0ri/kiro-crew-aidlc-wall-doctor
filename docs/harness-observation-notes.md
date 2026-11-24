@@ -6,7 +6,7 @@ Scope of S1:
 
 - **Manual-source live checkouts only.** A project must be in the watch registry as a `manual` entry (`npm run watch -- add <path>`). Imports are one-shot `--depth 1` clones that never change, so they are never frozen and never observed. The page's import registration offer is unchanged.
 - **Registration and freeze are CLI-only.** `npm run freeze-rule` is run by the owner from a terminal. It is not pinned on the page, not in `agents/diagnostician.json`, and not a Bot command. `ui/src/agent-allowance.test.ts` fails if the agent prompt or any UI source names it, or if a pinned request approves it.
-- **Measured only.** No probe tasks, assessments, segments, charts or git history (S2–S4 are later slices).
+- **Measured only.** No probe tasks, assessments, charts or git history (S3–S5 are later slices). Harness-change segments, confound listing and the owner's declarations are S2, [below](#slice-s2-harness-change-segments-and-confound-listing).
 - **Report-only.** Diagnosis, scoring, the adoption verdict and the snapshots are unchanged. `checkin@1` is unchanged.
 
 ## Layout
@@ -17,7 +17,9 @@ Scope of S1:
 ├── checkins/<projectKey>/<YYYYMMDDTHHMMSSZ>.json  checkin@1, unchanged
 ├── experiments/                                  mode 0700
 │   └── <projectKey>/                             mode 0700
-│       └── <experimentId>.json                   experiment-freeze@1, mode 0600, written once
+│       ├── <experimentId>.json                   experiment-freeze@1, mode 0600, written once
+│       └── <experimentId>.declarations/          mode 0700 (S2)
+│           └── <YYYYMMDDTHHMMSSmmmZ>.json        experiment-declaration@1, mode 0600, one per declaration
 └── observations/                                 mode 0700
     └── <projectKey>/<experimentId>/              mode 0700
         └── <YYYYMMDDTHHMMSSZ>.json               experiment-observation@1, mode 0600, one per check-in
@@ -225,15 +227,15 @@ The listing envelope gains `experiments`, one entry per freeze, by projectKey th
 
 - **undetermined**, with every reason that holds, in this order:
   - `insufficient-opportunities`: post opportunities below `minOpportunities` (shown as "3 of 5 opportunities needed");
-  - `harness-changed`: any observation's harness hash differs from the freeze's (S2 will refine this into segments);
+  - `harness-changed` (S1 only): any observation's harness hash differs from the freeze's. S2 removed this reason: a harness change now opens a new segment, and each segment is judged on its own (below);
   - `checker-changed`: any observation ran another checker version;
   - `ceiling`: the baseline violation rate is below `minDrop`, so no drop of that size is possible; a baseline without opportunities is a ceiling too;
   - `incomplete-observation`: the latest observation is incomplete.
 - Otherwise, with drop = baseline rate − post rate: **working** if drop ≥ `minDrop`; **not-working** if drop ≤ 0; else **undetermined** with `small-effect`. The comparisons allow a 1e-9 float tolerance, so a drop of exactly 0.30 is working.
 - The model never enters. `source: "unknown"` is a caveat printed with every verdict, never a blocker.
-- An edit to the rule's own file changes the harness hash, so it reads as `harness-changed` in S1. The owner closes the experiment or freezes a new one; nothing is re-frozen silently.
+- An edit to the rule's own file changed the harness hash, so it read as `harness-changed` in S1. Since S2 it supersedes the experiment when it can be seen (below). Nothing is re-frozen silently.
 
-The page validates `experiments` strictly as a whole (`ui/src/experiments.ts`): exact key sets, violations never above opportunities, dates in order, and reasons that fit the value. One invalid entry rejects the line. An envelope without the key (an older CLI) parses with no experiments, and older pages ignore the new key. The entries are cached under `kiro-crew-aidlc-wall-doctor.experiments.v1`, replaced wholesale on each adopted listing and cleared per project by Delete.
+The page validates `experiments` strictly as a whole (`ui/src/experiments.ts`): exact key sets, violations never above opportunities, dates in order, and reasons that fit the value. One invalid entry rejects the line. An envelope without the key (an older CLI) parses with no experiments, and older pages ignore the new key. The entries were cached under `kiro-crew-aidlc-wall-doctor.experiments.v1` in S1 (`.v2` since S2, for the segmented shape), replaced wholesale on each adopted listing and cleared per project by Delete.
 
 ## On the dashboard
 
@@ -254,3 +256,147 @@ Wording rules (design §5): counts are always printed, and a rate only next to i
 ## What it cannot claim
 
 Causation; an effect beyond one project; that a rule keeps working after a model or Kiro update; that a rule is useless (zero effect can be a ceiling or a lack of opportunities); agent- versus human-written compliance (authorship is unknown); complete detection (pattern counts have false negatives); anything before the freeze; a new-code-only effect. Weekly snapshots cannot tell which harness version was in force when a given change was written.
+
+## Slice S2: harness-change segments and confound listing
+
+S2 follows the design comment's slice table and §4 ("Harness change mid-observation"). Segments, the superseded state and the confound list are **derived in core** at `list-checkins` time from records that already exist: the freeze record, the observation records, the project's check-in records (their `rules` manifests, as already read for the "Rules since observation start" line) and the owner's declarations. Nothing new is written at check-in time. `checkin@1`, `experiment-observation@1`, `experiment-freeze@1` and `harness-manifest@1` are unchanged.
+
+### Segments
+
+- Observations are taken oldest first. Each one's `harnessHash` is compared with the previous observation's (the first with the freeze's `harness.hash`). A difference is a **harness change** `{ at, fromHash, toHash }`, where `at` is the `generatedAt` of the first observation with the new hash.
+- A harness change closes segment n at the last observation with the old hash and opens segment n+1 at the first observation with the new one, inside the same experiment. A change at the very first observation leaves segment 1 with no observations (undetermined, "0 of 5 opportunities needed").
+- A change back to an earlier hash (A → B → A) is a change too: it opens its own segment. Segments are never re-joined by hash.
+- **Verdicts are per segment and never pooled.** For each segment, `post` counts the segment's latest observation's `changed` files whose `sha256` differs from the state at the segment's start. That state is the freeze baseline's per-file hashes overlaid with the previous observation's `changed` list. For segment 1 it is the baseline itself, so a segment 1 without any change is exactly S1's cumulative number. A file edited again in a later segment counts there with all its lines (S1's "not new-code-only" caveat).
+- `judge()` runs per segment with S1's rules unchanged: the freeze baseline, the pre-registered `minOpportunities` / `minDrop`, the ceiling rule, and the reason codes `insufficient-opportunities`, `checker-changed` (another checker version in an observation of this segment), `ceiling`, `incomplete-observation` (the segment's latest observation), `small-effect`. `harness-changed` is gone.
+- The baseline of every segment is the freeze baseline: each segment asks whether work under the frozen rule plus that segment's harness has fewer violations than the tree had before the rule.
+
+### Superseded
+
+- An edit to (or the removal of) the frozen rule's own file ends the experiment as **superseded** at the first check-in that showed it. Observations from that check-in on are left out of every segment, no segment opens for the edit, and the last segment is closed. A new freeze is needed to observe the edited rule.
+- The edit is found with `deriveRulesObservation` over the chain *freeze (its rules-set entries as a rules manifest) → each manifest-bearing check-in after the freeze*, narrowed to the rule's path. Its event cap keeps the newest 20 events, so when it drops some, the chain is cut at the earliest kept event and derived again; the first edit is always found.
+- **Limit: only a rule file in the rules-manifest set can be seen** (`.kiro/steering/**/*.md`, root `CLAUDE.md`, root `AGENTS.md`). Check-in records carry per-file hashes only for that set; observations carry only the overall harness hash. For a rule in the memory layer (`aidlc/spaces/*/memory/**`, exp-001's case) or in `.kiro/agents|hooks|settings/**`, an edit to it is indistinguishable from any other harness change: it opens a new segment, and the entry carries `ruleEditsVisible: false`, which the page prints. Closing this gap needs a per-check-in record of the harness manifest's file hashes, which is a schema change S2 does not make.
+
+### Confound candidates
+
+Listed next to the verdicts, for the experiment window (after the freeze, up to and including the supersede):
+
+- every harness change, with its "declared unrelated" mark if it has one;
+- every rule-file event (added / changed / removed) from `deriveRulesObservation` over the same chain as above, not narrowed. This reuses its event logic as is: an unreadable entry never reads as changed or removed, removals only count in a complete manifest, and the newest 20 events are kept (`ruleFilesOmitted` counts the rest).
+- `ruleFilesIncomplete` is true when not every rule-file change can be shown: a check-in without a manifest (or an observation with no manifest-bearing check-in of the same time), an incomplete manifest, or a longer history than was read.
+
+A harness change without a rule-file event at the same check-in changed something outside the rules-manifest set (memory layer, `.kiro/agents|hooks|settings`), which the records cannot name.
+
+### Declarations: `npm run declare-change`
+
+Owner-run from a terminal, in the same family as `freeze-rule`. It is not pinned on the page, not in `agents/diagnostician.json`, not in any agent config, and not a Bot command. `ui/src/agent-allowance.test.ts` fails if the agent prompt, an agent config or a UI source names it, or if a pinned request approves it.
+
+```
+npm run declare-change -- unrelated <targetRepoPath> --id <experimentId>
+    --at <check-in time | YYYY-MM-DD> --reason <text>
+npm run declare-change -- model <targetRepoPath> --id <experimentId>
+    --model <id|auto> [--model-version <v>] [--from <ISO time> (default now)] --reason <text>
+```
+
+- **`unrelated`** marks one harness change as declared unrelated. `--at` is the change's check-in time, or its day when only one change falls on it. The command reads the experiment's observations and refuses a time with no harness change, a day with more than one, and a change that already has a mark. A marked change does not split its segment; the segment lists it under `merged` with the reason, and the page shows the mark and the reason with the segment and in the confound list.
+- **`model`** declares a model change from `--from` on (at or after the freeze, not in the future). A model change is invisible to the repo, so it counts only when declared, and then it acts exactly like a harness change: it opens a new segment at the first observation at or after `--from` (or an empty segment after the last one), and that segment and the later ones carry the declared model. `--model auto` declares a switch to an unknown model.
+- `--reason` is required for both: one line, at most 500 characters, no control or bidi characters.
+- The target is only located (its project key); the experiment must have a valid freeze record. Exit codes: 0 recorded; 2 usage or input the owner can fix; 1 the record could not be written.
+- Each declaration is its own record, created once (`wx`, 0600) in `<experimentId>.declarations/` (0700) next to the freeze record, named after `declaredAt` to the millisecond. Nothing is overwritten. A declaration cannot be edited; to take one back, the owner deletes its file by hand. At most 100 per experiment, 16 KiB each. The directory name never matches a freeze file name, so freeze, observe and list ignore it as a freeze.
+
+**Record: `wall-doctor/experiment-declaration@1`.** Strict key sets per kind; unknown keys reject it.
+
+```jsonc
+// kind "unrelated-harness-change": 7 keys
+{
+  "schema": "wall-doctor/experiment-declaration@1",
+  "experimentId": "exp-002-output-via-report",
+  "projectKey": "users-u-src-mdindex-1a2b3c4d",
+  "declaredAt": "2026-12-08T09:00:00.000Z",
+  "kind": "unrelated-harness-change",
+  "reason": "Reformatted the hooks file; no rule text changed.",
+  "change": { "at": "2026-12-07T00:00:05.123Z", "fromHash": "<hex>", "toHash": "<hex>" }  // two different hashes
+}
+// kind "model-change": 8 keys
+{
+  "schema": "wall-doctor/experiment-declaration@1",
+  "experimentId": "exp-002-output-via-report",
+  "projectKey": "users-u-src-mdindex-1a2b3c4d",
+  "declaredAt": "2026-12-10T08:00:00.000Z",
+  "kind": "model-change",
+  "reason": "Switched the workspace model.",
+  "from": "2026-12-10T00:00:00.000Z",
+  "model": { "id": "claude-sonnet-4.5", "version": null, "source": "declared" }  // or { "id": "auto", "version": null, "source": "unknown" }
+}
+```
+
+When the listing reads declarations: a file that is a symlink, oversized, not strictly valid, of another experiment or project, or not named after its `declaredAt` is left out; a mark that matches no harness change in the window (the same `at`, `fromHash` and `toHash`), a second mark of the same change, and a model change before the freeze or at or after the supersede do not apply. All of them are counted in `declarationsIgnored`, which the page prints.
+
+### Listing entry (S2 shape)
+
+The envelope key stays `experiments`; the entries change shape. The page and core ship together (`ui/dist` is built from the same commit), and the page's cache key moved to `.v2`, so an S1 cache is dropped rather than misread. An S1 page reading an S2 listing would reject the whole line (its parser is strict), so the page must be rebuilt with core, as it always is.
+
+```jsonc
+{
+  "projectKey": "…", "experimentId": "…", "frozenAt": "…",
+  "rule": { "file": "…", "text": "…" },
+  "checker": { "id": "pattern-count", "version": 1, "preset": "output-via-report" },
+  "harnessHash": "<freeze hash>",
+  "model": { "id": "auto", "version": null, "source": "unknown" }, "kiroVersion": null,
+  "thresholds": { "minOpportunities": 5, "minDrop": 0.3 },
+  "baseline": { "opportunities": 9, "violations": 9 },
+  "checkins": 3, "lastAt": "…",                 // all valid observations, also after a supersede
+  "superseded": null,                            // or { "at": "…", "change": "changed" | "removed" }
+  "ruleEditsVisible": false,                     // the rule file is outside the rules-manifest set
+  "segments": [
+    {
+      "index": 1, "since": "<frozenAt>",
+      "openedBy": { "harnessChange": null, "modelChanges": [] },
+      "harnessHash": "<hash in force when it opened>",
+      "model": { "id": "auto", "version": null, "source": "unknown" },
+      "merged": [ { "at": "…", "fromHash": "…", "toHash": "…", "unrelated": { "reason": "…", "declaredAt": "…" } } ],
+      "closed": true, "checkins": 2, "lastAt": "…",
+      "post": { "opportunities": 16, "violations": 0 },
+      "checkerChangedAt": null,
+      "verdict": { "value": "working", "reasons": [], "baselineRate": 1, "postRate": 0, "drop": 1 }
+    }
+    // segment 2…: openedBy.harnessChange (unrelated: null) and/or openedBy.modelChanges
+  ],
+  "modelChanges": [ { "from": "…", "model": { … }, "reason": "…", "declaredAt": "…" } ],
+  "confounds": {
+    "harnessChanges": [ { "at": "…", "fromHash": "…", "toHash": "…", "unrelated": null } ],
+    "ruleFiles": [ { "path": ".kiro/steering/x.md", "change": "changed", "seenAt": "…" } ],
+    "ruleFilesOmitted": 0, "ruleFilesIncomplete": false
+  },
+  "declarationsIgnored": 0
+}
+```
+
+The page validates it strictly (`ui/src/experiments.ts`), including the invariants core guarantees: segments numbered 1..n in order of `since`; segment 1 starts at the freeze with the freeze hash and no opener; every later segment has an opener; every segment but the last is closed, and the last one too when superseded; no segment observation at or after the supersede; merged changes carry a mark and openers do not; no more segment check-ins than check-ins; reasons that fit the value.
+
+### On the dashboard (S2)
+
+The "Harness observation (live)" block keeps its place. Per experiment, after the rule, freeze and baseline lines:
+
+```
+Superseded: the rule file .kiro/steering/tech.md was changed (first seen in the 2026-12-14 check-in). Verdicts stop at the last check-in before it; a new freeze is needed to observe the edited rule.
+The rule file aidlc/spaces/default/memory/project.md is outside the rule files the check-ins record (steering, root CLAUDE.md / AGENTS.md), so an edit to it cannot be seen: any harness change below may be one.
+1. Segment 1 · harness f58646116739 · 2026-11-23 to 2026-11-30, 1 check-in · closed
+   Declared unrelated by the owner on 2026-12-08: the harness change first seen in the 2026-12-07 check-in (f58646116739 → 111111111111) stays in this segment. Reason: "…"
+   Since freeze, in the scope files changed or added: 0 violations of 16 opportunities (violation rate 0.00).
+   Segment 1: Working on this evidence: 16 opportunities, 1 project.
+   Model: auto (concrete model not recorded). Kiro version not recorded.
+2. Segment 2 · harness 111111111111 · 2026-12-07 to 2026-12-07, 1 check-in · open
+   Opened by the harness change first seen in the 2026-12-07 check-in (f58646116739 → 111111111111).
+   In this segment, in the scope files changed or added since it opened: 0 violations of 3 opportunities (violation rate 0.00).
+   Segment 2: Undetermined: 3 of 5 opportunities needed.
+Declared model changes: Declared model change from 2026-12-10 (declared on 2026-12-10, not verified): claude-sonnet-4.5. Reason: "…"
+Confound candidates (harness events since the freeze; any of them may explain a change):
+  2026-12-07 check-in: the harness changed (f58646116739 → 111111111111); a new segment opened.
+  2026-12-07 check-in: rule file CLAUDE.md changed.
+```
+
+(Only the lines that apply are shown; this example combines lines from different states.) The §5 wording rules still hold: counts are always printed and a rate only next to its counts; the evidence kind is named once per experiment; reasons are in words; the model line names whether it was declared at freeze or from a declared change, and "not verified". The block says verdicts are per segment and never pooled. The page never names `declare-change` or `freeze-rule`.
+
+### What S2 cannot claim
+
+Everything S1 cannot claim, plus: a "declared unrelated" mark is the owner's statement, not a measurement, and is shown as such; a declared model change is not verified; weekly snapshots still cannot say which harness version was in force when a given change was written, so work done under hash A and seen after the switch to B counts in B's segment; and an edit to a rule outside the rules-manifest set cannot be told apart from other harness changes.
