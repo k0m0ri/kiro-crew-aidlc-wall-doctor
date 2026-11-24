@@ -77,6 +77,8 @@ import {
   type RulesObservation,
 } from "./rules-manifest";
 import {
+  HARNESS_OBSERVATION_TERMS,
+  NO_FREEZE_LINE,
   liveObservationRows,
   storageExperimentsStore,
   type ExperimentRow,
@@ -111,7 +113,12 @@ import {
 } from "./data/types";
 import {
   ADOPTION_VERDICT_VIEW,
+  ASSET_STATE_MEANING,
+  CONSTRUCTION_NOTE,
   DELTA_GROUP_TITLE,
+  GATEWAY_NEXT_STEP,
+  RECEPTACLE_MEANING,
+  UNCONFIRMED_TARGET_MEANING,
   LIVE_ENTRY_ID,
   DIRECTION_SYMBOL,
   DIRECTION_TONE,
@@ -129,6 +136,7 @@ import {
   liveAdoptionView,
   liveEntryView,
   observationView,
+  pendingIdleHint,
   outOfScopeCount,
   scoreBarLabel,
   scoreTone,
@@ -365,6 +373,24 @@ function VerdictPill({ d, big }: { d: Dataset; big?: boolean }) {
   );
 }
 
+/** Who can remove a barrier, with what that means on hover (Issue 139). */
+function RemediationPill({ r }: { r: AdoptionBarrier["remediation"] }) {
+  const v = REMEDIATION_VIEW[r];
+  return (
+    <Pill tone={v.tone} title={v.meaning}>
+      {v.label}
+    </Pill>
+  );
+}
+
+function UnconfirmedPill() {
+  return (
+    <Pill tone="gray" symbol="?" title={UNCONFIRMED_TARGET_MEANING}>
+      target-specific unconfirmed
+    </Pill>
+  );
+}
+
 function ProvisionalChip() {
   return (
     <span
@@ -422,12 +448,15 @@ function Label({ children }: { children: ReactNode }) {
 function Muted({
   children,
   style,
+  testId,
 }: {
   children: ReactNode;
   style?: CSSProperties;
+  testId?: string;
 }) {
   return (
     <p
+      data-testid={testId}
       style={{
         fontSize: 13,
         lineHeight: 1.5,
@@ -663,16 +692,12 @@ function VerdictHero({
                   <Pill tone="slate" title={checkTitle(x.id)}>
                     {x.id}
                   </Pill>
-                  <Pill tone={REMEDIATION_VIEW[x.remediation].tone}>
-                    {REMEDIATION_VIEW[x.remediation].label}
-                  </Pill>
+                  <RemediationPill r={x.remediation} />
                   <span>{x.title}</span>
                 </li>
               ) : (
                 <li key={x.key}>
-                  <Pill tone="gray" symbol="?">
-                    target-specific unconfirmed
-                  </Pill>
+                  <UnconfirmedPill />
                   <span>{x.title}</span>
                 </li>
               ),
@@ -686,6 +711,10 @@ function VerdictHero({
             built, tested or run.
           </Muted>
         )}
+        <Muted testId="construction-note">
+          {CONSTRUCTION_NOTE} The static traces of build and test are under
+          “Other observations” in section 5.
+        </Muted>
         <p
           data-testid="measurement"
           style={{
@@ -955,7 +984,6 @@ function EvidenceList({ items }: { items: FindingEvidence[] }) {
 }
 
 function BarrierCard({ b, d }: { b: AdoptionBarrier; d: Dataset }) {
-  const r = REMEDIATION_VIEW[b.remediation];
   const ev = evidenceFor(b, d.findings);
   return (
     <Panel>
@@ -976,7 +1004,7 @@ function BarrierCard({ b, d }: { b: AdoptionBarrier; d: Dataset }) {
             {checkName(b.id)}
           </span>
         )}
-        <Pill tone={r.tone}>{r.label}</Pill>
+        <RemediationPill r={b.remediation} />
         {b.asset && (
           <code style={{ fontFamily: MONO, fontSize: 12, color: MUTED }}>
             {b.asset}
@@ -1077,8 +1105,8 @@ function AssetRow({ x }: { x: AdoptionAsset }) {
         {x.section && <div style={{ color: MUTED }}>{x.section}</div>}
       </td>
       <td>{x.kind}</td>
-      <td>{x.receptacle}</td>
-      <td>{x.state}</td>
+      <td title={RECEPTACLE_MEANING[x.receptacle]}>{x.receptacle}</td>
+      <td title={ASSET_STATE_MEANING[x.state]}>{x.state}</td>
       <td>
         <Pill tone={CLASS_TONE[x.displayClass as DisplayClassKey] ?? "gray"}>
           {DISPLAY_CLASS_LABELS[x.displayClass as DisplayClassKey] ??
@@ -1095,6 +1123,33 @@ function AssetRow({ x }: { x: AdoptionAsset }) {
         )}
       </td>
     </tr>
+  );
+}
+
+/** What the Receptacle and State values in the asset table mean (Issue 139). */
+function AssetTermsLegend() {
+  const line = (title: string, meanings: Record<string, string>): ReactNode => (
+    <Muted>
+      <strong style={{ color: TEXT }}>{title}:</strong>{" "}
+      {Object.entries(meanings).map(([k, m], i) => (
+        <span key={k}>
+          {i > 0 && "; "}
+          <code style={{ fontFamily: MONO }}>{k}</code> {m}
+        </span>
+      ))}
+      .
+    </Muted>
+  );
+  return (
+    <div data-testid="asset-terms">
+      {line("Receptacle (where it lands in AI-DLC)", RECEPTACLE_MEANING)}
+      {line("State (how far it is from landing)", ASSET_STATE_MEANING)}
+      <Muted>
+        The class follows from the two. “target unconfirmed” after a class: this
+        repository could not be read or interpreted for it. “tool unconfirmed”:
+        Wall Doctor cannot confirm it for any repository yet.
+      </Muted>
+    </div>
   );
 }
 
@@ -1132,6 +1187,7 @@ function AssetsSection({ d }: { d: Dataset }) {
         <summary>
           Per-asset landing: receptacle × state ({inScope.length} assets)
         </summary>
+        <AssetTermsLegend />
         <div className="wd-scroll" style={{ marginTop: 10 }}>
           <table className="wd-table">
             <thead>
@@ -1557,7 +1613,7 @@ function PatientCandidates({
       >
         <option value="">
           {candidates.length === 0
-            ? "(no candidates yet: type a path above)"
+            ? "(no candidates yet: type a path above, or import a repository by URL below)"
             : selected
               ? "Choose another patient…"
               : "Choose a patient… (or type any path above)"}
@@ -1685,6 +1741,11 @@ function ImportPicker({
         </Muted>
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
+      {s.phase === "failed" && (
+        <Muted>
+          To try again, click {list ? "Reload" : "Load"} imported projects.
+        </Muted>
+      )}
     </div>
   );
 }
@@ -1710,7 +1771,9 @@ function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
         value={url}
         onChange={setUrl}
       />
-      {url && !check.ok && <Note tone="red">{check.error}</Note>}
+      {url && !check.ok && (
+        <Note tone="red">Cannot import this URL: {check.error}.</Note>
+      )}
       <div style={{ marginTop: 8 }}>
         <Btn
           onClick={() => void imp.live.start(appDir, url)}
@@ -1765,7 +1828,8 @@ function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
       {s.phase === "imported" && s.imported && (
         <Note tone="green">
           Imported {s.imported.name} to {s.imported.path}. It is now the patient
-          repo below.
+          repo above. Next: Start diagnostician session at the bottom of this
+          panel.
         </Note>
       )}
       {s.relayed && !s.imported && (
@@ -1788,6 +1852,14 @@ function ImportBox({ imp, appDir }: { imp: ImportProps; appDir: string }) {
         </Muted>
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
+      {(s.phase === "failed" || s.phase === "ended") &&
+        !s.imported &&
+        !s.relayed && (
+          <Muted>
+            Nothing was imported. Check the URL and click Import from URL to try
+            again; the import session in the Crew chat has the details.
+          </Muted>
+        )}
     </div>
   );
 }
@@ -1884,6 +1956,12 @@ function PinnedRunCards({
         </Muted>
       )}
       {s.error && <Note tone="red">{s.error}</Note>}
+      {s.phase === "failed" && (
+        <Muted>
+          To try again, use the same button again. The {title} session in the
+          Crew chat has the details.
+        </Muted>
+      )}
     </>
   );
 }
@@ -1927,7 +2005,7 @@ function BotResultsBar({
         </Btn>
         <span>
           {s.ledger.length === 0
-            ? "No Bot check-in results in this dashboard yet."
+            ? "No Bot check-in results in this dashboard yet. The wall-doctor Bot writes one on its weekly read-only check-in of each project registered for Bot watch (import a project in the Live session, then register it); this button brings them in."
             : `${s.ledger.length} Bot check-in result(s) for ${projects} project(s) in this dashboard's ledger.`}
           {l
             ? ` Last check: ${l.exists ? `${l.listed} listed, ${l.added} new` : "no check-in inbox on the Crew host yet"}${skipped > 0 ? `, ${skipped} skipped as invalid` : ""}${l.omitted > 0 ? `, ${l.omitted} older not listed` : ""}.`
@@ -1935,7 +2013,7 @@ function BotResultsBar({
               ? " Shown from the ledger cache; no listing has run on this load."
               : ""}
           {!connected
-            ? " The Gateway is not connected."
+            ? " Checking needs the Kiro Crew Gateway, which is not connected."
             : !bp.appDir
               ? ` ${NO_CHECKOUT}`
               : ""}
@@ -2082,6 +2160,9 @@ function ImportWatchRow({
       />
       <span style={{ fontSize: 12.5, color: MUTED, flexBasis: "100%" }}>
         {w.label}
+        {w.kind === "not-registered"
+          ? " Registering is offered once a Live session diagnosis of it is adopted."
+          : ""}
         {block ? ` Delete is held back: ${block}` : ""}
       </span>
     </div>
@@ -2110,6 +2191,11 @@ function BotRunsPanel({ bp, appDir }: { bp: BotProps; appDir: string }) {
       {r && m && (
         <div data-testid="removal-notice">
           <Note tone={m.tone}>{m.text}</Note>
+          <Muted>
+            On this dashboard, {r.name} is gone from the import list and the
+            pulldown, together with any recorded result and Bot check-in entries
+            it had.
+          </Muted>
           {r.watchError !== null && (
             <div style={{ marginTop: 8 }}>
               <Btn
@@ -2340,6 +2426,17 @@ function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
         verdicts are per segment and never pooled. Counts come from a pattern
         count, which can miss cases.
       </Muted>
+      <details data-testid="harness-observation-terms" style={{ marginTop: 6 }}>
+        <summary>How to read this block</summary>
+        <ul className="wd-gloss">
+          {HARNESS_OBSERVATION_TERMS.map((t) => (
+            <li key={t.term}>
+              <strong>{t.term}</strong>
+              <span>{t.meaning}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }
@@ -2375,7 +2472,13 @@ function CheckinHistory({
           {rulesSinceLine(rules)}
         </p>
       )}
-      {live && <LiveHarnessObservation rows={live} />}
+      {live ? (
+        <LiveHarnessObservation rows={live} />
+      ) : (
+        <Muted testId="harness-observation-none" style={{ margin: "0 0 8px" }}>
+          {NO_FREEZE_LINE}
+        </Muted>
+      )}
       <ul
         data-testid="checkin-history"
         style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 2 }}
@@ -2396,7 +2499,8 @@ function CheckinHistory({
       </ul>
       <Muted>
         Recorded by the Bot's weekly check-in, newest first. Each opens
-        read-only.
+        read-only. A Live session diagnosis of the same project is a separate
+        entry, under Imported projects in the pulldown.
       </Muted>
     </Panel>
   );
@@ -2406,6 +2510,7 @@ function BotCheckinChip({ e }: { e: CheckinEntry }) {
   return (
     <span
       data-testid="checkin-chip"
+      title="A record the wall-doctor Bot wrote on its weekly read-only check-in. This page read it from the check-in inbox; it is not a session you started."
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -2751,6 +2856,20 @@ function GatewayPanel({
             One session per live entry: Discard it to start another.
           </Muted>
         )}
+        {state.phase === "idle" && !filled && (
+          <Muted testId="start-missing">
+            To start, fill in{" "}
+            {[
+              !run.appDir && "the Wall Doctor checkout",
+              !run.target &&
+                "the patient repo (type a path, choose a patient, or import a repository by URL)",
+              run.target && !run.copyDir && "the copy directory",
+            ]
+              .filter(Boolean)
+              .join(" and ")}
+            .
+          </Muted>
+        )}
       </div>
       {state.slot && (
         <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
@@ -2777,9 +2896,7 @@ function GatewayPanel({
         <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
           <Label>Pending approvals ({state.pending.length})</Label>
           {state.pending.length === 0 ? (
-            <Muted style={{ marginTop: 0 }}>
-              Nothing is waiting. The agent may still be working.
-            </Muted>
+            <Muted style={{ marginTop: 0 }}>{pendingIdleHint(state)}</Muted>
           ) : (
             state.pending.map((p) => (
               <PendingCard key={p.key} p={p} state={state} live={live} />
@@ -2827,6 +2944,7 @@ function LocalApprovalPanel({ d, reason }: { d: Dataset; reason?: string }) {
         nothing runs. Section 4 shows the recorded result.
         {reason ? ` Reason: ${reason}` : ""}
       </Muted>
+      <Muted>{GATEWAY_NEXT_STEP}</Muted>
       {proposals.map((p) => (
         <div
           key={p.id}
@@ -2876,6 +2994,7 @@ function LiveSection({ lt }: { lt: LiveProps }) {
           nothing runs.
           {s.connectionError ? ` Reason: ${s.connectionError}` : ""}
         </Muted>
+        <Muted>{GATEWAY_NEXT_STEP}</Muted>
       </Panel>
     );
   return <GatewayPanel state={s} live={lt.live} imp={lt.imp} bot={lt.bot} />;
@@ -3144,6 +3263,21 @@ function LiveResultPanel({ r }: { r: LiveResult }) {
         {x.generatedAt ? ` at ${x.generatedAt}` : ""}. Read from the command's
         own output. The patient repo was not modified.
       </Muted>
+      <Muted testId="live-result-exits">
+        Exit codes, pristine copy → treated copy (0 is success): build{" "}
+        {x.before.build} → {x.after.build}, test {x.before.test} →{" "}
+        {x.after.test}.
+        {x.notApplied.length > 0
+          ? ` Not applied: ${x.notApplied.join(", ")}.`
+          : ""}
+      </Muted>
+      {!x.revivalVerified && (
+        <Muted>
+          Nothing was claimed as revived. The treated copy stays in that
+          directory for inspection, and the session transcript in the Crew chat
+          holds the command's full output.
+        </Muted>
+      )}
     </Panel>
   );
 }
@@ -3387,7 +3521,10 @@ function ReferenceSection({ d }: { d: Dataset }) {
               </li>
             ))}
           </ul>
-          <Label>Construction phase notes (build/test not run)</Label>
+          <Label>
+            Construction phase notes (build/test not run; not part of the
+            verdict)
+          </Label>
           <ul style={{ paddingLeft: 18 }}>
             {d.adoption.construction.notes.map((n) => (
               <li key={n}>{n}</li>
@@ -3496,6 +3633,7 @@ function LiveChip({ v }: { v: LiveEntryView }) {
   return (
     <span
       data-testid="live-chip"
+      title="A diagnosis from a Live session started on this page, read from the command's own output."
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -3617,17 +3755,15 @@ function LiveDiagnosisHero({
               {drivers.map((x) =>
                 x.kind === "barrier" ? (
                   <li key={x.key}>
-                    <Pill tone="slate">{x.id}</Pill>
-                    <Pill tone={REMEDIATION_VIEW[x.remediation].tone}>
-                      {REMEDIATION_VIEW[x.remediation].label}
+                    <Pill tone="slate" title={checkTitle(x.id)}>
+                      {x.id}
                     </Pill>
+                    <RemediationPill r={x.remediation} />
                     <span>{x.title}</span>
                   </li>
                 ) : (
                   <li key={x.key}>
-                    <Pill tone="gray" symbol="?">
-                      target-specific unconfirmed
-                    </Pill>
+                    <UnconfirmedPill />
                     <span>{x.title}</span>
                   </li>
                 ),
@@ -3639,6 +3775,7 @@ function LiveDiagnosisHero({
             Provisional: static evaluation only. Nothing in the target was
             built, tested or run to reach this verdict.
           </Muted>
+          <Muted testId="construction-note">{CONSTRUCTION_NOTE}</Muted>
           <p
             data-testid="live-provenance"
             style={{
@@ -3706,7 +3843,9 @@ function LiveDiagnosisHero({
                 {kinds.map((k) => (
                   <tr key={k.id}>
                     <td>
-                      <Pill tone="slate">{k.id}</Pill>
+                      <Pill tone="slate" title={checkTitle(k.id)}>
+                        {k.id}
+                      </Pill>
                     </td>
                     <td className="wd-num">{k.count}</td>
                     <td className="wd-num">{k.auto}</td>
@@ -3729,10 +3868,10 @@ function LiveDiagnosisHero({
                   marginBottom: 8,
                 }}
               >
-                <Pill tone="slate">{b.id}</Pill>
-                <Pill tone={REMEDIATION_VIEW[b.remediation].tone}>
-                  {REMEDIATION_VIEW[b.remediation].label}
+                <Pill tone="slate" title={checkTitle(b.id)}>
+                  {b.id}
                 </Pill>
+                <RemediationPill r={b.remediation} />
                 {b.asset && (
                   <code
                     style={{ fontFamily: MONO, fontSize: 12, color: MUTED }}
@@ -3988,6 +4127,13 @@ function HarnessObservationSection({
       title="Harness observation (recorded experiment)"
       hint="A rule frozen into a project's harness, the code generated afterwards measured against it by a deterministic checker, and the recorded outcome. Static: recorded outside the app, not run here, and the same for every dataset."
     >
+      {experiments.length === 0 && (
+        <Panel style={{ marginBottom: 14 }}>
+          <p style={{ margin: 0, fontSize: 14 }}>
+            No recorded experiment is bundled with this build.
+          </p>
+        </Panel>
+      )}
       {experiments.map((e) => (
         <ObservationRecord key={e.experimentId} e={e} />
       ))}
@@ -4097,6 +4243,7 @@ function RecordedPulldown({
   return (
     <select
       aria-label="Recorded result"
+      title="Recorded result: built-in datasets, imported projects with a diagnosis, and Bot check-ins. Each opens read-only."
       data-testid="recorded-pulldown"
       value={value}
       onChange={(e) => {
@@ -4217,6 +4364,14 @@ function RecordedImportView({
         from the Live session button; Discard there removes this record.
       </Muted>
       <RegisterOffer bp={bp} recorded={r} />
+      {history.length === 0 && (
+        <Muted testId="checkin-history-none" style={{ margin: "0 0 16px" }}>
+          No Bot check-ins for {r.name} in this dashboard yet. Once it is
+          registered for Bot watch and the Bot has run its weekly check-in,
+          Check for Bot results at the top brings them in, with their history
+          here.
+        </Muted>
+      )}
       <CheckinHistory
         history={history}
         rules={rulesOf(bp.state.rules, key)}
@@ -4316,7 +4471,7 @@ export default function WallDoctor() {
                 ? `Recorded result for ${sel.entry.name}: barriers from its Live session diagnosis.`
                 : sel.kind === "checkin"
                   ? `Bot check-in for ${sel.entry.diagnosis.targetName}: barriers from the Bot's weekly check-in.`
-                  : `Can ${d.targetName} adopt AI-DLC? Barriers, assets, treatment.`
+                  : `Built-in dataset: can ${d.targetName} adopt AI-DLC? To diagnose your own repository, open Live session.`
           }
         />
         <div
@@ -4359,6 +4514,16 @@ export default function WallDoctor() {
           bp={bot}
           connected={lt.state.connection === "connected"}
         />
+        {/* A Delete started on the recorded import view drops that view when
+            its result lands (the page falls back to a built-in dataset), so
+            its outcome is confirmed here, where no Bot watch and Delete
+            section is shown (Issue 139). */}
+        {removal && (sel.kind === "dataset" || sel.kind === "checkin") && (
+          <Panel style={{ marginBottom: 16 }}>
+            <Label>Imported project deleted</Label>
+            <BotRunsPanel bp={bot} appDir={bot.appDir} />
+          </Panel>
+        )}
         {sel.kind === "live" ? (
           <LiveEntry lt={{ ...lt, imp, bot }} />
         ) : sel.kind === "import" ? (
