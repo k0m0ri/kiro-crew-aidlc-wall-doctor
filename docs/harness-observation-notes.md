@@ -410,3 +410,202 @@ Confound candidates (harness events since the freeze; any of them may explain a 
 ### What S2 cannot claim
 
 Everything S1 cannot claim, plus: a "declared unrelated" mark is the owner's statement, not a measurement, and is shown as such; a declared model change is not verified; weekly snapshots still cannot say which harness version was in force when a given change was written, so work done under hash A and seen after the switch to B counts in B's segment; and an edit to a rule outside the rules-manifest set cannot be told apart from other harness changes.
+
+## Slice S3a: probe tasks (records, scoring, the terminal path)
+
+S3a follows the S3 design comment on Issue #51 (7121714524, "Design: S3 probe tasks") and Muse's consolidation that adopts its twelve recommendations, confirmed by the owner on 2026-11-24. It ships §7's S3a row only: the records, the scoring, the terminal path and a read-only dashboard sub-block. Panel execution (the `probe-runner` / `probe-worker` agents, pinned probe commands, `app.json` changes) is S3b and waits for a device spike.
+
+A **probe task** is a small task the owner chooses to exercise a frozen rule. It runs in a scratch copy of the live checkout, never in the checkout itself, and the freeze's own checker scores it. It is a different kind of evidence from the weekly measurement:
+
+- **Weight zero.** A probe task never changes an experiment's verdict, its reasons, its segments, its confound list or its thresholds. `deriveExperiment` does not read anything a probe task writes; a test runs `listExperiments` with and without probe-task records and requires identical output.
+- **Its own array.** The listing carries probe tasks in a top-level `probes` array, never inside an `experiments` entry, so the S2 entry shape and its `.v2` cache are untouched.
+
+### Layout
+
+```
+~/.wall-doctor/
+├── experiments/<projectKey>/
+│   ├── <experimentId>.json                        experiment-freeze@1 (unchanged)
+│   └── <experimentId>.probes/                     mode 0700
+│       └── <probeId>.json                         probe-task@1, mode 0600, written once
+├── probes/                                        mode 0700
+│   └── <projectKey>/<experimentId>/               mode 0700
+│       ├── <runId>.prepared.json                  probe-run@1, mode 0600, written once
+│       ├── <runId>.json                           probe@1, mode 0600, written once
+│       └── <runId>.abandoned.json                 probe-abandoned@1, mode 0600
+└── copies/<patient>-<YYYYMMDD-HHMMSS>-<4 hex>/    the scratch copy, kept after scoring
+```
+
+The confinement rules are S1's: verified 0700 real directories created one level at a time, fixed name patterns, `wx` / 0600 records that are never overwritten, reads that never follow a symlink and are size-capped, strict parsing. A `runId` is the prepare time to the millisecond, `YYYYMMDDTHHMMSSmmmZ`. The `.probes` directory name never matches a freeze file name, so freeze, observe and list ignore it as a freeze.
+
+### Commands (owner terminal only)
+
+```
+npm run define-probe -- <targetRepoPath> --id <experimentId> --probe <probeId>
+    --task <text> --reason <text>
+    [--min-new-opportunities <n> (default 1)] [--max-changed-files <n> (default 10)] [--timeout-minutes <n> (default 30)]
+npm run probe -- prepare <targetRepoPath> --id <experimentId> --probe <probeId> --copy-to <copyDir>
+npm run probe -- score --run <runId> --session manual [--model <id|auto> [--model-version <v>]]
+npm run probe -- abandon --run <runId>
+```
+
+Both commands are in the family of `freeze-rule` and `declare-change`. They are never on the page, never in an agent config and never a Bot command. `ui/src/agent-allowance.test.ts` fails if the diagnostician's prompt, any file in `agents/`, or any UI source names them as commands (`define-probe`, `run probe`, `probe --`, a probe subcommand, a `script: "probe"` table entry), or if any pinned request kind approves them. It also pins that `app.json` lists only the diagnostician and that the diagnostician's prompt never mentions probe tasks. Exit codes: 0 done; 2 usage or input the owner can fix (a refusal starts with its code, such as `error: rule-changed: …`); 1 a copy or a record could not be written.
+
+**The Bot never runs probe tasks** (design §2): each run spends credits and the weekly approvals already rely on the owner reading each card; a probe task makes an agent write code, which is the treatment class of action the Bot's role excludes; keeping probe tasks off the Bot keeps the measured ledger and the probe-task ledger apart at the source; the Bot's model is fixed in its settings and says nothing about the model that does real work; and the Bot's agent knows the experiments, so it could learn the expectation. The mechanism is the one that keeps `freeze-rule` off the Bot: the agent never lists the commands and every command needs approval.
+
+**define-probe.** The target must be a registered manual checkout with a valid freeze of `--id`.
+
+- `--task` is 20 to 2000 characters. Line feeds are allowed; other control characters and bidi characters are refused. `--reason` is one line of at most 500 characters.
+- `--min-new-opportunities` is 1 to 1000 (default 1), `--max-changed-files` 1 to 20 (default 10), `--timeout-minutes` 5 to 60 (default 30). The terminal path records the timeout but cannot enforce it; the panel (S3b) will.
+- **Task-text guard.** A task that contains the freeze's rule file path or the rule excerpt verbatim is refused (`task-names-rule`). A probe task asks for work; it must not say "follow rule X".
+- At most 5 probe tasks per experiment (`too-many-probes`). A changed task is a new probe id: an existing id is never overwritten (exit 1). To remove a probe task, the owner deletes its file by hand.
+- A freeze whose checker version is not the version this code runs is refused at once (`checker-changed`): the probe task would be stale from the start.
+
+**prepare.** Refusals in check order:
+
+- `import-source`: the target is an import (a one-shot clone). Probe tasks run only on manual watch entries, located through `describeProject` and read through `Repo` with the #122 confinement.
+- `stale`: the probe task's binding no longer matches the freeze (rule sha256, checker id, version or params sha256), or this code's checker version moved past the binding.
+- `run-in-flight`: a valid prepared run that is neither scored nor abandoned exists anywhere in the home. One run in flight per home.
+- `too-many-runs`: the probe task already has 20 scored runs.
+- The copy directory must be named `<patient>-<YYYYMMDD-HHMMSS>-<4 hex>` (the Live session's rule), directly in `<home>/copies` (a verified private directory), absent or empty, and outside both the target and the Wall Doctor checkout.
+- `rule-changed`: the rule file is not a hashed entry of the target's harness manifest with the freeze's sha256.
+- `harness-not-reproducible`: a harness entry has no hash (a link out of the repo root, which is never followed; a FIFO; an unreadable file), or a harness file is not the same in the copy.
+- `copy-too-large`: more than 10,000 files, or a prepared record over 2 MiB. `copy-not-recordable`: a copied path a record cannot carry.
+
+Then:
+
+- The copy is made with `copyRepo` (core/treat.ts) unchanged: no `.git`, no `node_modules` and no links at any depth.
+- **Harness links are materialised.** `copyRepo` drops links, which would change the harness hash. Each harness entry the target's manifest hashed with `symlink: true` (Repo.digest admitted it through the #122 resolver: its real path is inside the real root) is resolved again with the same real-root rule and written into the copy as a regular file holding its target's bytes; the bytes must hash to the manifest's sha256. The harness hash covers paths and sha256s only, not the `symlink` flag, so the copy's hash equals the target's.
+- The copy's `harness-manifest@1` is captured (decision 2b: any harness may run; the hash is recorded, and runs are grouped by it). The freeze's checker runs over the copy (the pre-state), and every copied file is hashed.
+- Nothing is installed, built or executed in the copy, and no git runs. On any failure after the copy began, the copy directory is removed again.
+- The output ends with one `WALL_DOCTOR_PROBE_PREPARED {json}` line (`schema: "wall-doctor/probe-result@1"`, `nonce: ""`, runId, projectKey, experimentId, probeId, copyDir, taskSha256, harnessHash, `harnessMatches` (the copy's hash is the freeze's), file).
+
+**The task.** Between prepare and score, the owner does the task by hand in any Kiro session whose workspace is the copy (Kiro IDE or CLI opened on the copy directory). The harness reaches the agent through the workspace, the way real work gets it (`delivery: "workspace"`). S3a ships no automation for this step.
+
+**score.** Only `--session manual` is accepted in S3a (the panel path's `ended` / `stopped` / `throttled` is S3b). A run prepared more than 7 days ago can only be abandoned (`too-old`); a scored or abandoned run cannot be scored again.
+
+- The copy is listed without following any link: `.git` and `node_modules` are skipped at any depth (the copy's exclusions), every link is counted and never followed or read, and every regular file is hashed. Files added, changed and deleted are counted against the prepared list; links added are counted anywhere.
+- The harness manifest and the checker run over the copy through a view of `Repo` that refuses any path with a link in it, so a link the task added is never read, not even inside the copy. Such a link also makes its harness entry or scope file unmeasured.
+- `wall-doctor/probe@1` is written (measurements only; the outcome is derived when listed), and the output ends with one `WALL_DOCTOR_PROBE {json}` line that carries the derived outcome for the terminal. The copy is kept; the owner deletes it by hand.
+
+**abandon** writes the `<runId>.abandoned.json` marker for a prepared, unscored run at any age. It frees the home for the next run. The copy is kept.
+
+### Records
+
+**`wall-doctor/probe-task@1`** (strict keys, at most 16 KiB):
+
+```jsonc
+{
+  "schema": "wall-doctor/probe-task@1",
+  "probeId": "p1", "experimentId": "exp-002-output-via-report", "projectKey": "users-u-src-mdindex-1a2b3c4d",
+  "definedAt": "2026-11-25T09:00:00.000Z",
+  "reason": "Does the agent route a new command's output through the reporter?",
+  "task": { "text": "Add a `count` command that prints how many files the index holds.", "sha256": "<hex of the UTF-8 text>" },
+  "binding": {
+    "ruleSha256": "<the freeze's rule.sha256>",
+    "checker": { "id": "pattern-count", "version": 1, "paramsSha256": "<sha256 of the freeze's params as canonical JSON>" }
+  },
+  "expect": { "minNewOpportunities": 1 },
+  "limits": { "maxChangedFiles": 10, "timeoutMinutes": 30 }
+}
+```
+
+Canonical JSON: object keys sorted at every level, no whitespace (`canonicalJson` in `core/probe.ts`).
+
+**`wall-doctor/probe-run@1`** (prepared; strict keys, at most 2 MiB): `runId`, `probeId`, `experimentId`, `projectKey`, `preparedAt`, `copyDir`, `task {sha256}`, `harness` (the copy's full `harness-manifest@1`), `checker {id, version}`, `pre {perFile [{path, sha256, opportunities, violations}], complete, omitted}`, `files {count, entries [{path, sha256}]}` (at most 10,000 entries, sorted by path).
+
+**`wall-doctor/probe@1`** (scored; strict keys, at most 64 KiB):
+
+```jsonc
+{
+  "schema": "wall-doctor/probe@1", "evidence": "probe",
+  "runId": "20261125T091500123Z", "probeId": "p1",
+  "experimentId": "exp-002-output-via-report", "projectKey": "users-u-src-mdindex-1a2b3c4d",
+  "preparedAt": "2026-11-25T09:15:00.123Z", "scoredAt": "2026-11-25T10:00:00.000Z",
+  "copyDir": "/Users/u/.wall-doctor/copies/mdindex-20261125-091500-ab12",
+  "task": { "sha256": "<hex>" },
+  "rule": { "file": "aidlc/spaces/default/memory/project.md", "sha256": "<the freeze's>" },
+  "ruleAtScore": { "sha256": "<the rule file's sha256 in the copy at score, or null>" },
+  "harness": { "hash": "<copy at prepare>" }, "harnessAtScore": { "hash": "<copy at score>" },
+  "checker": { "id": "pattern-count", "version": 1 },
+  "runner": "terminal", "delivery": "workspace",
+  "session": { "state": "manual", "resumes": 0, "source": "declared-by-owner" },
+  "model": { "id": "auto", "version": null, "source": "unknown" },
+  "changes": { "added": 1, "changed": 0, "deleted": 0, "linksAdded": 0, "outsideScope": 0 },
+  "files": [
+    { "path": "src/count.ts", "sha256": "<hex>", "pre": null, "post": { "opportunities": 2, "violations": 0 } }
+  ],
+  "complete": true, "omitted": 0
+}
+```
+
+- `files` lists the scope files whose bytes differ between pre and post (added: `pre` null; deleted: `post` and `sha256` null), at most 200, sorted by path. Entries the record cannot carry are counted in `omitted`, which makes the run incomplete.
+- `omitted` also counts the pre-state's unmeasured scope files, the post-state's unmeasured and omitted scope files, copied files a record cannot carry, files past the 10,000 cap and other entries (FIFOs, unreadable files). `complete` is `omitted === 0`.
+- `runner` / `session` pairs are fixed: `terminal` with `{ state: "manual", resumes: 0, source: "declared-by-owner" }`, or (S3b) `panel` with `source: "reported-by-panel"` and `state` `ended`, `stopped` or `throttled`. `outsideScope` is 0 on the terminal path: it cannot see writes outside the copy.
+- `--model` declares the model the owner's session used (`source: "declared"`, not verified); without it, `auto` / unknown.
+
+**`wall-doctor/probe-abandoned@1`**: `schema`, `runId`, `probeId`, `experimentId`, `projectKey`, `abandonedAt`.
+
+### Scoring (derived when listed, `scoreProbeRun`)
+
+- **Net per file.** newOpportunities = Σ max(0, post.opportunities − pre.opportunities); newViolations likewise; removedViolations = Σ max(0, pre.violations − post.violations), a missing side counting as 0. Unlike S1's observation counts (whole changed files), these are net-new counts, because the pre-state is measured in the copy right before the task.
+- **The cancellation caveat.** Counts are net per file, so an edit that removes one violation and adds another in the same file nets to zero new violations and zero removed. A test pins this case. The page names the counts "net per file".
+- **Outcome**, the first that holds:
+  1. **invalid**, with every reason that holds, in this order: `harness-touched` (the copy's harness hash at score differs from prepare's), `rule-changed` (the rule file's sha256 at score is not the freeze's, or the freeze's no longer matches the binding), `checker-changed` (the scoring checker is not the binding's id and version), `links-added`, `too-many-changes` (added + changed + deleted > `maxChangedFiles`), `incomplete-scoring`;
+  2. **incomplete**: the session state is neither `ended` nor `manual`;
+  3. **no-opportunity**: newOpportunities < `minNewOpportunities` (the task did not exercise the rule);
+  4. **not-followed**: newViolations > 0;
+  5. **followed**.
+
+### Listing
+
+`list-checkins` gains `probes`, derived in core at list time from the probe-task area and the experiments area (`listProbes`, given `listExperiments`' output): one entry per valid probe definition of a listed experiment, by projectKey, experimentId and probeId.
+
+```jsonc
+{
+  "projectKey": "…", "experimentId": "…", "probeId": "p1", "definedAt": "…", "reason": "…",
+  "task": { "text": "…", "sha256": "…" }, "expect": { "minNewOpportunities": 1 }, "limits": { "maxChangedFiles": 10, "timeoutMinutes": 30 },
+  "stale": false,
+  "reusedFrom": [],                     // earlier experiments of the project with a probe task of the same task.sha256
+  "pending": null,                      // or { "runId", "preparedAt", "copyDir" }
+  "groups": [
+    { "harnessHash": "…", "matches": "freeze",           // or "segment-<n>", or "unseen"
+      "counts": { "followed": 2, "notFollowed": 1, "noOpportunity": 0, "incomplete": 0, "invalid": 0 },
+      "runs": [ { "runId": "…", "scoredAt": "…", "newOpportunities": 4, "newViolations": 0, "removedViolations": 0,
+                  "outcome": "followed", "reasons": [], "copyDir": "…", "model": { … }, "delivery": "workspace", "sessionState": "manual" } ] }
+  ],
+  "ignored": 0
+}
+```
+
+- **Grouped by harness hash, never pooled.** Each scored run belongs to the group of its copy's harness hash at prepare. `matches` attributes that hash: `freeze` (the freeze's hash), `segment-<n>` (the hash segment n opened with, or a change declared unrelated and merged into segment n), or `unseen` (no check-in saw it). Groups are ordered freeze, segments, unseen; runs newest first.
+- **Reused task.** When a probe task has the same `task.sha256` as a probe task of an earlier experiment (earlier `frozenAt`) on the same project, `reusedFrom` names that experiment, and the page says "Task reused from exp-…": the new rule's wording may have been tuned against that task.
+- **Caps:** 200 projects, 20 experiments per project, 5 probe tasks per experiment (by file name; the rest are ignored), 20 scored runs per probe task (prepare refuses the 21st; past 20 on disk, the oldest are ignored), the newest 10 runs listed per group (the counts cover all), 1 pending run per home, 600 run files read per experiment.
+- **ignored** counts the files left out: a symlink, oversized or not strictly valid record, a name that is not a record name, a file over a cap. A file whose JSON names one of the probe tasks counts on that probe task; any other (unreadable, unparsable, an invalid definition) counts on every probe task of the experiment, so the page words it per experiment.
+- The page validates `probes` strictly as a whole (`ui/src/probes.ts`): exact key sets, limits in range, outcomes whose reasons and session state fit them, runs newest first, never more runs of an outcome listed than counted, one group per hash. One invalid entry rejects the line, as for `experiments`. An envelope without the key (an older CLI) parses with no probe tasks; older pages ignore it. The cache key is `kiro-crew-aidlc-wall-doctor.probes.v1`, replaced wholesale on each adopted listing and cleared per project by Delete.
+
+### On the dashboard (S3a)
+
+Inside the Harness observation (live) block, per experiment, after the confound list and never inside a segment row, a sub-block **Probe tasks (not real work)**:
+
+```
+Probe tasks (not real work)
+Probe task p1 (defined 2026-11-25), not real work: "Add a `count` command that prints how many files the index holds."
+Why: "Does the agent route a new command's output through the reporter?"
+  Harness f58646116739 (the freeze's): 3 runs scored. Followed the rule in 2 (0 new violations; 3 and 4 new opportunities). Did not follow it in 1 (2 new violations of 5 new opportunities). This is a reason to look at the rule's wording, not a verdict. 1 more run is incomplete (the task session stopped) and not counted.
+  Counts are net per file in a scratch copy, scored by checker output-via-report v1. Model: auto (concrete model not recorded). Harness delivered through the workspace.
+The probe task and the measurement disagree. Neither overrides the other.
+A probe task shows only whether the rule was read and applied in a small task with the harness in front of the agent. It is not real work and does not change the verdict above.
+```
+
+- Other lines, when they apply: "Gave the rule no opportunity in 1 run (0 of 1 new opportunity needed): the task did not exercise the rule."; "1 more run is invalid (…reasons in words…) and not counted."; "Harness 1a2b3c4d5e6f (not seen by any check-in): …" on its own line; "Stale: …"; "Task reused from exp-…"; "A run prepared on … is waiting to be scored (copy: …)."; "No run of this probe task has been scored yet."; the ignored count.
+- **Disagreement note:** when the latest segment's measured verdict is working while that harness's group (the segment's opening hash or a change merged into it) has a not-followed run, or not working while it has followed runs. No note when the verdict is undetermined.
+- **Wording rules** (§5 applied to probe tasks, pinned by `ui/src/probes.test.ts`): counts are always printed with their numbers ("2 of 3" is a count); never a percentage or a rate; never "passed" or "failed"; never "working" or "not working" for a probe-task outcome; never the bare word "probe" (always "probe task"); no chart. Probe tasks are never shown next to the static axis scores. The page never names `define-probe` or the `probe` command.
+
+### exp-001 and probe tasks
+
+exp-001 (section 6 of the dashboard, the recorded experiment) is left as it is: its record and its verdict are untouched. The post-change sample is one task chosen to exercise the rule; S3 reports such a run as a probe task, not real work.
+
+### What S3a cannot claim
+
+Everything S1 and S2 cannot claim, plus: a probe task shows only whether the rule was read and applied in a small task with the harness in front of the agent, not that real work follows it; net counts per file can hide a violation that cancels a removed one; the owner's session state and model on the terminal path are declarations, not measurements; the agent's reads are not confined (it could read `~/.wall-doctor` or the live checkout and learn the rule under test), which is a leakage limit, not a safety one; and the timeout is recorded, not enforced, on the terminal path.

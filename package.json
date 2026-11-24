@@ -26,6 +26,8 @@
     "list-checkins": "node core/list-checkins-run.ts",
     "freeze-rule": "node core/freeze-rule-run.ts",
     "declare-change": "node core/declare-change-run.ts",
+    "define-probe": "node core/define-probe-run.ts",
+    "probe": "node core/probe-run.ts",
     "test": "node --test \"core/**/*.test.ts\" \"scripts/**/*.test.ts\" \"ui/src/**/*.test.ts\"",
     "lint": "eslint .",
     "format": "prettier --write \"core/**/*.ts\" \"scripts/**/*.ts\" \"ui/src/**/*.{ts,tsx}\" \"*.mjs\" \"*.json\"",

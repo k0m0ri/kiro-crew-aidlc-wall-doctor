@@ -531,7 +531,7 @@ function parseBaseline(v: unknown): Baseline | null {
   };
 }
 
-function parseModel(v: unknown): ModelDeclaration | null {
+export function parseModel(v: unknown): ModelDeclaration | null {
   if (!isObj(v) || !sameKeys(v, ["id", "version", "source"])) return null;
   if (v.source === "unknown")
     return v.id === "auto" && v.version === null
@@ -809,7 +809,7 @@ export function parseDeclarationRecord(v: unknown): DeclarationRecord | null {
 // ------------------------------------------------------------------ write
 
 /** Exclusive-create `file` (mode 0600), write and fsync; remove it again on a failed write. */
-function writeOnce(file: string, text: string, what: string): void {
+export function writeOnce(file: string, text: string, what: string): void {
   let fd: number;
   try {
     fd = openSync(file, "wx", 0o600);
@@ -833,7 +833,7 @@ function writeOnce(file: string, text: string, what: string): void {
   }
 }
 
-const serialise = (r: unknown) => `${JSON.stringify(r, null, 2)}\n`;
+export const serialise = (r: unknown) => `${JSON.stringify(r, null, 2)}\n`;
 
 // ----------------------------------------------------------------- freeze
 
@@ -1052,7 +1052,7 @@ export interface ObserveResult {
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The verified real path of `<parent>/<name>` when it exists, else undefined (never created). */
-function existingDir(
+export function existingDir(
   parent: string,
   name: string,
   pattern: RegExp,
@@ -1765,6 +1765,36 @@ function areasIfAny(
       )
     : undefined;
   return { homeReal, area, obsArea };
+}
+
+/**
+ * One frozen experiment of a project, read strictly (read-only: nothing is
+ * created), for the probe-task commands (core/probe.ts, Issue #51 S3a):
+ * undefined when the experiments area, the project directory or the freeze
+ * file does not exist; a message when the freeze file is not a valid record
+ * for it. An unsafe directory throws.
+ */
+export function loadFreeze(
+  home: string,
+  projectKey: string,
+  experimentId: string,
+): { projectDir: string; freeze: FreezeRecord } | string | undefined {
+  if (!PROJECT_KEY.test(projectKey) || !EXPERIMENT_ID.test(experimentId))
+    return undefined;
+  const areas = areasIfAny(home);
+  if (!areas) return undefined;
+  const dir = existingDir(
+    areas.area,
+    projectKey,
+    PROJECT_KEY,
+    "experiments project directory",
+  );
+  if (!dir) return undefined;
+  const name = `${experimentId}.json`;
+  const file = childPath(dir, name, FREEZE_FILE);
+  if (!exists(file)) return undefined;
+  const freeze = readFreeze(file, name, projectKey);
+  return typeof freeze === "string" ? freeze : { projectDir: dir, freeze };
 }
 
 /**

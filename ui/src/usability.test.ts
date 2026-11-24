@@ -174,7 +174,7 @@ test("no check-ins and no frozen rule: each says what brings them", () => {
   );
   assert.match(
     fn("CheckinHistory"),
-    /\{live \? \(\s*<LiveHarnessObservation rows=\{live\} \/>\s*\) : \([\s\S]*?\{NO_FREEZE_LINE\}/,
+    /\{live \? \(\s*<LiveHarnessObservation rows=\{live\} probes=\{probes\} \/>\s*\) : \([\s\S]*?\{NO_FREEZE_LINE\}/,
   );
   assert.match(
     NO_FREEZE_LINE,

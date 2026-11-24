@@ -120,6 +120,19 @@ export function listMain(
                 "; ",
               )}${x.superseded ? `; superseded at ${x.superseded.at} (rule file ${x.superseded.change})` : ""}, ${x.checkins} check-in(s) since freeze`,
         ),
+        ...l.probes.map(
+          (p) =>
+            `  probe task ${p.projectKey}/${p.experimentId}/${p.probeId} (not real work): ${
+              p.groups.length === 0
+                ? "no run scored"
+                : p.groups
+                    .map(
+                      (g) =>
+                        `harness ${g.harnessHash.slice(0, 12)} (${g.matches}): followed ${g.counts.followed}, not followed ${g.counts.notFollowed}, no opportunity ${g.counts.noOpportunity}, incomplete ${g.counts.incomplete}, invalid ${g.counts.invalid}`,
+                    )
+                    .join("; ")
+            }${p.pending ? `; run ${p.pending.runId} prepared, not scored` : ""}${p.stale ? "; stale" : ""}`,
+        ),
         ...(s.invalid + s.symlink + s.oversized + l.omitted > 0
           ? [
               `  skipped: invalid=${s.invalid}, symlink=${s.symlink}, oversized=${s.oversized}; older records not listed: ${l.omitted}`,

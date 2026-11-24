@@ -83,6 +83,7 @@ import {
   storageExperimentsStore,
   type ExperimentRow,
 } from "./experiments";
+import { probeBlocks, storageProbesStore, type ProbeBlock } from "./probes";
 import {
   afterRemoval,
   createBotWatch,
@@ -1306,6 +1307,7 @@ function useBotWatch(): { bot: BotWatch; state: BotWatchState } {
       ledger: storageLedgerStore(storageOrNull()),
       rules: storageRulesStore(storageOrNull()),
       experiments: storageExperimentsStore(storageOrNull()),
+      probes: storageProbesStore(storageOrNull()),
     }),
   );
   const state = useSyncExternalStore(bot.subscribe, bot.getState, bot.getState);
@@ -2343,7 +2345,14 @@ function RegisterOffer({
  * formatted from core's fields (experiments.ts). Measured only; no trend or
  * chart in these slices.
  */
-function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
+function LiveHarnessObservation({
+  rows,
+  probes,
+}: {
+  rows: ExperimentRow[];
+  /** The "Probe tasks (not real work)" sub-block per experiment row key (Issue 51, S3a). */
+  probes: Record<string, ProbeBlock>;
+}) {
   const line = { margin: 0 } as const;
   return (
     <div
@@ -2417,6 +2426,7 @@ function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
             {r.confoundsNote && <Muted>{r.confoundsNote}</Muted>}
           </div>
           {r.ignored && <Muted>{r.ignored}</Muted>}
+          {probes[r.key] && <ProbeTasks block={probes[r.key]!} />}
         </div>
       ))}
       <Muted>
@@ -2442,6 +2452,58 @@ function LiveHarnessObservation({ rows }: { rows: ExperimentRow[] }) {
 }
 
 /**
+ * The "Probe tasks (not real work)" sub-block of one experiment (Issue 51,
+ * S3a): inside the Harness observation (live) block after the confound
+ * list, never inside a segment row. Counts only, with their numbers; no
+ * rate, no chart. Every line is formatted from core's fields (probes.ts).
+ */
+function ProbeTasks({ block }: { block: ProbeBlock }) {
+  const line = { margin: 0 } as const;
+  return (
+    <div
+      data-testid="harness-observation-probe-tasks"
+      style={{
+        margin: "6px 0 0",
+        paddingLeft: 10,
+        borderLeft: `2px dashed ${BORDER}`,
+      }}
+    >
+      <p style={line}>
+        <strong>{block.title}</strong>
+      </p>
+      {block.rows.map((r) => (
+        <div key={r.key} style={{ margin: "2px 0 6px" }}>
+          <p style={line}>{r.head}</p>
+          <Muted>{r.reason}</Muted>
+          {r.notes.map((n) => (
+            <p key={n} style={line}>
+              {n}
+            </p>
+          ))}
+          {r.none && <p style={line}>{r.none}</p>}
+          {r.groups.map((g) => (
+            <div key={g.key} style={{ margin: "2px 0 2px 12px" }}>
+              {g.lines.map((l) => (
+                <p key={l} style={line}>
+                  {l}
+                </p>
+              ))}
+            </div>
+          ))}
+          {r.disagreement && (
+            <p style={line} data-testid="probe-task-disagreement">
+              <strong>{r.disagreement}</strong>
+            </p>
+          )}
+          {r.ignored && <Muted>{r.ignored}</Muted>}
+        </div>
+      ))}
+      <Muted>{block.closing}</Muted>
+    </div>
+  );
+}
+
+/**
  * A project's Bot check-ins in the ledger (date + verdict), each selectable
  * read-only, under the project's rules line (Issue 121) when the adopted
  * listing had an observation for it.
@@ -2450,6 +2512,7 @@ function CheckinHistory({
   history,
   rules,
   live,
+  probes,
   currentId,
   onSelect,
 }: {
@@ -2457,6 +2520,8 @@ function CheckinHistory({
   rules?: RulesObservation;
   /** The project's "Harness observation (live)" rows (Issue 51), or null. */
   live: ExperimentRow[] | null;
+  /** The probe-task sub-blocks of the project's experiments (Issue 51, S3a). */
+  probes: Record<string, ProbeBlock>;
   currentId?: string;
   onSelect: (id: string) => void;
 }) {
@@ -2473,7 +2538,7 @@ function CheckinHistory({
         </p>
       )}
       {live ? (
-        <LiveHarnessObservation rows={live} />
+        <LiveHarnessObservation rows={live} probes={probes} />
       ) : (
         <Muted testId="harness-observation-none" style={{ margin: "0 0 8px" }}>
           {NO_FREEZE_LINE}
@@ -4285,6 +4350,7 @@ function CheckinView({
   history,
   rules,
   live,
+  probes,
   lt,
   onSelect,
 }: {
@@ -4292,6 +4358,7 @@ function CheckinView({
   history: CheckinEntry[];
   rules?: RulesObservation;
   live: ExperimentRow[] | null;
+  probes: Record<string, ProbeBlock>;
   lt: LiveProps;
   onSelect: (id: string) => void;
 }) {
@@ -4314,6 +4381,7 @@ function CheckinView({
         history={history}
         rules={rules}
         live={live}
+        probes={probes}
         currentId={entry.id}
         onSelect={onSelect}
       />
@@ -4376,6 +4444,7 @@ function RecordedImportView({
         history={history}
         rules={rulesOf(bp.state.rules, key)}
         live={liveObservationRows(bp.state.experiments, key)}
+        probes={probeBlocks(bp.state.probes, bp.state.experiments, key)}
         onSelect={onSelect}
       />
       <LiveDiagnosisHero v={v} lt={lt} />
@@ -4541,6 +4610,11 @@ export default function WallDoctor() {
             history={sel.history}
             rules={rulesOf(bw.state.rules, sel.entry.projectKey)}
             live={liveObservationRows(
+              bw.state.experiments,
+              sel.entry.projectKey,
+            )}
+            probes={probeBlocks(
+              bw.state.probes,
               bw.state.experiments,
               sel.entry.projectKey,
             )}

@@ -67,6 +67,8 @@ import {
 } from "./rules-manifest.ts";
 import type { RulesManifest, RulesObservation } from "./rules-manifest.ts";
 import { listExperiments, observeExperiments } from "./experiment.ts";
+import { listProbes } from "./probe.ts";
+import type { ProbeEntry } from "./probe.ts";
 import type {
   CheckinChain,
   ExperimentObservation,
@@ -467,6 +469,13 @@ export interface CheckinList {
    * rules observation) add the rule-file events and the supersede.
    */
   experiments: ExperimentObservation[];
+  /**
+   * One entry per probe-task definition (Issue #51, S3a), derived in core
+   * from the probe-task records and the experiments above, with each run's
+   * outcome. A separate array: probe tasks never enter an experiment entry
+   * or its verdict.
+   */
+  probes: ProbeEntry[];
 }
 
 /** The verified inbox real path, or undefined when the home or the inbox does not exist. */
@@ -506,7 +515,8 @@ export function listCheckins(
   const maxHistory = opts.maxRulesHistory ?? MAX_RULES_HISTORY;
   const skipped: CheckinSkips = { invalid: 0, symlink: 0, oversized: 0 };
   const inbox = inboxIfAny(home);
-  if (!inbox)
+  if (!inbox) {
+    const experiments = listExperiments({ home });
     return {
       area: checkinsDir(home),
       exists: false,
@@ -514,8 +524,10 @@ export function listCheckins(
       skipped,
       omitted: 0,
       rules: [],
-      experiments: listExperiments({ home }),
+      experiments,
+      probes: listProbes({ home, experiments }),
     };
+  }
   const entries: CheckinRecord[] = [];
   const rules: RulesObservation[] = [];
   // Each project's records as read for the rules observation, for the
@@ -590,6 +602,7 @@ export function listCheckins(
     if (o) rules.push(o);
     chains.set(d.name, { records: chain, truncated });
   }
+  const experiments = listExperiments({ home, checkins: chains });
   return {
     area: inbox,
     exists: true,
@@ -597,7 +610,8 @@ export function listCheckins(
     skipped,
     omitted,
     rules,
-    experiments: listExperiments({ home, checkins: chains }),
+    experiments,
+    probes: listProbes({ home, experiments }),
   };
 }
 
