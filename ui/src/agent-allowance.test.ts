@@ -166,48 +166,88 @@ test("shell still needs a human approval and no tool was added", () => {
   assert.deepEqual(agent.allowedTools, ["read", "grep", "glob"]);
 });
 
-// Issue #51: `npm run freeze-rule` (S1) and `npm run declare-change` (S2:
-// declared-unrelated marks and model-change declarations) are owner-run from
-// a terminal. They must not become page-approvable or Bot-runnable: the
-// agent's prompt does not list them, no UI source emits or names them, no
-// agent config names them, and no pinned request kind approves them.
-const OWNER_ONLY: [script: string, entry: RegExp, sample: string][] = [
+// Issue #51: `npm run freeze-rule` (S1), `npm run declare-change` (S2:
+// declared-unrelated marks and model-change declarations), `npm run
+// define-probe` and `npm run probe -- prepare|score|abandon` (S3a: probe
+// tasks) are owner-run from a terminal. They must not become
+// page-approvable or Bot-runnable: the agent's prompt does not list them, no
+// UI source emits or names them, no agent config names them (the Bot's
+// abilities are agents from agents/), and no pinned request kind approves
+// them. `mentions` finds the script as a command: "probe" alone is an
+// ordinary word (gateway.ts probe(), probes.ts), so it is matched as `run
+// probe`, `probe --`, a probe subcommand or a `script: "probe"` table entry.
+const PROBE_COMMAND =
+  /\brun probe\b|\bprobe --|\bprobe (?:prepare|score|abandon)\b|script: "probe"/;
+const OWNER_ONLY: [
+  script: string,
+  entry: RegExp,
+  sample: string,
+  mentions: RegExp,
+][] = [
   [
     "freeze-rule",
     /^node core\/freeze-rule-run\.ts$/,
     "/Users/u/p --id x --rule-file CLAUDE.md --rule-text t --reason r --preset output-via-report",
+    /freeze-rule/,
   ],
   [
     "declare-change",
     /^node core\/declare-change-run\.ts$/,
     "unrelated /Users/u/p --id x --at 2026-12-07 --reason r",
+    /declare-change/,
   ],
   [
     "declare-change",
     /^node core\/declare-change-run\.ts$/,
     "model /Users/u/p --id x --model gpt-5 --reason r",
+    /declare-change/,
+  ],
+  [
+    "define-probe",
+    /^node core\/define-probe-run\.ts$/,
+    "/Users/u/p --id x --probe p1 --task t --reason r",
+    /define-probe/,
+  ],
+  [
+    "probe",
+    /^node core\/probe-run\.ts$/,
+    "prepare /Users/u/p --id x --probe p1 --copy-to /Users/u/.wall-doctor/copies/p-20261125-091500-ab12",
+    PROBE_COMMAND,
+  ],
+  [
+    "probe",
+    /^node core\/probe-run\.ts$/,
+    "score --run 20261125T091500123Z --session manual",
+    PROBE_COMMAND,
+  ],
+  [
+    "probe",
+    /^node core\/probe-run\.ts$/,
+    "abandon --run 20261125T091500123Z",
+    PROBE_COMMAND,
   ],
 ];
 
-for (const [script, entry, sample] of OWNER_ONLY)
+const agentConfigs = () =>
+  readdirSync(join(ROOT, "agents")).map(
+    (f) => [f, readFileSync(join(ROOT, "agents", f), "utf8")] as const,
+  );
+
+for (const [script, entry, sample, mentions] of OWNER_ONLY)
   test(`${script} stays owner-run: not allowed for the agent, never emitted or approved by the page (${sample.split(" ")[0]})`, () => {
     assert.match(pkg.scripts[script] ?? "", entry);
-    assert.ok(
-      !agent.prompt.includes(script),
-      `the agent prompt lists ${script}`,
-    );
+    assert.ok(!mentions.test(agent.prompt), `the agent prompt lists ${script}`);
     assert.ok(!allowedScripts.has(script));
-    for (const f of readdirSync(join(ROOT, "agents")))
-      assert.ok(
-        !readFileSync(join(ROOT, "agents", f), "utf8").includes(script),
-        `agents/${f} mentions ${script}`,
-      );
+    for (const [f, text] of agentConfigs())
+      assert.ok(!mentions.test(text), `agents/${f} mentions ${script}`);
     const sources = readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
       .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
       .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
     for (const [file, text] of sources)
-      assert.ok(!text.includes(script), `${file} mentions ${script}`);
+      assert.ok(!mentions.test(text), `${file} mentions ${script}`);
     const cmd = `npm --prefix ${APP} run ${script} -- ${sample}`;
+    // The matcher is not vacuous: it finds the command it guards.
+    assert.match(cmd, mentions);
     const requests: PinnedRequest[] = [
       { kind: "watch-list" },
       { kind: "list-checkins" },
@@ -228,3 +268,23 @@ for (const [script, entry, sample] of OWNER_ONLY)
         false,
       );
   });
+
+// Per agent (Issue #51, S3a): the app's agents are exactly the ones in
+// agents/, S3a adds none, and the diagnostician (the only agent the page
+// starts and the one the Bot is given) never names a probe-task command.
+test("the app ships only the diagnostician, and it names no probe-task command", () => {
+  const app = JSON.parse(readFileSync(join(ROOT, "app.json"), "utf8")) as {
+    agents: string[];
+  };
+  assert.deepEqual(app.agents, ["agents/diagnostician.json"]);
+  assert.deepEqual(
+    agentConfigs().map(([f]) => f),
+    ["diagnostician.json"],
+  );
+  assert.ok(!PROBE_COMMAND.test(agent.prompt));
+  assert.ok(!/define-probe/.test(agent.prompt));
+  assert.ok(
+    !/probe/i.test(agent.prompt),
+    "the diagnostician's prompt mentions probe tasks",
+  );
+});

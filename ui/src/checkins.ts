@@ -28,6 +28,7 @@ import {
   type RulesObservation,
 } from "./rules-manifest.ts";
 import { parseExperiments, type ExperimentObservation } from "./experiments.ts";
+import { parseProbes, type ProbeEntry } from "./probes.ts";
 
 /** Must match core/checkin.ts CHECKIN_SCHEMA / CHECKIN_SOURCE / CHECKIN_LIST_* and wall-doctor-home.ts CHECKINS_DIR_NAME. */
 export const CHECKIN_SCHEMA = "wall-doctor/checkin@1";
@@ -144,6 +145,8 @@ export interface CheckinList {
   rules: RulesObservation[];
   /** One entry per frozen experiment, judged in core (Issue #51); [] when the line has none (an older CLI). */
   experiments: ExperimentObservation[];
+  /** One entry per probe task, outcomes derived in core (Issue #51, S3a); [] when the line has none (an older CLI). */
+  probes: ProbeEntry[];
 }
 
 export type CheckinListLine =
@@ -164,8 +167,8 @@ const byNewest = (a: CheckinEntry, b: CheckinEntry) =>
 /**
  * Parse one listing line. The marker must start the line and the rest must be
  * one JSON object with the exact envelope (schema, nonce, an absolute
- * `.../checkins` area, counts, and optional `rules` and `experiments`
- * fields that must each validate strictly as a whole). A record that fails parseCheckinRecord is
+ * `.../checkins` area, counts, and optional `rules`, `experiments` and
+ * `probes` fields that must each validate strictly as a whole). A record that fails parseCheckinRecord is
  * dropped and counted; it never voids the other records.
  */
 export function parseCheckinListLine(line: string): CheckinListLine | null {
@@ -212,6 +215,9 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
       ? parseExperiments(j.experiments)
       : [];
     if (!experiments) return null;
+    // Probe tasks live outside the inbox too; their own array, never inside an experiment.
+    const probes = Object.hasOwn(j, "probes") ? parseProbes(j.probes) : [];
+    if (!probes) return null;
     const seen = new Map<string, CheckinEntry>();
     let dropped = 0;
     for (const raw of j.entries as unknown[]) {
@@ -235,6 +241,7 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
         dropped,
         rules,
         experiments,
+        probes,
       },
     };
   }

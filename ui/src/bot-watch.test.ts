@@ -14,6 +14,7 @@ import {
 import { DIAGNOSIS_SCHEMA, type LiveDiagnosis } from "./live-treatment.ts";
 import { memoryRulesStore } from "./rules-manifest.ts";
 import { memoryExperimentsStore } from "./experiments.ts";
+import { memoryProbesStore } from "./probes.ts";
 import {
   CHECKIN_LIST_SLOT_PREFIX,
   PINNED_DONE_REPLY,
@@ -1168,4 +1169,122 @@ test("experiments: Delete (dropProject) clears the project's experiments from th
   );
   assert.deepEqual(b.getState().experiments, [exp(OTHER_KEY, 3)]);
   assert.deepEqual(experiments.load(), [exp(OTHER_KEY, 3)]);
+});
+
+// --- Probe tasks (Issue #51, S3a) -------------------------------------------------------
+
+const probe = (projectKey: string, followed: number) => ({
+  projectKey,
+  experimentId: "exp-1",
+  probeId: "p1",
+  definedAt: "2026-11-03T00:00:00.000Z",
+  reason: "Does new output go through the reporter?",
+  task: {
+    text: "Add a count command that prints how many files the index holds.",
+    sha256: "b".repeat(64),
+  },
+  expect: { minNewOpportunities: 1 },
+  limits: { maxChangedFiles: 10, timeoutMinutes: 30 },
+  stale: false,
+  reusedFrom: [],
+  pending: null,
+  groups: [
+    {
+      harnessHash: "a".repeat(64),
+      matches: "freeze",
+      counts: {
+        followed,
+        notFollowed: 0,
+        noOpportunity: 0,
+        incomplete: 0,
+        invalid: 0,
+      },
+      runs: [
+        {
+          runId: "20261104T000000000Z",
+          scoredAt: "2026-11-04T01:00:00.000Z",
+          newOpportunities: 2,
+          newViolations: 0,
+          removedViolations: 0,
+          outcome: "followed",
+          reasons: [],
+          copyDir: "/home/u/.wall-doctor/copies/app-20261104-000000-ab12",
+          model: { id: "auto", version: null, source: "unknown" as const },
+          delivery: "workspace",
+          sessionState: "manual",
+        },
+      ],
+    },
+  ],
+  ignored: 0,
+});
+
+function botWithProbes() {
+  const h = harness();
+  const probes = memoryProbesStore();
+  const b = createBotWatch({
+    gateway: createGateway(h.api),
+    ledger: memoryLedgerStore(),
+    rules: memoryRulesStore(),
+    experiments: memoryExperimentsStore(),
+    probes,
+    now: tick,
+  });
+  return { h, b, probes };
+}
+
+const listingWithProbes =
+  (probes: ReturnType<typeof probe>[]) => (nonce: string) =>
+    checkinListLine(
+      {
+        area: INBOX,
+        exists: true,
+        entries: [record(KEY, IMPORT, "2026-11-23T00:01:00.000Z")] as never,
+        skipped: { invalid: 0, symlink: 0, oversized: 0 },
+        omitted: 0,
+        rules: [],
+        experiments: [],
+        probes: probes as never,
+      },
+      nonce,
+    );
+
+test("probe tasks: reattach reads their cache; each adopted listing replaces them wholesale and saves", async () => {
+  const { h, b, probes } = botWithProbes();
+  probes.save([probe(OTHER_KEY, 1)] as never);
+  b.reattach();
+  assert.deepEqual(b.getState().probes, [probe(OTHER_KEY, 1)]);
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    listingWithProbes([probe(KEY, 2), probe(OTHER_KEY, 3)]),
+  );
+  assert.deepEqual(b.getState().probes, [probe(KEY, 2), probe(OTHER_KEY, 3)]);
+  assert.deepEqual(probes.load(), [probe(KEY, 2), probe(OTHER_KEY, 3)]);
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    listingWithProbes([]),
+  );
+  assert.deepEqual(b.getState().probes, []);
+  assert.deepEqual(probes.load(), []);
+});
+
+test("probe tasks: Delete (dropProject) clears the project's probe tasks from the page and its cache", async () => {
+  const { h, b, probes } = botWithProbes();
+  probes.save([probe(KEY, 2), probe(OTHER_KEY, 3)] as never);
+  b.reattach();
+  await runThrough(
+    h,
+    b,
+    "remove",
+    () => b.remove(APP, IMPORT),
+    (nonce) => removeImportLine(removed(null), nonce),
+  );
+  assert.deepEqual(b.getState().probes, [probe(OTHER_KEY, 3)]);
+  assert.deepEqual(probes.load(), [probe(OTHER_KEY, 3)]);
 });
