@@ -833,6 +833,56 @@ export function experimentRow(e: ExperimentObservation): ExperimentRow {
 }
 
 /**
+ * "How to read this block" (Issue #139): one plain line per term the block
+ * uses, for someone who has never frozen a rule. Wording only; it names no
+ * owner command (the page never names them, agent-allowance.test.ts).
+ */
+export const HARNESS_OBSERVATION_TERMS: readonly {
+  term: string;
+  meaning: string;
+}[] = [
+  {
+    term: "Harness",
+    meaning:
+      "the files that steer the AI in this project (steering, CLAUDE.md / AGENTS.md, agents, hooks, settings, AI-DLC memory). Its hash changes whenever one of them changes.",
+  },
+  {
+    term: "Frozen rule",
+    meaning:
+      "one rule the project owner registered for observation, together with a checker that counts how often code breaks it. The baseline is that count over the code as it was at the freeze.",
+  },
+  {
+    term: "Segment",
+    meaning:
+      "a stretch of check-ins under one harness (and one declared model). A harness change or a declared model change closes the open segment and opens the next one. Each segment gets its own verdict; verdicts are never added up across segments.",
+  },
+  {
+    term: "Verdict",
+    meaning:
+      "Working: the violation rate fell below the baseline's by at least the threshold set at the freeze. Not working: it did not fall. Undetermined: too few opportunities, a drop smaller than the threshold, or another named reason.",
+  },
+  {
+    term: "Superseded",
+    meaning:
+      "the rule's own file was edited or removed, so the observation of that rule ended. Observing the edited rule needs a new freeze.",
+  },
+  {
+    term: "Declared",
+    meaning:
+      "a statement by the project owner, not a measurement: a model change (the repository cannot show which model wrote the code) or a harness change marked unrelated, which then stays inside its segment.",
+  },
+  {
+    term: "Confound candidates",
+    meaning:
+      "the harness and rule-file changes seen since the freeze. Any of them, not only the frozen rule, may explain a change in the counts.",
+  },
+];
+
+/** Shown in a project's Bot check-in history when it has no frozen rule (Issue #139). */
+export const NO_FREEZE_LINE =
+  "Harness observation (live): no rule is frozen for this project in the Bot results this page has read. Freezing a rule is a step the project owner runs from a terminal on the Crew host (see docs/harness-observation-notes.md in the Wall Doctor repository). The weekly check-ins after it then measure the rule here.";
+
+/**
  * The rows of a project's "Harness observation (live)" block, or null when
  * the adopted listing has no experiment for it (the block is then absent).
  */

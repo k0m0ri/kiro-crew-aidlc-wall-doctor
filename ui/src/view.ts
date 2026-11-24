@@ -170,11 +170,77 @@ export function verdictSummary(a: Pick<AdoptionData, "counts">): string {
 
 export const REMEDIATION_VIEW: Record<
   AdoptionBarrier["remediation"],
-  { label: string; tone: Tone }
+  { label: string; tone: Tone; meaning: string }
 > = {
-  auto: { label: "auto-fixable", tone: "green" },
-  human: { label: "needs human judgment", tone: "yellow" },
+  auto: {
+    label: "auto-fixable",
+    tone: "green",
+    meaning:
+      "A Wall Doctor treatment can remove this barrier: only after you approve it, and only in a copy of the project.",
+  },
+  human: {
+    label: "needs human judgment",
+    tone: "yellow",
+    meaning:
+      "No treatment removes this barrier: a person has to decide or fix it in the project.",
+  },
 };
+
+// --- Wording that explains a label where it first appears (Issue #139) ------
+
+/** Hover text of the "target-specific unconfirmed" pill. */
+export const UNCONFIRMED_TARGET_MEANING =
+  "Wall Doctor could not check this inside the repository. Confirm it by hand; until then it counts against the verdict.";
+
+/**
+ * The verdict and Construction readiness are separate: the verdict is about
+ * adopting AI-DLC, while build and test only matter later, in AI-DLC's
+ * Construction phase (core/adoption.ts deriveConstruction).
+ */
+export const CONSTRUCTION_NOTE =
+  "The verdict covers adopting AI-DLC only. Whether the project builds and its tests pass matters later, in AI-DLC's Construction phase, and is not part of the verdict.";
+
+/** Where an asset lands on the AI-DLC side (core/inventory.ts Receptacle). */
+export const RECEPTACLE_MEANING: Record<string, string> = {
+  "as-is": "used by AI-DLC unchanged",
+  plugin: "rebuilt as part of an AI-DLC plugin",
+  memory: "rewritten as rules in the AI-DLC memory layer",
+  kb: "kept in the knowledge base for reference only, binding nothing",
+  none: "no place in AI-DLC",
+};
+
+/** How far an asset is from landing (core/inventory.ts AssetState). */
+export const ASSET_STATE_MEANING: Record<string, string> = {
+  ready: "can land now",
+  "fixable-auto": "lands after a fix a Wall Doctor treatment can make",
+  "fixable-human": "lands after a person decides or rewrites it",
+  unconfirmed: "could not be read or interpreted",
+};
+
+const DECIDED_KIND: Record<string, string> = {
+  "dry-run": "dry run",
+  apply: "treatment",
+};
+
+/**
+ * What the Live panel says while no approval is waiting: after a rejection,
+ * after a measured result, or while the agent works (it may also have stopped
+ * or declined, which the page cannot see).
+ */
+export function pendingIdleHint(
+  s: Pick<LiveState, "decisions" | "live" | "slot">,
+): string {
+  const last = s.decisions.at(-1);
+  if (last?.decision === "rejected")
+    return `You rejected the ${DECIDED_KIND[last.kind] ?? "command"}: it did not run and nothing was applied. If the agent asks for anything else it appears here; to try again, Discard the live result and start a new session.`;
+  if (s.live)
+    return "Nothing is waiting. The measured result of the treatment you approved is shown below.";
+  return `Nothing is waiting for you right now; the agent may still be working. If nothing new appears, read its reply in the Crew chat${s.slot ? ` (session ${s.slot})` : ""}: it may have stopped or declined. Discard the live result to start over.`;
+}
+
+/** The next step when the Kiro Crew Gateway is not connected. */
+export const GATEWAY_NEXT_STEP =
+  "To run a live session, open this dashboard in Kiro Crew with the Gateway running. The recorded results in the pulldown work without it.";
 
 /** Evidence behind one barrier, taken from the findings detail. */
 export function evidenceFor(
