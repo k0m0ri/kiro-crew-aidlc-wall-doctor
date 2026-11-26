@@ -4,7 +4,7 @@
 
 > **このプロジェクトは AI-DLC v2 を導入すべきか。導入する前に何をしなければならないか。** Wall Doctor は既存プロジェクトのハーネス（Kiro SDD の spec、独自 steering、カスタムエージェント）を読み取り、導入障壁を測り、障壁そのものから導入可否を導き、資産ごとに次のアクションを示します。
 
-Kiro Crew アプリ。Kiroween 2026 応募作品（カテゴリ: Resurrection）。蘇生する対象はプロジェクトではなく、時代遅れになった開発ハーネスです。AI-DLC v2（[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)）へ進化させることで蘇らせます。
+Kiro Crew アプリ。Kiroween 2026 応募作品（カテゴリ: Resurrection）。蘇生する対象はプロジェクトではなく、時代遅れになった開発ハーネスです。AI-DLC v2（[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)）へ進化させることで蘇らせます。例は `dead-link-cli` です。その steering は Node 16・CommonJS・Jest のままで、コードは Node ≥20・ESM・Vitest に移っていました。エージェントに嘘をつくハーネスは、死んだハーネスです。Wall Doctor はその食い違いを測り、コピーの中で治療し、コピーで build と test を確かめ、両方が exit 0 のときだけ `Revival verified` と報告します。
 
 診断は Kiro 専用ではありません。プロジェクトがすでに持っているハーネス（Kiro の steering と spec、ルート直下の CLAUDE.md または AGENTS.md、カスタムエージェント）をそのまま読み取り、Claude Code の資産も棚卸しして分類します。AI-DLC v2 は、判定の基準となる導入先です。
 
@@ -37,13 +37,17 @@ npm run treat -- <targetRepoPath> --copy-to <dir> [--approve t1,t2] [--out <repo
 2. **導入可否の判定** — スコアではなく、障壁の種類から導きます: 導入可能 / 条件付き可能 / まだ無理 / 判定不能。既存資産はそれぞれ分類され（そのまま載る / 変換すれば載る / memory層へ移す / KBへ退避（参照のみ） / 手作業 / 破棄）、次のアクションが付きます。旧来の 5 軸スコアも引き続き計算しますが、参考セクションとしてのみ表示します。
 3. **治療** — 決定的な障壁除去の処置 2 種のみ: `fix-rename-miss`（`tsc` を壊す中途半端なリネームを修正）と `rewrite-steering-tech`（リポジトリから実測した事実で `.kiro/steering/tech.md` を書き換え、既存のルール行は保持）。承認が必須で、適用はコピーに対してのみ。
 4. **実測検証** — 治療後のコピーの中で build / test / 再診断 / 再評価を実行し、Before/After を並べて表示します。示すのは投影値ではなく、実測した障壁の変化です。レポートは `Revival verified` か `Revival NOT verified` で終わります（build と test がともに exit 0 の場合のみ verified）。
-5. **Crew ダッシュボード** — **Recorded result** のプルダウン 1 つに 3 つのグループがあります: 下記の組み込みデータセット、診断を取り込んだインポート済みプロジェクト、**Bot check-ins**。データセットの画面は、何が導入を止めるか、各資産がどうなるか、何を試せるか、効いたかに答え、その後に旧来のスコアを参考セクションとして表示します。その下の **Harness observation (recorded experiment)** セクションは、記録済みの実験を 1 件表示します。おもちゃのプロジェクトのハーネスに固定したルール、その後に生成されたコードを決定的なチェッカーで測った結果、記録された判定で、判定は記録のまま表示し、ここで再計算はしません。**Copy as Markdown** と **Download .md** で、データセットの画面またはライブエントリを書き出せます。ヘッダーには **Standard / Halloween** のテーマ切り替えがあり、既定は Halloween（「Witch Purple」）テーマです。Halloween はホストのライト／ダークにかかわらずページ全体を独自の濃い紫の面で描き、状態を表す色（semantic colours）は意味を保ったまま（緑・琥珀・赤・青・灰）暗い面用の色になります。
+5. **Crew ダッシュボード** — **Recorded result** のプルダウン 1 つに 3 つのグループがあります: 下記の組み込みデータセット、診断を取り込んだインポート済みプロジェクト、**Bot check-ins**。データセットの画面は、何が導入を止めるか、各資産がどうなるか、何を試せるか、効いたかに答え、その後に旧来のスコアを参考セクションとして表示します。その下の **Harness observation (recorded experiment)** セクションは、記録済みの実験を 1 件表示します。おもちゃのプロジェクトのハーネスに固定したルール、その後に生成されたコードを決定的なチェッカーで測った結果、記録された判定で、判定は記録のまま表示し、ここで再計算はしません。**Copy as Markdown** と **Download .md** で、データセットの画面またはライブエントリを書き出せます。ヘッダーには **Standard / Halloween** のテーマ切り替えがあります（[テーマ](#テーマ) 参照）。
 6. **ライブセッションとリポジトリのインポート** — **Live session** パネルは Kiro Crew Gateway 経由で wall-doctor diagnostician が実行するセッションを開始し、その診断をライブエントリとして表示し、セッションの承認をパネル上で判断します。リポジトリは URL からインポートできます。Wall Doctor のインポート領域へのシャロークローンで、クローンは読み取るだけです。インポート済みプロジェクトの診断を取り込むと、記録済みの結果としてプルダウンに加わります。インポート済みプロジェクトは確認の手順を経てページから削除（Delete）できます。Delete は Crew ホスト上のクローン、Bot のチェックイン記録、Bot の見守り登録を削除し、ダッシュボード上の項目も削除します。元のリポジトリには触れません。
 7. **Bot の見守り** — インポート済みプロジェクトの診断を取り込んだ後、ページが **Register for Bot watch** を提示します。見守り対象のプロジェクトには wall-doctor Bot が週次で読み取り専用のチェックインを行い、Crew ホスト上のチェックイン受け箱にプロジェクトごとに 1 件の記録を書きます。**Check for Bot results** は受け箱を一覧してダッシュボードの台帳に記録を加え、記録は **Bot check-ins** の下に、プロジェクトごとの履歴（日付と判定。どれも読み取り専用で開く）とともに表示されます。履歴の上には「Rules since observation start」の行があり、観察開始（ルールファイルを記録した最初のチェックイン）以降にチェックイン間で追加・変更・削除された steering、`CLAUDE.md`、`AGENTS.md` のファイルを、その変化を最初に示したチェックインとともに挙げます。示すのは差分だけで、ルールの良し悪しは判断しません。インポート済みプロジェクトはそれぞれ見守りから外し（オプトアウト）、また戻せます。
 
 ライブセッションが実行するシェルコマンドは、すべて人間の承認を待ちます。ページが Approve を出すのは、ページ自身が依頼した固定の Wall Doctor コマンドだけです: treat のドライランと適用、`import-repo`、`list-imports`、`list-checkins`、`watch list`、`watch add`、`watch set`、`remove-import`。依頼は固定コマンドと引数単位で一致しなければならず（チェックアウトのディレクトリ、パス、治療 id、実行ごとの nonce）、それ以外は却下しかできません。`record-checkin`（Bot 自身のコマンド）と `watch remove`（ホストの CLI のみ）は、ページからは決して承認できません。
 
 判定はすべて**暫定（provisional）**です。AI-DLC 2.11.4 を基準、導入先ハーネスを kiro とした静的評価です。診断のために対象のコード・build・test は実行せず、AI-DLC 自体も走らせていません（治療ステップでは、使い捨てのコピーの中に限り、スクリプト無効のインストール・build・test を実行します）。
+
+### テーマ
+
+既定は Halloween（「Witch Purple」）テーマです。ホストのライト／ダークにかかわらずページ全体を独自の濃い紫の面で描き、状態を表す色（semantic colours）は意味を保ったまま（緑・琥珀・赤・青・灰）暗い面用の色になります。ヘッダーの切り替えで Standard テーマにもできます。
 
 ## データセット
 
@@ -61,9 +65,10 @@ Third-party dataset A と B は第三者の実在の Kiro プロジェクトで�
 
 ## 実測結果
 
-- **`dead-link-cli` での治療（記録済み）:** コピーの中で治療 t1 + t2 を適用した後、C2 障壁は 3 → 0、C3 障壁は 1 → 0（合計 4 → 0）になり、build と test が通りました: **Revival verified**。
+- **`dead-link-cli` での治療（記録済み）:** コピーの中で治療 t1 + t2 を適用した後、C2 障壁は 3 → 0、C3 障壁は 1 → 0（合計 4 → 0）になり、build と test が通りました: **Revival verified**。One of the four barriers was a human-decision item (C3: a dangling path reference in .kiro/steering/tech.md). It no longer registers because the treatment rewrote the file that held the line; whether the reference now points to the right place is unverified.
 - **`dead-memo-cli` での治療（記録済み）:** 治療後のコピーの再診断では障壁は除去されていましたが、build と test がともに exit 0 にはならなかったため、結果は **Revival NOT verified** です。丸めずにそのまま報告しています。
 - **実機でのライブセッション（Kiro Crew 0.13.0、2026-11-22）:** パネルだけで完結する一連の実行が通りました。パネルで diagnostician のドライランと治療 t1 を承認し、治療はコピーの中でだけ実行され、結果は実測のライブエントリとして記録され、患者リポジトリに変更がないことを確認しました。2 つ目のセッションのドライランはパネルで却下し、実行されませんでした。
+- **報告した所見の再検証:** 所見 152 件中 152 件（引用した根拠 481 件）を、記録したコミット時点の対象リポジトリと照合して再検証し、矛盾は 0 件でした。これは precision（報告したものが正しいか）の証拠で、recall ではありません。ツールが見逃したかもしれない障壁は、別途数え上げていません。再検証はメンテナ自身が行ったもので、独立した第三者によるものではありません。
 - **誤検知の対照:** 健全フィクスチャ（`fixtures/healthy-mini`）では最重大度の所見が出ず、判定は導入可能です。
 - **実在リポジトリの実行で見つかった採点の不具合:** 28 spec の実在リポジトリを評価したところ、同一チェックの所見が累積して 1 つの軸が 0 になりました。現在は軸内で同一チェックIDごとに減点に上限があります（[docs/harness-evaluation-notes.md](./docs/harness-evaluation-notes.md) 参照）。
 - **本リポジトリ自身の自己診断:** 2026-11-22、commit `1edebe9`（エンジン commit `14dbb02`）で `npm run evaluate -- . --json <リポジトリ外>/self.json` により実測。本リポジトリには spec が 1 つ（`.kiro/specs/harness-observation/`）あり、requirements・design・tasks が揃っているため、R1 は spec ドキュメントありと報告します。Wall Doctor 自身に対して要件の所見が 2 件発火します: R2（最重大度: その spec の `requirements.md` に例外/異常系・非機能・受け入れ条件の見出しがない）と R4（兆候: `tasks.md` のタスク 7 件中 7 件が未チェック）。R5 は比較する材料がありません（requirements と design に一致方式の記述がない）。どちらの所見も導入障壁には数えません。既存の spec は参照のみとして KB へ移るためです。導入可否は導入可能（暫定）、障壁 0 件（自動で直せるもの 0 / 人の作業が必要なもの 0）、対象固有の未確認 0 件、加えて判定に影響しない lint フックについてのツール側の未確認の注記が 2 件。参考としての旧来の軸スコアは、規約 100 / 要件 45 / ハーネス 100 / テスト基盤 100 / レビュー 100 です。この節を書き直した変更では、spec のタスク 7 件のチェックボックスも付けました（7 件とも実装済みでした）。その変更後のツリーで同じエンジンで再実行すると、R4 は全 7 タスク完了（情報）、要件のスコアは 60 になり、R2、判定、障壁の件数、未確認の件数は上記のままです。
@@ -80,11 +85,26 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 
 実機で確認済み（2026-11-23）: Bot のチェックイン結果のダッシュボードへの取り込みと、プロジェクトの Bot 見守りへの登録。実機で未確認: エージェントの許可コマンドを直した後の、Delete の連鎖削除（クローン、チェックイン記録、見守り登録）の再テスト。
 
+## Kiro の使い方
+
+要約です。詳細は英語版の [How Kiro was used](./README.md#how-kiro-was-used) を参照してください。
+
+- **Spec 駆動:** `.kiro/specs/harness-observation/`（requirements / design / tasks）。
+- **Steering:** `.kiro/steering/` の `product.md`、`tech.md`、`structure.md`、`development-rules.md`。
+- **Hook:** `.kiro/hooks/lint.json`（`PostToolUse` で `npm run lint`）。
+- **Kiro Crew App Kit:** `app.json` の agents（`diagnostician`）と skills（`diagnosis`）、Gateway の `sessionApproval`、ダッシュボード UI。
+- **Kiro Crew Bot:** `wall-doctor`。読み取り専用の週次チェックインで、自動承認はありません（[Crew アプリと Bot](#crew-アプリと-bot) 参照）。
+- **Kiro Web:** 変更はスマートフォンから Kiro Web セッションで作り、PR でレビューします（[開発方法](#開発方法) 参照）。
+
 ## 開発方法
 
 このプロジェクトはすべてスマートフォンだけで開発しています。Kiro Web セッションが変更を作り、メンテナがマージ前にすべての PR を生差分と照合してレビューします。PR を経ない変更はありません。
 
 全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、オフラインのスナップショット検証（`npm run verify:snapshot`: 絶対パスなし、生成データの整合、エンジンの鮮度）、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。PR では Claude Code による自動レビューも走ります。その指摘は手がかりとして扱い、対応する前に生差分と照合して確かめます。
+
+テスト（`npm test`）: 907 tests (905 pass, 2 skipped) at `e771b0c`。
+
+`verify:snapshot` が確かめるのは内部の整合性（絶対パスなし、生成データの一致、エンジンの鮮度）で、再計測ではありません。第三者データセットは名前とコミットを伏せているため、再計測はメンテナの手元のコピーからしかできません。
 
 依存ポリシー:
 
