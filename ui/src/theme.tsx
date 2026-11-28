@@ -333,6 +333,68 @@ const BODY_BATS = svgUrl(
   "0 0 106 46",
 );
 
+/**
+ * The melting title (Issue #135), Halloween only: a few static drips that hang
+ * from the baseline of the header title, in the title's own colour. The name's
+ * letters are not touched; the drips are an aria-hidden layer that starts at
+ * the baseline and only goes down. Each entry is [centre of the drip as a
+ * percentage of the name's width, length in em]. The centres sit under the
+ * feet and bowls of "AI-DLC Wall Doctor" (I, L, l, D, o), placed from the
+ * glyph boxes of Georgia and of a fallback font so that they land under the
+ * letters in either. Few and long on purpose: many short drips under single
+ * letters read as accents (C with a cedilla, L with a comma) and cost
+ * legibility.
+ */
+export const TITLE_DRIPS: readonly (readonly [
+  centre: number,
+  length: number,
+])[] = [
+  [9.2, 0.34],
+  [26.4, 0.24],
+  [57, 0.4],
+  [68.8, 0.22],
+  [91.9, 0.3],
+];
+/** The longest drip: the title box grows by this much, so no drip leaves it. */
+export const TITLE_DRIP_DEPTH = Math.max(...TITLE_DRIPS.map((d) => d[1]));
+
+/**
+ * Narrowest header (px) that shows the drips. The title (about 10em of name
+ * plus the 32px pumpkin, inside 24px of header padding each side) fits on one
+ * line here up to a 44px title font; the SDK title is far smaller.
+ */
+export const TITLE_MELT_MIN_HEADER = 560;
+
+/** Width of a drip (its flare at the baseline), in em. */
+const DRIP_WIDTH = 0.2;
+/**
+ * One drip in a 20 x 40 box: a flare that meets the baseline, a neck and a
+ * round bulb. Stretched to each drip's length.
+ */
+export const DRIP_PATH =
+  "M0 0H20C15 0 13.5 3 13.5 8V30.5A4.6 4.6 0 1 1 6.5 30.5V8C6.5 3 5 0 0 0Z";
+
+/**
+ * Drip layout. .wd-hw-melt is an empty, zero-size inline-block at the end of
+ * the name, so its top sits on the baseline; .wd-hw-drips takes that static
+ * top and spans the name's width (left/right against the positioned name).
+ * The drips follow the last line of the name, so they are left out (and the
+ * title box keeps its height) whenever the header is narrow enough for the
+ * title to wrap. That is a container query on the header, not a viewport
+ * query, so a narrow host panel in a wide window is covered too. The header is
+ * already relative and isolated; the query container adds no visual change.
+ */
+const TITLE_MELT_CSS = `
+${ON} .wd-header{container:wd-header / inline-size;}
+${ON} .wd-hw-title{padding-bottom:${TITLE_DRIP_DEPTH}em;}
+${ON} .wd-hw-name{position:relative;}
+${ON} .wd-hw-melt{display:inline-block;width:0;height:0;overflow:visible;vertical-align:baseline;}
+${ON} .wd-hw-drips{position:absolute;left:0;right:0;height:${TITLE_DRIP_DEPTH}em;pointer-events:none;}
+${ON} .wd-hw-drip{position:absolute;top:0;width:${DRIP_WIDTH}em;margin-left:-${DRIP_WIDTH / 2}em;}
+${ON} .wd-hw-drip>svg{display:block;width:100%;height:100%;}
+${TITLE_DRIPS.map(([c, len], i) => `${ON} .wd-hw-drip:nth-child(${i + 1}){left:${c}%;height:${len}em;}`).join("\n")}
+@container wd-header (max-width:${TITLE_MELT_MIN_HEADER - 1}px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`;
+
 export const THEME_CSS = `
 .wd-root .wd-theme{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px;color:var(--muted);}
 .wd-root .wd-theme-seg{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--border);border-radius:999px;background:var(--bg);}
@@ -367,6 +429,7 @@ ${ON} .wd-hw-title{display:inline-flex;align-items:center;gap:10px;
 ${ON} .wd-hw-pumpkin{display:inline-block;flex:none;width:32px;height:32px;color:${P.pumpkin};
   filter:drop-shadow(0 0 4px rgba(255,117,24,.85)) drop-shadow(0 0 12px rgba(255,117,24,.45));}
 ${ON} .wd-hw-pumpkin>svg{display:block;width:100%;height:100%;}
+${TITLE_MELT_CSS}
 
 ${ON} .wd-hw-decor{position:absolute;inset:0;z-index:0;pointer-events:none;}
 ${ON} .wd-hw-web{position:absolute;top:0;right:0;width:88px;height:88px;color:rgba(198,183,224,.42);}
@@ -436,12 +499,42 @@ function Pumpkin() {
   );
 }
 
-/** The header title in the Halloween theme: the pumpkin mark, then the name. */
+/**
+ * The drips under the title (TITLE_DRIPS): decoration only, no text, hidden
+ * from assistive technology. Static: no animation, no transition.
+ */
+function TitleDrips() {
+  return (
+    <span className="wd-hw-melt" aria-hidden="true">
+      <span className="wd-hw-drips">
+        {TITLE_DRIPS.map((_, i) => (
+          <span key={i} className="wd-hw-drip">
+            <svg
+              viewBox="0 0 20 40"
+              preserveAspectRatio="none"
+              focusable="false"
+            >
+              <path fill="currentColor" d={DRIP_PATH} />
+            </svg>
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The header title in the Halloween theme: the pumpkin mark, then the name
+ * with its drips. The name's text is exactly the children.
+ */
 export function HalloweenTitle({ children }: { children: string }) {
   return (
     <span className="wd-hw-title">
       <Pumpkin />
-      <span>{children}</span>
+      <span className="wd-hw-name">
+        {children}
+        <TitleDrips />
+      </span>
     </span>
   );
 }
