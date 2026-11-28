@@ -16195,6 +16195,7 @@ var al = `
 	[68.8, .22],
 	[91.9, .3]
 ], fl = Math.max(...dl.map((e) => e[1])), pl = .2, ml = "M0 0H20C15 0 13.5 3 13.5 8V30.5A4.6 4.6 0 1 1 6.5 30.5V8C6.5 3 5 0 0 0Z", hl = `
+${H} .wd-header{container:wd-header / inline-size;}
 ${H} .wd-hw-title{padding-bottom:${fl}em;}
 ${H} .wd-hw-name{position:relative;}
 ${H} .wd-hw-melt{display:inline-block;width:0;height:0;overflow:visible;vertical-align:baseline;}
@@ -16202,7 +16203,7 @@ ${H} .wd-hw-drips{position:absolute;left:0;right:0;height:${fl}em;pointer-events
 ${H} .wd-hw-drip{position:absolute;top:0;width:${pl}em;margin-left:-${pl / 2}em;}
 ${H} .wd-hw-drip>svg{display:block;width:100%;height:100%;}
 ${dl.map(([e, t], n) => `${H} .wd-hw-drip:nth-child(${n + 1}){left:${e}%;height:${t}em;}`).join("\n")}
-@media (max-width:760px){${H} .wd-hw-title{padding-bottom:0;}${H} .wd-hw-melt{display:none;}}`, gl = `
+@container wd-header (max-width:559px){${H} .wd-hw-title{padding-bottom:0;}${H} .wd-hw-melt{display:none;}}`, gl = `
 .wd-root .wd-theme{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px;color:var(--muted);}
 .wd-root .wd-theme-seg{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--border);border-radius:999px;background:var(--bg);}
 .wd-root .wd-theme-seg>button{appearance:none;border:0;margin:0;background:transparent;color:var(--muted);font:inherit;

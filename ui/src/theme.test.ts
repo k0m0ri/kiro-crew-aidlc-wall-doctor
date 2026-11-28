@@ -169,6 +169,7 @@ const palette = (await import(
   | "TITLE_DRIPS"
   | "TITLE_DRIP_DEPTH"
   | "DRIP_PATH"
+  | "TITLE_MELT_MIN_HEADER"
 >;
 const {
   HALLOWEEN_PALETTE,
@@ -178,6 +179,7 @@ const {
   TITLE_DRIPS,
   TITLE_DRIP_DEPTH,
   DRIP_PATH,
+  TITLE_MELT_MIN_HEADER,
 } = palette;
 const ON = '.wd-root[data-wd-theme="halloween"]';
 
@@ -329,7 +331,8 @@ test("Standard rules are unchanged and every other rule is scoped to Halloween",
   const starts = lines.filter((l) => /^[.@:]/.test(l) && !standard.includes(l));
   for (const l of starts)
     assert.ok(
-      l.startsWith(ON) || (l.startsWith("@media") && l.includes(`{${ON}`)),
+      l.startsWith(ON) ||
+        (/^@(media|container) /.test(l) && l.includes(`{${ON}`)),
       l,
     );
 });
@@ -399,7 +402,7 @@ test("melting title: the drips are present under Halloween only", () => {
   assert.ok(lines.length >= 6 + TITLE_DRIPS.length);
   for (const l of lines)
     assert.ok(
-      l.startsWith(ON) || (l.startsWith("@media") && l.includes(`{${ON}`)),
+      l.startsWith(ON) || (l.startsWith("@container") && l.includes(`{${ON}`)),
       l,
     );
   // One rule per drip, each placing it inside the name's width.
@@ -461,12 +464,22 @@ test("melting title: drips start at the baseline and stay inside the title box",
   assert.ok(ys.every((v) => v >= 0));
 });
 
-test("melting title: left out under 760px, with the title box back to its height", () => {
+test("melting title: left out when the header is narrow enough to wrap the title", () => {
+  // A container query on the header (Halloween only), not a viewport query,
+  // so a narrow host panel inside a wide window also drops the drips.
+  assert.ok(
+    THEME_CSS.includes(`${ON} .wd-header{container:wd-header / inline-size;}`),
+  );
   assert.ok(
     THEME_CSS.includes(
-      `@media (max-width:760px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`,
+      `@container wd-header (max-width:${TITLE_MELT_MIN_HEADER - 1}px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`,
     ),
   );
+  // Wide enough that the one-line title fits: ~10em name + pumpkin + padding
+  // at a 32px title font, well above the SDK's title size.
+  assert.ok(TITLE_MELT_MIN_HEADER >= 10 * 32 + 32 + 10 + 48);
+  // No viewport query decides the drips.
+  assert.doesNotMatch(THEME_CSS, /@media[^\n]*wd-hw-(melt|drip|title)/);
 });
 
 test("melting title: the name keeps its text, colour and font; the drips are aria-hidden decoration", () => {

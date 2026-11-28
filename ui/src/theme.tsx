@@ -358,6 +358,13 @@ export const TITLE_DRIPS: readonly (readonly [
 /** The longest drip: the title box grows by this much, so no drip leaves it. */
 export const TITLE_DRIP_DEPTH = Math.max(...TITLE_DRIPS.map((d) => d[1]));
 
+/**
+ * Narrowest header (px) that shows the drips. The title (about 10em of name
+ * plus the 32px pumpkin, inside 24px of header padding each side) fits on one
+ * line here up to a 44px title font; the SDK title is far smaller.
+ */
+export const TITLE_MELT_MIN_HEADER = 560;
+
 /** Width of a drip (its flare at the baseline), in em. */
 const DRIP_WIDTH = 0.2;
 /**
@@ -371,10 +378,14 @@ export const DRIP_PATH =
  * Drip layout. .wd-hw-melt is an empty, zero-size inline-block at the end of
  * the name, so its top sits on the baseline; .wd-hw-drips takes that static
  * top and spans the name's width (left/right against the positioned name).
- * Under 760px of viewport the drips are left out (and the title box keeps its
- * height), so a title that might wrap never gets drips in the wrong place.
+ * The drips follow the last line of the name, so they are left out (and the
+ * title box keeps its height) whenever the header is narrow enough for the
+ * title to wrap. That is a container query on the header, not a viewport
+ * query, so a narrow host panel in a wide window is covered too. The header is
+ * already relative and isolated; the query container adds no visual change.
  */
 const TITLE_MELT_CSS = `
+${ON} .wd-header{container:wd-header / inline-size;}
 ${ON} .wd-hw-title{padding-bottom:${TITLE_DRIP_DEPTH}em;}
 ${ON} .wd-hw-name{position:relative;}
 ${ON} .wd-hw-melt{display:inline-block;width:0;height:0;overflow:visible;vertical-align:baseline;}
@@ -382,7 +393,7 @@ ${ON} .wd-hw-drips{position:absolute;left:0;right:0;height:${TITLE_DRIP_DEPTH}em
 ${ON} .wd-hw-drip{position:absolute;top:0;width:${DRIP_WIDTH}em;margin-left:-${DRIP_WIDTH / 2}em;}
 ${ON} .wd-hw-drip>svg{display:block;width:100%;height:100%;}
 ${TITLE_DRIPS.map(([c, len], i) => `${ON} .wd-hw-drip:nth-child(${i + 1}){left:${c}%;height:${len}em;}`).join("\n")}
-@media (max-width:760px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`;
+@container wd-header (max-width:${TITLE_MELT_MIN_HEADER - 1}px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`;
 
 export const THEME_CSS = `
 .wd-root .wd-theme{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px;color:var(--muted);}
