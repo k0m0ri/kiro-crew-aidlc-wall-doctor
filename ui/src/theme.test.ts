@@ -162,10 +162,23 @@ const palette = (await import(
   `data:text/javascript,${encodeURIComponent(stripTypes(paletteSource()))}`
 )) as Pick<
   typeof Theme,
-  "HALLOWEEN_PALETTE" | "HALLOWEEN_TONES" | "HALLOWEEN_PAIRS" | "THEME_CSS"
+  | "HALLOWEEN_PALETTE"
+  | "HALLOWEEN_TONES"
+  | "HALLOWEEN_PAIRS"
+  | "THEME_CSS"
+  | "TITLE_DRIPS"
+  | "TITLE_DRIP_DEPTH"
+  | "DRIP_PATH"
 >;
-const { HALLOWEEN_PALETTE, HALLOWEEN_TONES, HALLOWEEN_PAIRS, THEME_CSS } =
-  palette;
+const {
+  HALLOWEEN_PALETTE,
+  HALLOWEEN_TONES,
+  HALLOWEEN_PAIRS,
+  THEME_CSS,
+  TITLE_DRIPS,
+  TITLE_DRIP_DEPTH,
+  DRIP_PATH,
+} = palette;
 const ON = '.wd-root[data-wd-theme="halloween"]';
 
 type Rgb = [number, number, number];
@@ -358,4 +371,132 @@ test("body motifs are a faint root background, only where the content column end
   assert.ok(alphas.length >= 3);
   for (const a of alphas) assert.ok(a <= 0.2, `alpha ${a}`);
   assert.doesNotMatch(svgs, /#[0-9A-Fa-f]{3,8}\b/);
+});
+
+// --- The melting title (Issue #135) -------------------------------------------------
+
+const THEME_SRC = readFileSync(new URL("./theme.tsx", import.meta.url), "utf8");
+const APP_SRC = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+
+/** The source of one top-level function in theme.tsx. */
+function fnSource(name: string): string {
+  const start = THEME_SRC.search(
+    new RegExp(`\\nfunction ${name}\\(|\\nexport function ${name}\\(`),
+  );
+  assert.ok(start >= 0, `theme.tsx has no function ${name}`);
+  const end = THEME_SRC.indexOf("\n}\n", start);
+  return THEME_SRC.slice(start, end + 2);
+}
+
+/** Every THEME_CSS line that names a melt class. */
+const meltLines = () =>
+  THEME_CSS.split("\n").filter((l) =>
+    /wd-hw-(melt|drips?|name)\b|wd-hw-title\{padding/.test(l),
+  );
+
+test("melting title: the drips are present under Halloween only", () => {
+  const lines = meltLines();
+  assert.ok(lines.length >= 6 + TITLE_DRIPS.length);
+  for (const l of lines)
+    assert.ok(
+      l.startsWith(ON) || (l.startsWith("@media") && l.includes(`{${ON}`)),
+      l,
+    );
+  // One rule per drip, each placing it inside the name's width.
+  for (const [i, [c, len]] of TITLE_DRIPS.entries()) {
+    assert.ok(
+      THEME_CSS.includes(
+        `${ON} .wd-hw-drip:nth-child(${i + 1}){left:${c}%;height:${len}em;}`,
+      ),
+      `drip ${i + 1}`,
+    );
+    assert.ok(c > 0 && c < 100 && len > 0);
+  }
+  // The title renders HalloweenTitle only when the Halloween theme is on.
+  assert.match(
+    APP_SRC,
+    /halloween \? \(\s*<HalloweenTitle>AI-DLC Wall Doctor<\/HalloweenTitle>\s*\) : \(\s*"AI-DLC Wall Doctor"\s*\)/,
+  );
+  assert.equal(APP_SRC.match(/<HalloweenTitle>/g)?.length, 1);
+  assert.equal(APP_SRC.match(/TitleDrips|wd-hw-drip|wd-hw-melt/g), null);
+});
+
+test("melting title: Standard gets no melt rule, the Standard title stays a plain string", () => {
+  const standard = THEME_CSS.split("\n").filter((l) =>
+    l.startsWith(".wd-root "),
+  );
+  for (const l of standard)
+    assert.doesNotMatch(l, /wd-hw-(title|name|melt|drip)/);
+  assert.match(APP_SRC, /\) : \(\s*"AI-DLC Wall Doctor"\s*\)/);
+});
+
+test("melting title: static, no animation or transition anywhere in the theme", () => {
+  assert.doesNotMatch(THEME_CSS, /animation|transition|@keyframes/);
+  assert.doesNotMatch(fnSource("TitleDrips"), /animat|transition|<animate/i);
+});
+
+test("melting title: drips start at the baseline and stay inside the title box", () => {
+  // The marker is an empty zero-size inline-block on the baseline; the drips
+  // take its static top (no top offset on the layer) and only go down.
+  assert.ok(
+    THEME_CSS.includes(
+      `${ON} .wd-hw-melt{display:inline-block;width:0;height:0;overflow:visible;vertical-align:baseline;}`,
+    ),
+  );
+  const layer = THEME_CSS.match(/\.wd-hw-drips\{([^}]*)\}/);
+  assert.ok(layer);
+  assert.doesNotMatch(layer[1], /(^|;)(top|bottom|transform):/);
+  assert.match(THEME_CSS, /\.wd-hw-drip\{position:absolute;top:0;/);
+  // The title box grows by the longest drip, so no drip reaches the line below.
+  assert.equal(TITLE_DRIP_DEPTH, Math.max(...TITLE_DRIPS.map((d) => d[1])));
+  assert.ok(
+    THEME_CSS.includes(
+      `${ON} .wd-hw-title{padding-bottom:${TITLE_DRIP_DEPTH}em;}`,
+    ),
+  );
+  assert.ok(TITLE_DRIP_DEPTH <= 0.4, `depth ${TITLE_DRIP_DEPTH}em`);
+  // The drip shape starts on y=0 (the baseline) and never goes above it.
+  const ys = [...DRIP_PATH.matchAll(/-?\d+(\.\d+)?/g)].map((m) => Number(m[0]));
+  assert.ok(DRIP_PATH.startsWith("M0 0H20"));
+  assert.ok(ys.every((v) => v >= 0));
+});
+
+test("melting title: left out under 760px, with the title box back to its height", () => {
+  assert.ok(
+    THEME_CSS.includes(
+      `@media (max-width:760px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`,
+    ),
+  );
+});
+
+test("melting title: the name keeps its text, colour and font; the drips are aria-hidden decoration", () => {
+  const title = fnSource("HalloweenTitle");
+  // The name is exactly the children; the drips follow inside the same span.
+  assert.match(
+    title,
+    /<span className="wd-hw-name">\s*\{children\}\s*<TitleDrips \/>\s*<\/span>/,
+  );
+  const drips = fnSource("TitleDrips");
+  assert.match(
+    drips,
+    /^\s*function TitleDrips\(\) \{\s*return \(\s*<span className="wd-hw-melt" aria-hidden="true">/,
+  );
+  // No text in the drips: apart from the one map over TITLE_DRIPS, there is
+  // only whitespace between the tags.
+  const jsx = drips
+    .slice(drips.indexOf("<span"), drips.lastIndexOf("</span>"))
+    .replace("{TITLE_DRIPS.map((_, i) => (", "")
+    .replace("))}", "");
+  for (const between of jsx.split(/<[^>]*>/))
+    assert.match(between, /^\s*$/, JSON.stringify(between));
+  // Same colour as the title text: drips paint currentColor, and no melt rule
+  // sets a colour, font, size, spacing or transform on the name.
+  assert.match(drips, /fill="currentColor"/);
+  for (const l of meltLines())
+    assert.doesNotMatch(
+      l,
+      /(^|[{;])(color|font[a-z-]*|letter-spacing|transform|filter|text-[a-z-]+|opacity):/,
+      l,
+    );
+  assert.ok(THEME_CSS.includes(`${ON} .wd-hw-name{position:relative;}`));
 });
