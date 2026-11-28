@@ -168,7 +168,7 @@ export function checkH1(repo: Repo): Finding[] {
           note:
             d.parse.status === "unreadable"
               ? "対象固有: ファイルを読めない"
-              : "ツール側: このツールが解釈しない YAML の記法（欠陥とは判定しない）",
+              : "ツール側: このツールでは parse できるかを判定できない（欠陥とは判定しない）",
         };
       }),
       detail,

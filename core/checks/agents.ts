@@ -60,6 +60,8 @@ export interface AgentDefinition {
   /** In a subdirectory of .kiro/agents (not at its top level). */
   nested: boolean;
   parse: AgentParse;
+  /** Agent definitions whose `prompt` points at this file (empty: not referenced). */
+  promptOf: string[];
 }
 
 /** A Markdown file under .kiro/agents that is not a definition. */
@@ -117,6 +119,14 @@ function parseDefinition(
   const text = repo.read(path);
   if (text === undefined)
     return { status: "unreadable", error: "ファイルを読めない" };
+  if (format === "markdown" && !hasFrontmatterFence(text))
+    // Only reachable for a Markdown file app.json declares: the manifest
+    // reference documents agent JSON files only.
+    return {
+      status: "unsupported",
+      error:
+        "Crew app の agents に front matter の無い Markdown が宣言されている（マニフェストの記載は agent JSON だけで、Crew の扱いは未確認）",
+    };
   if (format === "json") {
     const r = parseJson(text);
     return r.ok
@@ -129,8 +139,7 @@ function parseDefinition(
     return { status: "broken", error: fm.reason, line: fm.line };
   if (fm.kind === "unsupported")
     return { status: "unsupported", error: fm.reason, line: fm.line };
-  // Discovery only takes Markdown with a fence; kept total for safety.
-  return { status: "broken", error: "front matter が無い", line: 1 };
+  return { status: "unsupported", error: "front matter を読めない" };
 }
 
 /** `file://` prompt target of a JSON agent, as a repo-relative path (undefined if none / absolute). */
@@ -156,14 +165,24 @@ function manifestEntry(
       reason:
         "絶対パス（Crew はインストール時に app root の外を指すパスを拒否する）",
     };
-  const segs = e.replace(/\\/g, "/").split("/");
-  if (segs.includes(".."))
+  // `..` is refused on either separator (conservative); the path itself is
+  // kept as written, so a backslash is never turned into a directory.
+  if (e.split(/[\\/]/).includes(".."))
     return {
       reason:
         "`..` を含むパス（Crew はインストール時に app root の外を指すパスを拒否する）",
     };
-  const path = posix.normalize(segs.join("/")).replace(/^\.\//, "");
-  if (!repo.exists(path)) return { reason: "宣言されたファイルが存在しない" };
+  const path = posix.normalize(e).replace(/^\.\//, "");
+  if (!repo.exists(path)) {
+    const out = repo
+      .outsideLinks()
+      .some((l) => path === l || path.startsWith(`${l}/`));
+    return {
+      reason: out
+        ? "リポジトリの外を指すリンク（読まない）"
+        : "宣言されたファイルが存在しない",
+    };
+  }
   if (!repo.isFile(path)) return { reason: "通常のファイルではない" };
   return { path };
 }
@@ -217,6 +236,7 @@ export function discoverAgents(repo: Repo): AgentDiscovery {
       sources: [source],
       nested: path.startsWith(`${AGENTS_DIR}/`) && !isTopLevel(path),
       parse: parseDefinition(repo, path, format),
+      promptOf: [],
     });
   };
   const markdown: string[] = [];
@@ -242,12 +262,13 @@ export function discoverAgents(repo: Repo): AgentDiscovery {
     const t = promptTarget(d.path, d.parse.value);
     if (t !== undefined) prompts.set(t, [...(prompts.get(t) ?? []), d.path]);
   }
+  for (const d of definitions) d.promptOf = prompts.get(d.path) ?? [];
   return {
     definitions,
-    sideFiles: markdown.map((path) => ({
-      path,
-      promptOf: prompts.get(path) ?? [],
-    })),
+    // A Markdown file app.json declares is a definition, not a side file.
+    sideFiles: markdown
+      .filter((path) => !byPath.has(path))
+      .map((path) => ({ path, promptOf: prompts.get(path) ?? [] })),
     manifest,
     claudeAgents: repo.walk(CLAUDE_AGENTS_DIR).filter((p) => p.endsWith(".md")),
   };

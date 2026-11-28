@@ -643,8 +643,8 @@ export const TOOL_CREW_AGENT =
   "Crew が app の agent JSON をどこに登録し、Kiro CLI V3 の profile 規則（自動アップグレードを含む）をどう適用するかは公式文書で未確認";
 export const TOOL_PLAIN_MD_AGENT =
   "front matter の無い .kiro/agents の .md を Kiro がエージェント定義として読み込むかは公式文書に記載が無い（front matter + 本文の形だけを定義として扱った）";
-export const TOOL_UNSUPPORTED_YAML =
-  "Markdown エージェントの front matter に、このツールが解釈しない YAML の記法がある（parse できるかを確認できない）";
+export const TOOL_UNSUPPORTED_AGENT =
+  "このツールでは parse できるかを判定できないエージェント定義がある（front matter がこのツールの解釈しない YAML の記法を使う、または Crew が扱いを定めていない形式）";
 
 const AGENT_UNUSED =
   "AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する";
@@ -678,6 +678,10 @@ function agentAsset(
   if (d.format === "markdown")
     where.push("Markdown 形式（front matter が設定、本文が system prompt）");
   if (d.nested) where.push(".kiro/agents のサブディレクトリにある定義");
+  if (d.promptOf.length > 0)
+    where.push(
+      `エージェント定義 ${d.promptOf.join(", ")} の prompt（file://）としても参照される（front matter があるため定義としても扱った）`,
+    );
   const tool = [
     ...(d.nested ? [TOOL_NESTED_AGENT] : []),
     ...(crew ? [TOOL_CREW_AGENT] : []),
@@ -708,11 +712,11 @@ function agentAsset(
       ...base,
       receptacle: "plugin",
       state: "unconfirmed",
-      confidence: conf([...tool, TOOL_UNSUPPORTED_YAML]),
+      confidence: conf([...tool, TOOL_UNSUPPORTED_AGENT]),
       findings: ["H1"],
       detail: [
         ...where,
-        `front matter を確認できない: ${p.error}${p.line !== undefined ? `（${p.line} 行目）` : ""}`,
+        `parse できるかを判定できない: ${p.error}${p.line !== undefined ? `（${p.line} 行目）` : ""}`,
         AGENT_UNUSED,
       ],
     });
@@ -926,9 +930,10 @@ export function buildInventory(
       );
     else out.push(otherFile(p, "kiro", "agent 定義以外のファイル"));
   }
-  // Crew app agents that live outside .kiro/agents.
+  // Crew app agents that live outside .kiro/agents (the walk above already
+  // listed any declared file inside it).
   for (const d of agents.definitions)
-    if (!d.sources.includes("kiro")) out.push(agentAsset(d, findings));
+    if (!d.path.startsWith(`${AGENTS_DIR}/`)) out.push(agentAsset(d, findings));
   const manifest = agents.manifest;
   if (
     manifest.state === "unreadable" ||

@@ -409,6 +409,9 @@ interface Line {
 
 const indentOf = (raw: string): number => /^ */.exec(raw)?.[0].length ?? 0;
 
+/** A block sequence entry: `-` followed by a space, a tab or the end of the line. */
+const isSeqEntry = (c: string): boolean => c === "-" || /^-[ \t]/.test(c);
+
 class Parser {
   private readonly lines: Line[];
 
@@ -483,8 +486,7 @@ class Parser {
     parent: number,
   ): { value: unknown; next: number } {
     const c = this.content(i);
-    if (c === "-" || c.startsWith("- ") || c.startsWith("-\t"))
-      return this.sequence(i, indent);
+    if (isSeqEntry(c)) return this.sequence(i, indent);
     if (this.entry(c, i) !== undefined) return this.mapping(i, indent);
     return this.scalarNode(c, i, parent);
   }
@@ -543,7 +545,7 @@ class Parser {
       if (ind > indent)
         this.stop("invalid", "インデントが不正（前の行の構造に収まらない）", i);
       const c = this.content(i);
-      if (c === "-" || c.startsWith("- "))
+      if (isSeqEntry(c))
         this.stop(
           "invalid",
           "写像の途中に列の要素（- ）がある（インデントが不正）",
@@ -578,8 +580,7 @@ class Parser {
       const c = this.content(j);
       if (ind > indent) return this.block(j, ind, indent);
       // A block sequence may sit at the key's own indentation.
-      if (ind === indent && (c === "-" || c.startsWith("- ")))
-        return this.sequence(j, indent);
+      if (ind === indent && isSeqEntry(c)) return this.sequence(j, indent);
       return { value: null, next: i + 1 };
     }
     if (rest === "-" || rest.startsWith("- "))
@@ -604,7 +605,7 @@ class Parser {
       if (ind > indent)
         this.stop("invalid", "インデントが不正（前の行の構造に収まらない）", i);
       const c = this.content(i);
-      if (!(c === "-" || c.startsWith("- ") || c.startsWith("-\t"))) break;
+      if (!isSeqEntry(c)) break;
       const after = c.slice(1);
       if (isBlankOrComment(after)) {
         const j = this.nextContent(i + 1);
@@ -618,15 +619,21 @@ class Parser {
         }
         continue;
       }
-      if (after.startsWith("\t"))
+      // A tab after the dash is separation. A scalar or flow item is read
+      // as usual; a compact mapping (`-<TAB>key: v`) has no column to align
+      // its next keys with, so it is left to a full YAML reader.
+      const tabbed = /^ *\t/.test(after);
+      if (tabbed && this.entry(after.trimStart(), i) !== undefined)
         this.stop(
           "unsupported",
-          "列の要素（-）の直後がタブ文字（このツールでは解釈しない）",
+          "列の要素（-）の後のタブ文字に続く写像（このツールでは解釈しない）",
           i,
         );
       // The item's content starts a node at its own column: rewrite the
       // line so the dash reads as indentation, then parse it there.
-      const col = indent + 1 + (/^ */.exec(after)?.[0].length ?? 0);
+      const col = tabbed
+        ? indent + 2
+        : indent + 1 + (/^ */.exec(after)?.[0].length ?? 0);
       const line = this.lines[i] as Line;
       this.lines[i] = { n: line.n, raw: " ".repeat(col) + after.trimStart() };
       const r = this.block(i, col, indent);
@@ -656,10 +663,10 @@ class Parser {
         `プレーンスカラーが予約文字 ${ch} で始まっている（引用符が要る）`,
         i,
       );
-    if (ch === "%")
+    if (ch === "%" || ch === "," || ch === "]" || ch === "}")
       this.stop(
         "invalid",
-        "プレーンスカラーが予約文字 % で始まっている（引用符が要る）",
+        `プレーンスカラーが予約文字 ${ch} で始まっている（引用符が要る）`,
         i,
       );
     if (ch === "|" || ch === ">") return this.blockScalar(c, i, parent);
@@ -700,7 +707,8 @@ class Parser {
       if (k >= this.lines.length) break;
       const raw = this.lines[k]?.raw ?? "";
       if (raw.trimStart().startsWith("#")) break;
-      if (this.indent(k) <= parent) break;
+      // Spaces are the indentation; a tab after them is separation.
+      if (indentOf(raw) <= parent) break;
       const t = raw.trim();
       if (ended) this.stop("invalid", "コメントの後に値の続きがある", k);
       const body = stripComment(t);
@@ -772,15 +780,9 @@ class Parser {
         body.push("");
         continue;
       }
-      const lead = /^[ \t]*/.exec(raw)?.[0] ?? "";
+      // Indentation is spaces only; a tab after them is content.
       const ind = indentOf(raw);
       if (contentIndent === undefined) {
-        if (lead.includes("\t") && ind < lead.length)
-          this.stop(
-            "invalid",
-            "インデントにタブ文字が使われている（YAML はタブでインデントできない）",
-            j,
-          );
         if (ind <= parent) break;
         contentIndent = ind;
       }

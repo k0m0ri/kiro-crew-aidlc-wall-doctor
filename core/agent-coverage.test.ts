@@ -22,7 +22,7 @@ import { classifyAsset } from "./evaluation.ts";
 import { buildInventory, displayClass } from "./inventory.ts";
 import type { InventoryAsset } from "./inventory.ts";
 import type { Repo } from "./repo.ts";
-import { withRepo } from "./test-helpers.ts";
+import { withLinkedRepo, withOutside, withRepo } from "./test-helpers.ts";
 import type { Finding } from "./types.ts";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -166,6 +166,35 @@ describe("front matter reader", () => {
         assert.equal(r.line, line, text);
       }
     }
+  });
+
+  test("tabs used as separation (not indentation) are valid: after a dash, inside a block scalar, in a plain continuation", () => {
+    assert.deepEqual(parseYamlSubset("tools:\n-\tread\n-\twrite"), {
+      ok: true,
+      value: { tools: ["read", "write"] },
+    });
+    assert.deepEqual(parseYamlSubset("- \tread"), {
+      ok: true,
+      value: ["read"],
+    });
+    assert.deepEqual(parseYamlSubset("prompt: |\n  \tmake all\n  done"), {
+      ok: true,
+      value: { prompt: "\tmake all\ndone\n" },
+    });
+    assert.deepEqual(parseYamlSubset("d: foo\n \tbar"), {
+      ok: true,
+      value: { d: "foo bar" },
+    });
+    assert.deepEqual(parseYamlSubset("a: 1\r\nb: [x]\r\n"), {
+      ok: true,
+      value: { a: 1, b: ["x"] },
+    });
+    // A tab-led compact mapping has no column for its next keys: unsupported.
+    assert.equal(
+      parseYamlSubset("-\tname: a\n  v: 1").ok === false &&
+        (parseYamlSubset("-\tname: a\n  v: 1") as { kind: string }).kind,
+      "unsupported",
+    );
   });
 
   test("YAML outside the subset is unsupported (a tool-side unknown), never invalid", () => {
@@ -320,6 +349,68 @@ describe("agent discovery", () => {
           [["kiro", "crew"]],
         );
       },
+    );
+  });
+
+  test("a Markdown file app.json declares without front matter is one definition (not also a side file), unsupported", () => {
+    withRepo(
+      {
+        "app.json": json({ agents: [".kiro/agents/notes.md"] }),
+        ".kiro/agents/notes.md": "# notes\n",
+      },
+      (repo) => {
+        const d = discoverAgents(repo);
+        assert.deepEqual(d.sideFiles, []);
+        assert.deepEqual(
+          d.definitions.map((x) => [x.path, x.sources, x.parse.status]),
+          [[".kiro/agents/notes.md", ["crew"], "unsupported"]],
+        );
+      },
+    );
+    const a = adoption({
+      "package.json": PKG,
+      "app.json": json({ agents: [".kiro/agents/notes.md"] }),
+      ".kiro/agents/notes.md": "# notes\n",
+    });
+    assert.equal(
+      a.inventory.filter((x) => x.path === ".kiro/agents/notes.md").length,
+      1,
+    );
+    assert.equal(
+      a.lost.filter((x) => x.path === ".kiro/agents/notes.md").length,
+      1,
+    );
+  });
+
+  test("a prompt file that has front matter stays a definition and records who references it", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({ prompt: "file://./p/a.md" }),
+        ".kiro/agents/p/a.md": fm("name: a-prompt"),
+      },
+      (repo) => {
+        const d = discoverAgents(repo).definitions.find(
+          (x) => x.path === ".kiro/agents/p/a.md",
+        );
+        assert.deepEqual(d?.promptOf, [".kiro/agents/a.json"]);
+      },
+    );
+  });
+
+  test("a declared entry that is a link out of the repository is named as such and not read", () => {
+    withOutside({ "bot.json": "{}" }, (outside) =>
+      withLinkedRepo(
+        { "app.json": json({ agents: ["agents/bot.json"] }) },
+        { "agents/bot.json": join(outside, "bot.json") },
+        (repo) => {
+          const m = readCrewManifest(repo);
+          assert.deepEqual(m.declared, []);
+          assert.deepEqual(
+            m.problems.map((p) => p.reason),
+            ["リポジトリの外を指すリンク（読まない）"],
+          );
+        },
+      ),
     );
   });
 

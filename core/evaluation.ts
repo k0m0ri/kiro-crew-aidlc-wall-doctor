@@ -453,7 +453,7 @@ const ASSET_DIRS = [
 export function inventoryAssets(repo: Repo): string[] {
   // Crew app agents declared by app.json live outside these directories.
   const crew = discoverAgents(repo)
-    .definitions.filter((d) => !d.sources.includes("kiro"))
+    .definitions.filter((d) => !d.path.startsWith(".kiro/agents/"))
     .map((d) => d.path);
   return [...ASSET_DIRS.flatMap((d) => repo.walk(d)), ...crew].sort();
 }
