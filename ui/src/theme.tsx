@@ -317,19 +317,26 @@ const svgUrl = (body: string, viewBox: string) =>
   )}")`;
 
 /**
- * Body motifs (Issue #135): the header's web, mirrored into the bottom-right
- * corner of the app root, and two small bats above it, all faint. They are a
+ * Body motifs (Issue #135, strengthened): the header's web, mirrored into the
+ * bottom-right corner of the app root, and three bats above it. They are a
  * background image of the root, so they add no node, take no pointer events
- * and change no layout. They show only from 1680px of viewport width, where
- * the root is wider than the 1100px content column plus the motif, so they
- * never sit behind text.
+ * and change no layout. They show only from BODY_MOTIFS.minViewport of
+ * viewport width, where the root is wider than the 1100px content column plus
+ * the motif, so they never sit behind text.
  */
+export const BODY_MOTIFS = {
+  minViewport: 1680,
+  web: { size: 200 },
+  bats: { right: 120, bottom: 150, width: 110 },
+} as const;
 const BODY_WEB = svgUrl(
-  `<path fill="none" stroke="${rgba(P.subText, 0.16)}" stroke-width="1" stroke-linecap="round" transform="matrix(1 0 0 -1 0 88)" d="${WEB}"/>`,
+  `<path fill="none" stroke="${rgba(P.subText, 0.3)}" stroke-width="1" stroke-linecap="round" transform="matrix(1 0 0 -1 0 88)" d="${WEB}"/>`,
   "0 0 88 88",
 );
 const BODY_BATS = svgUrl(
-  `<path fill="${rgba(P.subText, 0.1)}" d="${BAT}"/><path fill="${rgba(P.subText, 0.08)}" transform="translate(70 30) scale(.55)" d="${BAT}"/>`,
+  `<path fill="${rgba(P.subText, 0.3)}" d="${BAT}"/>` +
+    `<path fill="${rgba(P.subText, 0.26)}" transform="translate(70 30) scale(.55)" d="${BAT}"/>` +
+    `<path fill="${rgba(P.subText, 0.22)}" transform="translate(76 2) scale(.4)" d="${BAT}"/>`,
   "0 0 106 46",
 );
 
@@ -395,6 +402,73 @@ ${ON} .wd-hw-drip>svg{display:block;width:100%;height:100%;}
 ${TITLE_DRIPS.map(([c, len], i) => `${ON} .wd-hw-drip:nth-child(${i + 1}){left:${c}%;height:${len}em;}`).join("\n")}
 @container wd-header (max-width:${TITLE_MELT_MIN_HEADER - 1}px){${ON} .wd-hw-title{padding-bottom:0;}${ON} .wd-hw-melt{display:none;}}`;
 
+/**
+ * Header motifs (Issue #135, strengthened). They live in a strip at the right
+ * end of the header band. From `wide` px of viewport width both header rows
+ * (title block and picker row) keep `strip` px of right padding, and every
+ * motif box, glow included, fits inside it, so no motif sits behind or under
+ * header text. Below `wide` only the corner web shows, inside `narrowStrip`.
+ * The padding is !important because the SDK's PageHeader may pad itself with
+ * an inline style, which a plain rule would not override. Offsets are from the header's right edge (and its top, or bottom).
+ */
+export const HEADER_MOTIFS = {
+  wide: 900,
+  strip: 272,
+  narrowStrip: 68,
+  narrowWeb: 60,
+  web: { right: 0, top: 0, size: 132 },
+  /** `glow`: how far the moon's box-shadow reaches past its disc. */
+  moon: { right: 150, top: 12, size: 54, glow: 22 },
+  bats: [
+    { right: 160, top: 36, width: 30 },
+    { right: 214, top: 12, width: 24 },
+    { right: 244, top: 40, width: 16 },
+    { right: 134, top: 6, width: 14 },
+    { right: 226, top: 46, width: 12 },
+  ],
+  /** `glow`: how far the lantern's drop-shadow reaches past its box. */
+  lantern: { right: 204, bottom: 8, size: 42, glow: 12 },
+} as const;
+const H = HEADER_MOTIFS;
+
+/** Card corners: a small web in the top-right corner, inside the card's padding. */
+export const CARD_MOTIFS = {
+  /** The smallest padding any .wd-card is given (Panel style={{ padding: 14 }}). */
+  minPadding: 14,
+  web: 14,
+} as const;
+const CARD_WEB = svgUrl(
+  `<path fill="none" stroke="${rgba(P.subText, 0.55)}" stroke-width="4" stroke-linecap="round" d="${WEB}"/>`,
+  "0 0 88 88",
+);
+
+const HEADER_MOTIF_CSS = [
+  `${ON} .wd-hw-web{position:absolute;top:${H.web.top}px;right:${H.web.right}px;width:${H.web.size}px;height:${H.web.size}px;color:rgba(198,183,224,.62);}`,
+  `${ON} .wd-hw-moon{position:absolute;top:${H.moon.top}px;right:${H.moon.right}px;width:${H.moon.size}px;height:${H.moon.size}px;border-radius:50%;
+  background:radial-gradient(circle at 36% 34%,#FFF7E0 0%,${P.moon} 52%,#E2B85E 100%);
+  box-shadow:0 0 10px 2px rgba(246,223,164,.5),0 0 18px 4px rgba(246,223,164,.18);}`,
+  `${ON} .wd-hw-bat{position:absolute;color:#07040F;filter:drop-shadow(0 0 1.5px rgba(246,223,164,.55));}`,
+  ...H.bats.map(
+    (b, i) =>
+      `${ON} .wd-hw-bat-${i + 1}{top:${b.top}px;right:${b.right}px;width:${b.width}px;}`,
+  ),
+  `${ON} .wd-hw-bat>svg{display:block;width:100%;height:auto;}`,
+  `${ON} .wd-hw-lantern{position:absolute;display:block;line-height:0;bottom:${H.lantern.bottom}px;right:${H.lantern.right}px;}`,
+  `${ON} .wd-hw-lantern>.wd-hw-pumpkin{width:${H.lantern.size}px;height:${H.lantern.size}px;}`,
+  `@media (min-width:${H.wide}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${H.strip}px !important;}}`,
+  `@media (max-width:${H.wide - 1}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${H.narrowStrip}px !important;}` +
+    `${ON} .wd-hw-moon,${ON} .wd-hw-bat,${ON} .wd-hw-lantern{display:none;}` +
+    `${ON} .wd-hw-web{width:${H.narrowWeb}px;height:${H.narrowWeb}px;}}`,
+].join("\n");
+
+const CARD_MOTIF_CSS = [
+  `${ON} .wd-card{position:relative;}`,
+  `${ON} .wd-card::before{content:"";position:absolute;top:0;right:0;width:${CARD_MOTIFS.web}px;height:${CARD_MOTIFS.web}px;pointer-events:none;
+  border-top-right-radius:9px;background:${CARD_WEB} no-repeat;background-size:100% 100%;}`,
+  `${ON} .wd-card::after{content:"";position:absolute;top:0;left:${CARD_MOTIFS.minPadding}px;right:${CARD_MOTIFS.minPadding}px;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,rgba(255,117,24,0) 0%,rgba(255,117,24,.8) 30%,rgba(123,44,191,.8) 70%,rgba(123,44,191,0) 100%);}`,
+].join("\n");
+
 export const THEME_CSS = `
 .wd-root .wd-theme{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px;color:var(--muted);}
 .wd-root .wd-theme-seg{display:inline-flex;padding:2px;gap:2px;border:1px solid var(--border);border-radius:999px;background:var(--bg);}
@@ -405,8 +479,8 @@ export const THEME_CSS = `
 
 ${ON}{${ROOT_TOKENS}}
 ${ON} .wd-verdict[data-tone="gray"]{--muted:var(--wd-gray-fg);}
-@media (min-width:1680px){${ON}{background-image:${BODY_WEB},${BODY_BATS};background-repeat:no-repeat;
-  background-position:right 0 bottom 0,right 112px bottom 92px;background-size:132px 132px,92px auto;}}
+@media (min-width:${BODY_MOTIFS.minViewport}px){${ON}{background-image:${BODY_WEB},${BODY_BATS};background-repeat:no-repeat;
+  background-position:right 0 bottom 0,right ${BODY_MOTIFS.bats.right}px bottom ${BODY_MOTIFS.bats.bottom}px;background-size:${BODY_MOTIFS.web.size}px ${BODY_MOTIFS.web.size}px,${BODY_MOTIFS.bats.width}px auto;}}
 
 ${ON} .wd-header{position:relative;isolation:isolate;overflow:hidden;color:${P.text};margin-bottom:12px;
   background:
@@ -432,16 +506,9 @@ ${ON} .wd-hw-pumpkin>svg{display:block;width:100%;height:100%;}
 ${TITLE_MELT_CSS}
 
 ${ON} .wd-hw-decor{position:absolute;inset:0;z-index:0;pointer-events:none;}
-${ON} .wd-hw-web{position:absolute;top:0;right:0;width:88px;height:88px;color:rgba(198,183,224,.42);}
-${ON} .wd-hw-moon{position:absolute;top:14px;right:112px;width:34px;height:34px;border-radius:50%;
-  background:radial-gradient(circle at 36% 34%,#FFF7E0 0%,${P.moon} 52%,#E2B85E 100%);
-  box-shadow:0 0 16px 3px rgba(246,223,164,.38),0 0 42px 10px rgba(246,223,164,.12);}
-${ON} .wd-hw-bat{position:absolute;color:#07040F;}
-${ON} .wd-hw-bat-1{top:24px;right:116px;width:26px;}
-${ON} .wd-hw-bat-2{top:10px;right:168px;width:22px;opacity:.9;}
-${ON} .wd-hw-bat-3{top:38px;right:212px;width:16px;opacity:.85;}
-${ON} .wd-hw-bat>svg{display:block;width:100%;height:auto;}
-@media (max-width:760px){${ON} .wd-hw-moon,${ON} .wd-hw-bat{display:none;}${ON} .wd-hw-web{width:64px;height:64px;}}
+${HEADER_MOTIF_CSS}
+
+${CARD_MOTIF_CSS}
 `;
 
 /** "Theme: Standard | Halloween", in the picker row of the page header. */
@@ -539,7 +606,7 @@ export function HalloweenTitle({ children }: { children: string }) {
   );
 }
 
-function Bat({ n }: { n: 1 | 2 | 3 }) {
+function Bat({ n }: { n: number }) {
   return (
     <span className={`wd-hw-bat wd-hw-bat-${n}`}>
       <svg viewBox="0 0 64 28" focusable="false">
@@ -550,10 +617,12 @@ function Bat({ n }: { n: 1 | 2 | 3 }) {
 }
 
 /**
- * Header decoration, Halloween only: one spider web in the top-right corner,
- * a CSS-gradient moon and three small bats. Nothing else is placed; the only
- * motifs outside the header are the faint BODY_WEB / BODY_BATS background of
- * the app root.
+ * Header decoration, Halloween only, all inside the HEADER_MOTIFS strip: the
+ * spider web in the top-right corner, a CSS-gradient moon, one bat per
+ * HEADER_MOTIFS.bats entry, and a jack-o'-lantern (the title's pumpkin mark,
+ * larger) on the bottom of the band. Outside the header the motifs are the
+ * BODY_WEB / BODY_BATS background of the app root and the CARD_MOTIFS corner
+ * accents of each .wd-card.
  */
 export function HalloweenDecor() {
   return (
@@ -570,9 +639,12 @@ export function HalloweenDecor() {
         </svg>
       </span>
       <span className="wd-hw-moon" />
-      <Bat n={1} />
-      <Bat n={2} />
-      <Bat n={3} />
+      {HEADER_MOTIFS.bats.map((_, i) => (
+        <Bat key={i} n={i + 1} />
+      ))}
+      <span className="wd-hw-lantern">
+        <Pumpkin />
+      </span>
     </div>
   );
 }

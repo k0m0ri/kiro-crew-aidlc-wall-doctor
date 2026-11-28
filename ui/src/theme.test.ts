@@ -170,6 +170,9 @@ const palette = (await import(
   | "TITLE_DRIP_DEPTH"
   | "DRIP_PATH"
   | "TITLE_MELT_MIN_HEADER"
+  | "BODY_MOTIFS"
+  | "HEADER_MOTIFS"
+  | "CARD_MOTIFS"
 >;
 const {
   HALLOWEEN_PALETTE,
@@ -180,6 +183,9 @@ const {
   TITLE_DRIP_DEPTH,
   DRIP_PATH,
   TITLE_MELT_MIN_HEADER,
+  BODY_MOTIFS,
+  HEADER_MOTIFS,
+  CARD_MOTIFS,
 } = palette;
 const ON = '.wd-root[data-wd-theme="halloween"]';
 
@@ -355,24 +361,30 @@ test("tones keep their hues and meanings and stay apart from the pumpkin accent"
   assert.ok(accent > 15 && accent < hue(T.warn.fill) - 10, `accent ${accent}`);
 });
 
-test("body motifs are a faint root background, only where the content column ends", () => {
+test("body motifs are a root background, stronger than before, only where the content column ends", () => {
   const media = THEME_CSS.match(
     /@media \(min-width:(\d+)px\)\{(\.wd-root\[data-wd-theme="halloween"\])\{background-image:([^;]+);/,
   );
   assert.ok(media, "body motifs sit in one min-width media rule on the root");
-  // 1100px content column + motif width, with room for a host sidebar.
-  assert.ok(Number(media[1]) >= 1600);
+  assert.equal(Number(media[1]), BODY_MOTIFS.minViewport);
+  // 1100px content column + the widest motif, with room for a 300px host sidebar.
+  const B = BODY_MOTIFS;
+  const reach = Math.max(B.web.size, B.bats.right + B.bats.width);
+  assert.ok(B.minViewport - 300 - 1100 >= reach, `motif reach ${reach}`);
+  // Larger than the first cut (132px web, 92px bats).
+  assert.ok(B.web.size > 132 && B.bats.width > 92);
   assert.equal(media[3].match(/url\("data:image\/svg\+xml,/g)?.length, 2);
   // Outside that rule no background image reaches the root.
   const outside = THEME_CSS.replace(media[0], "");
   assert.doesNotMatch(outside, /background-image/);
-  // Faint: every paint in the motif SVGs is a low-alpha colour.
+  // Every paint is a translucent colour, stronger than the first cut's 0.16
+  // and still well short of opaque; three bats.
   const svgs = decodeURIComponent(media[3]);
   const alphas = [...svgs.matchAll(/rgba\(\d+,\d+,\d+,([\d.]+)\)/g)].map((m) =>
     Number(m[1]),
   );
-  assert.ok(alphas.length >= 3);
-  for (const a of alphas) assert.ok(a <= 0.2, `alpha ${a}`);
+  assert.equal(alphas.length, 4);
+  for (const a of alphas) assert.ok(a >= 0.2 && a <= 0.35, `alpha ${a}`);
   assert.doesNotMatch(svgs, /#[0-9A-Fa-f]{3,8}\b/);
 });
 
@@ -512,4 +524,153 @@ test("melting title: the name keeps its text, colour and font; the drips are ari
       l,
     );
   assert.ok(THEME_CSS.includes(`${ON} .wd-hw-name{position:relative;}`));
+});
+
+// --- Strengthened motifs (Issue #135 follow-up) -----------------------------------
+
+/** The source of the component section (after the palette). */
+function componentsSource(): string {
+  const src = readFileSync(new URL("./theme.tsx", import.meta.url), "utf8");
+  return src.slice(src.indexOf(COMPONENTS_START));
+}
+
+test("header motifs are larger and more numerous than the first cut", () => {
+  const M = HEADER_MOTIFS;
+  assert.ok(M.web.size >= 120, `web ${M.web.size}`); // was 88
+  assert.ok(M.moon.size >= 48, `moon ${M.moon.size}`); // was 34
+  assert.ok(M.bats.length >= 5, `bats ${M.bats.length}`); // was 3
+  assert.ok(M.lantern.size >= 40, `lantern ${M.lantern.size}`); // new
+  const css = THEME_CSS;
+  assert.ok(
+    css.includes(
+      `${ON} .wd-hw-web{position:absolute;top:0px;right:0px;width:${M.web.size}px;height:${M.web.size}px;`,
+    ),
+  );
+  assert.ok(
+    css.includes(
+      `${ON} .wd-hw-moon{position:absolute;top:${M.moon.top}px;right:${M.moon.right}px;width:${M.moon.size}px;height:${M.moon.size}px;`,
+    ),
+  );
+  M.bats.forEach((b, i) =>
+    assert.ok(
+      css.includes(
+        `${ON} .wd-hw-bat-${i + 1}{top:${b.top}px;right:${b.right}px;width:${b.width}px;}`,
+      ),
+      `bat ${i + 1}`,
+    ),
+  );
+  assert.ok(
+    css.includes(
+      `${ON} .wd-hw-lantern>.wd-hw-pumpkin{width:${M.lantern.size}px;height:${M.lantern.size}px;}`,
+    ),
+  );
+  // The decor renders one bat per entry and the lantern, reusing the pumpkin mark.
+  const src = componentsSource();
+  const decor = src.slice(src.indexOf("export function HalloweenDecor"));
+  assert.match(
+    decor,
+    /HEADER_MOTIFS\.bats\.map\(\(_, i\) => \(\s*<Bat key=\{i\} n=\{i \+ 1\} \/>/,
+  );
+  assert.match(
+    decor,
+    /<span className="wd-hw-lantern">\s*<Pumpkin \/>\s*<\/span>/,
+  );
+});
+
+test("every header motif, glow included, fits in the strip both header rows keep free", () => {
+  const M = HEADER_MOTIFS;
+  const boxes: [string, number][] = [
+    ["web", M.web.right + M.web.size],
+    ["moon", M.moon.right + M.moon.size + M.moon.glow],
+    ["lantern", M.lantern.right + M.lantern.size + M.lantern.glow],
+    ...M.bats.map((b, i): [string, number] => [
+      `bat ${i + 1}`,
+      b.right + b.width,
+    ]),
+  ];
+  for (const [what, reach] of boxes)
+    assert.ok(reach <= M.strip, `${what} reaches ${reach}px > ${M.strip}px`);
+  // The glows in the CSS stay within the declared reach (blur + spread).
+  const moonRule = THEME_CSS.slice(THEME_CSS.indexOf(`${ON} .wd-hw-moon{`));
+  for (const m of moonRule
+    .slice(0, moonRule.indexOf("}"))
+    .matchAll(/0 0 (\d+)px (\d+)px/g))
+    assert.ok(Number(m[1]) + Number(m[2]) <= M.moon.glow, m[0]);
+  assert.match(THEME_CSS, /\.wd-hw-pumpkin\{[^}]*drop-shadow\(0 0 12px/);
+  // Both rows (PageHeader and the picker row) are every header child but the decor.
+  assert.ok(
+    THEME_CSS.includes(
+      `@media (min-width:${M.wide}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${M.strip}px !important;}}`,
+    ),
+  );
+  // Narrow: only the web shows, inside its own reserved strip.
+  const narrow = THEME_CSS.match(/@media \(max-width:(\d+)px\)\{([^\n]*)\}/);
+  assert.ok(narrow);
+  assert.equal(Number(narrow[1]), M.wide - 1);
+  assert.ok(
+    narrow[2].includes(
+      `.wd-header>:not(.wd-hw-decor){padding-right:${M.narrowStrip}px !important;}`,
+    ),
+  );
+  assert.ok(
+    narrow[2].includes(
+      `${ON} .wd-hw-moon,${ON} .wd-hw-bat,${ON} .wd-hw-lantern{display:none;}`,
+    ),
+  );
+  assert.ok(M.narrowWeb <= M.narrowStrip);
+  assert.ok(
+    narrow[2].includes(
+      `.wd-hw-web{width:${M.narrowWeb}px;height:${M.narrowWeb}px;}`,
+    ),
+  );
+});
+
+test("card corner motifs stay inside every card's padding", () => {
+  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  // .wd-card's own padding, and every Panel padding override.
+  const base = app.match(/\n\.wd-card\{background:[^\n]*padding:(\d+)px;/);
+  assert.ok(base);
+  const pads = [
+    Number(base[1]),
+    ...[...app.matchAll(/<Panel style=\{\{[^}]*\bpadding: (\d+)/g)].map((m) =>
+      Number(m[1]),
+    ),
+  ];
+  assert.ok(pads.length >= 3, pads.join(" "));
+  assert.equal(Math.min(...pads), CARD_MOTIFS.minPadding);
+  // No Panel takes a padding the test cannot read (a string or a variable).
+  assert.doesNotMatch(
+    app,
+    /<Panel style=\{\{[^}]*\bpadding(Top|Right|Bottom|Left)?: [^\d]/,
+  );
+  assert.ok(CARD_MOTIFS.web <= CARD_MOTIFS.minPadding);
+  const css = THEME_CSS;
+  assert.ok(
+    css.includes(
+      `${ON} .wd-card::before{content:"";position:absolute;top:0;right:0;width:${CARD_MOTIFS.web}px;height:${CARD_MOTIFS.web}px;pointer-events:none;`,
+    ),
+  );
+  // The edge line: 2px tall at the very top, inside the padding.
+  assert.ok(
+    css.includes(
+      `${ON} .wd-card::after{content:"";position:absolute;top:0;left:${CARD_MOTIFS.minPadding}px;right:${CARD_MOTIFS.minPadding}px;height:2px;pointer-events:none;`,
+    ),
+  );
+});
+
+test("Standard gets no motif: decor only when Halloween, every motif rule scoped", () => {
+  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  assert.match(app, /\{halloween && <HalloweenDecor \/>\}/);
+  assert.equal(app.match(/<HalloweenDecor/g)?.length, 1);
+  assert.match(app, /data-wd-theme=\{halloween \? "halloween" : undefined\}/);
+  // Every rule that names a motif selector starts under the root attribute.
+  const rules = THEME_CSS.split("\n").filter((l) => /^[.@]/.test(l));
+  const motif = /wd-hw-|wd-card|background-image/;
+  const named = rules.filter((l) => motif.test(l));
+  assert.ok(named.length >= 15, `${named.length} motif rules`);
+  for (const l of named)
+    assert.ok(l.startsWith(ON) || /^@(media|container) /.test(l), l);
+  for (const l of named.filter((l) => l.startsWith("@")))
+    for (const sel of l.matchAll(/[{,](\.wd-root[^{,]*)[{,]/g))
+      assert.ok(sel[1].startsWith(ON), sel[1]);
 });
