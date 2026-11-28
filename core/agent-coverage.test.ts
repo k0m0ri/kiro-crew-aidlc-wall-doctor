@@ -731,6 +731,39 @@ describe("H5 over every population", () => {
     );
   });
 
+  test("a definition H5 could not read is in the evidence even when another one defines deny", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({
+          permissions: { rules: [{ capability: "shell", effect: "deny" }] },
+        }),
+        ".kiro/agents/odd.md": fm("a: &x 1"),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(f?.severity, "info");
+        const odd = f?.evidence.find((e) => e.file === ".kiro/agents/odd.md");
+        assert.match(odd?.note ?? "", /deny ルールの有無を確認できない/);
+        const [h4] = checkH4(repo);
+        assert.ok(h4?.evidence.some((e) => e.file === ".kiro/agents/odd.md"));
+      },
+    );
+  });
+
+  test("effect: deny counts only inside permissions.rules", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({
+          toolsSettings: { shell: { effect: "deny" } },
+          metadata: { effect: "deny" },
+        }),
+      },
+      (repo) => {
+        assert.equal(checkH5(repo)[0]?.severity, "sign");
+      },
+    );
+  });
+
   test("a V3 permissions rule with effect: deny counts, in JSON and in front matter", () => {
     withRepo(
       {
@@ -856,6 +889,51 @@ describe("inventory of the new populations", () => {
       }),
     });
     assert.equal(inSettings.counts.total, 1);
+  });
+
+  test("a file app.json declares inside another asset directory is listed once, with a note, and still examined as an agent", () => {
+    const repoFiles = {
+      "package.json": PKG,
+      "app.json": json({
+        agents: [".claude/agents/a.json", ".kiro/hooks/h.json"],
+      }),
+      ".claude/agents/a.json": json({ name: "a" }),
+      ".kiro/hooks/h.json": json({ version: "v1", hooks: [] }),
+    };
+    const a = adoption(repoFiles);
+    for (const p of [".claude/agents/a.json", ".kiro/hooks/h.json"]) {
+      const listed = a.inventory.filter((x) => x.path === p);
+      assert.equal(listed.length, 1, p);
+      assert.match(
+        listed[0]?.detail.join(" ") ?? "",
+        /Crew app の agents でも/,
+        p,
+      );
+    }
+    withRepo(repoFiles, (repo, dir) => {
+      const h1 = checkH1(repo)[0];
+      assert.deepEqual(files(h1 as Finding).sort(), [
+        ".claude/agents/a.json",
+        ".kiro/hooks/h.json",
+      ]);
+      const legacy = runAdoptionEvaluation(dir, NOW).migration.assets.map(
+        (x) => x.path,
+      );
+      assert.equal(new Set(legacy).size, legacy.length);
+    });
+  });
+
+  test("a case-variant extension in .kiro/agents is not examined, and says so", () => {
+    withRepo({ ".kiro/agents/Dev.JSON": "{}" }, (repo) => {
+      assert.match(
+        checkH1(repo)[0]?.detail ?? "",
+        /大文字小文字が異なるファイル 1 件（.kiro\/agents\/Dev.JSON）/,
+      );
+    });
+    const a = adoption({ "package.json": PKG, ".kiro/agents/Dev.JSON": "{}" });
+    const x = asset(a, ".kiro/agents/Dev.JSON");
+    assert.equal(x.kind, "other");
+    assert.equal(x.confidence.level, "tool-unconfirmed");
   });
 
   test(".claude/agents keeps the same visibility rule: .md is a claude-agent, anything else is other", () => {

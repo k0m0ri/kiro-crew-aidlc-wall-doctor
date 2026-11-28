@@ -107,6 +107,8 @@ export interface AgentDiscovery {
   manifest: CrewManifest;
   /** Claude Code agent definitions (.claude/agents/**\/*.md), not judged with Kiro's rules. */
   claudeAgents: string[];
+  /** Files under .kiro/agents whose extension is .json / .md in another case (not examined). */
+  caseVariants: string[];
 }
 
 const isTopLevel = (p: string): boolean => posix.dirname(p) === AGENTS_DIR;
@@ -240,7 +242,10 @@ export function discoverAgents(repo: Repo): AgentDiscovery {
     });
   };
   const markdown: string[] = [];
+  const caseVariants: string[] = [];
   for (const p of repo.walk(AGENTS_DIR)) {
+    if (!/\.(?:json|md)$/.test(p) && /\.(?:json|md)$/i.test(p))
+      caseVariants.push(p);
     if (p.endsWith(".json")) add(p, "json", "kiro");
     else if (p.endsWith(".md")) {
       const text = repo.read(p);
@@ -271,6 +276,7 @@ export function discoverAgents(repo: Repo): AgentDiscovery {
       .map((path) => ({ path, promptOf: prompts.get(path) ?? [] })),
     manifest,
     claudeAgents: repo.walk(CLAUDE_AGENTS_DIR).filter((p) => p.endsWith(".md")),
+    caseVariants,
   };
 }
 
@@ -318,6 +324,10 @@ export function discoveryStatement(d: AgentDiscovery): string {
   if (side > 0)
     parts.push(
       `.kiro/agents の front matter の無い .md ${side} 件は定義として扱わない（prompt として参照されるもの ${d.sideFiles.filter((s) => s.promptOf.length > 0).length} 件）`,
+    );
+  if (d.caseVariants.length > 0)
+    parts.push(
+      `.kiro/agents の拡張子の大文字小文字が異なるファイル ${d.caseVariants.length} 件（${d.caseVariants.join(", ")}）は定義として検査していない`,
     );
   if (d.manifest.state === "no-agents")
     parts.push("app.json はあるが agents の宣言は無い");

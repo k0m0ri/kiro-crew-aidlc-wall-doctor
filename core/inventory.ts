@@ -643,6 +643,8 @@ export const TOOL_CREW_AGENT =
   "Crew が app の agent JSON をどこに登録し、Kiro CLI V3 の profile 規則（自動アップグレードを含む）をどう適用するかは公式文書で未確認";
 export const TOOL_PLAIN_MD_AGENT =
   "front matter の無い .kiro/agents の .md を Kiro がエージェント定義として読み込むかは公式文書に記載が無い（front matter + 本文の形だけを定義として扱った）";
+export const TOOL_EXT_CASE =
+  "拡張子の大文字小文字だけが異なるファイル（例: .JSON / .MD）を Kiro がエージェント定義として読み込むかは公式文書に記載が無い";
 export const TOOL_UNSUPPORTED_AGENT =
   "このツールでは parse できるかを判定できないエージェント定義がある（front matter がこのツールの解釈しない YAML の記法を使う、または Crew が扱いを定めていない形式）";
 
@@ -928,12 +930,30 @@ export function buildInventory(
           ],
         }),
       );
+    else if (/\.(?:json|md)$/i.test(p))
+      // Discovery matches the extensions case-sensitively (.json / .md).
+      out.push(
+        mkAsset({
+          path: p,
+          origin: "kiro",
+          kind: "other",
+          receptacle: "as-is",
+          state: "ready",
+          confidence: conf([TOOL_EXT_CASE]),
+          detail: [
+            "拡張子の大文字小文字が .json / .md と異なるため、エージェント定義としては検査していない",
+          ],
+        }),
+      );
     else out.push(otherFile(p, "kiro", "agent 定義以外のファイル"));
   }
   // Crew app agents that live outside .kiro/agents (the walk above already
-  // listed any declared file inside it).
-  for (const d of agents.definitions)
-    if (!d.path.startsWith(`${AGENTS_DIR}/`)) out.push(agentAsset(d, findings));
+  // listed any declared file inside it). One declared inside another asset
+  // directory (steering, specs, hooks, settings, .claude) is listed there
+  // once; see crewAlsoDeclared below.
+  const crewElsewhere = agents.definitions.filter(
+    (d) => !d.path.startsWith(`${AGENTS_DIR}/`),
+  );
   const manifest = agents.manifest;
   if (
     manifest.state === "unreadable" ||
@@ -1077,6 +1097,19 @@ export function buildInventory(
         ],
       }),
     );
+
+  // Crew app agents: listed after every directory walk, so a declared file
+  // that another walk already listed keeps that one asset (with a note) and
+  // is never counted twice.
+  for (const d of crewElsewhere) {
+    const listed = out.filter((a) => a.path === d.path);
+    if (listed.length === 0) out.push(agentAsset(d, findings));
+    else
+      for (const a of listed)
+        a.detail.push(
+          "Crew app の agents でもエージェント定義として宣言されている（H1 / H2 / H4 / H5 はエージェント定義として検査する）",
+        );
+  }
 
   // Codex: detected, out of scope, never silently ignored.
   for (const f of CODEX_FILES)

@@ -57,6 +57,10 @@
           {
             "file": "agents/watcher.json",
             "note": "deny キーなし（または空）"
+          },
+          {
+            "file": ".kiro/agents/release-notes.md",
+            "note": "deny ルールの有無を確認できない（parse できない・検査できない定義。H1 を参照）"
           }
         ],
         "detail": "空の deny 配列/オブジェクトは未定義として扱う。エージェント定義の発見 4 件（.kiro/agents 直下 2・サブディレクトリ 1・Crew app 1 / JSON 2・Markdown 2）。.kiro/agents の front matter の無い .md 2 件は定義として扱わない（prompt として参照されるもの 1 件）。H5 の検査: parse できたエージェント定義 3 / 発見 4 件（JSON は本体、Markdown は front matter）と .kiro/settings の JSON 0 件。名前に deny を含むキーと permissions の effect: deny を数える。Crew の deny 設定（Settings → Security）はリポジトリの外にあり、ここでは検査できない。"

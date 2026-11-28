@@ -455,7 +455,9 @@ export function inventoryAssets(repo: Repo): string[] {
   const crew = discoverAgents(repo)
     .definitions.filter((d) => !d.path.startsWith(".kiro/agents/"))
     .map((d) => d.path);
-  return [...ASSET_DIRS.flatMap((d) => repo.walk(d)), ...crew].sort();
+  return [
+    ...new Set([...ASSET_DIRS.flatMap((d) => repo.walk(d)), ...crew]),
+  ].sort();
 }
 
 const isBad = (f: EvalFinding): boolean =>

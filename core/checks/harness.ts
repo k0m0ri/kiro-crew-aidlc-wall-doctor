@@ -54,6 +54,16 @@ function coverage(disc: AgentDiscovery, check: string, lead?: string): string {
   return `${lead ?? ""}${discoveryStatement(disc)}。${check}`;
 }
 
+/** Evidence for the definitions a check could not look into (H1 reports why). */
+function notExamined(disc: AgentDiscovery, what: string): Evidence[] {
+  return disc.definitions
+    .filter((d) => d.parse.status !== "ok")
+    .map((d) => ({
+      file: d.path,
+      note: `${what}を確認できない（parse できない・検査できない定義。H1 を参照）`,
+    }));
+}
+
 /** Evidence entry pointing at app.json when one exists (so the reader sees it was looked at). */
 function manifestEvidence(disc: AgentDiscovery): Evidence[] {
   const m = disc.manifest;
@@ -660,6 +670,7 @@ export function checkH4(repo: Repo): Finding[] {
     disc,
     `H4 の検査: .kiro/settings の JSON ${files.length} 件と、mcpServers を宣言するエージェント定義 ${agentSources.length} 件（parse できた定義 ${okDefs.length} / 発見 ${defs.length} 件のうち）の MCP server ${serverCount} 件。エージェント定義の command も設定と同じ規則で探す（Crew app の定義の相対パスは app root からの相対として探す）。`,
   );
+  const skipped = notExamined(disc, "mcpServers の有無");
   if (files.length === 0 && agentSources.length === 0) {
     return [
       {
@@ -667,9 +678,11 @@ export function checkH4(repo: Repo): Finding[] {
         id: "H4",
         severity: "no-material",
         title:
-          ".kiro/settings/*.json が無く、エージェント定義にも mcpServers の宣言が無いためMCP設定を判定できない",
+          skipped.length === 0
+            ? ".kiro/settings/*.json が無く、エージェント定義にも mcpServers の宣言が無いためMCP設定を判定できない"
+            : `.kiro/settings/*.json が無く、読めたエージェント定義にも mcpServers の宣言が無いためMCP設定を判定できない（読めない定義 ${skipped.length} 件）`,
         meaning,
-        evidence: [{ file: SETTINGS_DIR }],
+        evidence: [{ file: SETTINGS_DIR }, ...skipped],
         detail,
       },
     ];
@@ -743,6 +756,7 @@ export function checkH4(repo: Repo): Finding[] {
           file: s.file,
           note: "OK（エージェント定義の mcpServers）",
         })),
+        ...skipped,
       ],
       detail,
     });
@@ -773,7 +787,12 @@ function findDeny(v: unknown, path: string, out: DenyHit[]): void {
           (isRecord(x) && Object.keys(x).length === 0);
         out.push({ path: here, empty });
       }
-      if (k === "effect" && typeof x === "string" && /^deny$/i.test(x))
+      if (
+        k === "effect" &&
+        typeof x === "string" &&
+        /^deny$/i.test(x) &&
+        /(?:^|\.)permissions\.rules\[\d+\]$/.test(path)
+      )
         out.push({ path: `${here} = "${x}"`, empty: false });
       findDeny(x, here, out);
     }
@@ -817,6 +836,7 @@ export function checkH5(repo: Repo): Finding[] {
       },
     ];
   }
+  const skipped = notExamined(disc, "deny ルールの有無");
   const hits: Evidence[] = [];
   for (const p of parsed) {
     const found: DenyHit[] = [];
@@ -833,7 +853,7 @@ export function checkH5(repo: Repo): Finding[] {
         severity: "info",
         title: `denyルールが定義されている（${hits.length} 箇所）`,
         meaning,
-        evidence: hits,
+        evidence: [...hits, ...skipped],
         detail,
       },
     ];
@@ -845,12 +865,15 @@ export function checkH5(repo: Repo): Finding[] {
       severity: "sign",
       title: "denyルールがどこにも定義されていない",
       meaning,
-      evidence: parsed.map((p) => ({
-        file: p.file,
-        note: p.md
-          ? "front matter に deny キー・effect: deny なし（または空）"
-          : "deny キーなし（または空）",
-      })),
+      evidence: [
+        ...parsed.map((p) => ({
+          file: p.file,
+          note: p.md
+            ? "front matter に deny キー・effect: deny なし（または空）"
+            : "deny キーなし（または空）",
+        })),
+        ...skipped,
+      ],
       detail: `空の deny 配列/オブジェクトは未定義として扱う。${detail}`,
     },
   ];
