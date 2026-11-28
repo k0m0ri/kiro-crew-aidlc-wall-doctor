@@ -976,6 +976,15 @@ describe("self-diagnosis of this repository (Issue #152 acceptance)", () => {
   const harness = r.axes.find((a) => a.key === "harness")?.findings ?? [];
   const BOT = "agents/diagnostician.json";
 
+  test("the new coverage adds one agent asset and the H5 sign, and nothing else moves the adoption verdict", () => {
+    // Before #152: 18 assets, harness 100, adoptable (no barrier). The fixtures
+    // directory must not add units of its own (it would shift A2).
+    assert.equal(r.adoption.inventory.filter((x) => !x.outOfScope).length, 19);
+    assert.equal(r.axes.find((a) => a.key === "harness")?.score, 85);
+    assert.equal(r.adoption.verdict.key, "adoptable");
+    assert.equal(r.adoption.counts.total, 0);
+  });
+
   test("agents/diagnostician.json is an agent asset of origin crew", () => {
     const x = r.adoption.inventory.find((i) => i.path === BOT);
     assert.equal(x?.kind, "agent");

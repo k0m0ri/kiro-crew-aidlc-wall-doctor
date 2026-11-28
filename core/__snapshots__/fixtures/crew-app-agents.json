@@ -70,7 +70,7 @@
       "auto": 0,
       "human": 0,
       "unconfirmedTarget": 0,
-      "unconfirmedTool": 3
+      "unconfirmedTool": 4
     },
     "unconfirmed": [
       {
@@ -92,6 +92,13 @@
         "message": "Crew が app の agent JSON をどこに登録し、Kiro CLI V3 の profile 規則（自動アップグレードを含む）をどう適用するかは公式文書で未確認",
         "assets": [
           "agents/watcher.json"
+        ]
+      },
+      {
+        "scope": "tool",
+        "message": "package.json が無く、steering と実態の矛盾（Node版・モジュール方式・テストFW）を検査できない（このツールは package.json だけを実態の基準にしている）",
+        "assets": [
+          ".kiro/steering/product.md"
         ]
       }
     ],
