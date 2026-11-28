@@ -561,7 +561,7 @@ test("header motifs are larger and more numerous than the first cut", () => {
   );
   assert.ok(
     css.includes(
-      `${ON} .wd-hw-lantern>.wd-hw-pumpkin{width:${M.lantern.size}px;height:${M.lantern.size}px;}`,
+      `${ON} .wd-hw-lantern>.wd-hw-pumpkin{display:block;width:${M.lantern.size}px;height:${M.lantern.size}px;`,
     ),
   );
   // The decor renders one bat per entry and the lantern, reusing the pumpkin mark.
@@ -596,15 +596,39 @@ test("every header motif, glow included, fits in the strip both header rows keep
     .slice(0, moonRule.indexOf("}"))
     .matchAll(/0 0 (\d+)px (\d+)px/g))
     assert.ok(Number(m[1]) + Number(m[2]) <= M.moon.glow, m[0]);
-  assert.match(THEME_CSS, /\.wd-hw-pumpkin\{[^}]*drop-shadow\(0 0 12px/);
+  // The lantern's glow is set on the lantern itself, not inherited from the title mark.
+  const lantern = THEME_CSS.slice(
+    THEME_CSS.indexOf(`${ON} .wd-hw-lantern>.wd-hw-pumpkin{`),
+  );
+  const lanternRule = lantern.slice(0, lantern.indexOf("}"));
+  const blurs = [...lanternRule.matchAll(/drop-shadow\(0 0 (\d+)px/g)].map(
+    (m) => Number(m[1]),
+  );
+  assert.equal(blurs.length, 2);
+  assert.ok(Math.max(...blurs) <= M.lantern.glow);
+  for (const pin of [
+    "display:block;",
+    `color:${HALLOWEEN_PALETTE.pumpkin};`,
+    "transform:none;",
+  ])
+    assert.ok(lanternRule.includes(pin), pin);
+  // The strip follows the header's own width (a container query), not the viewport.
+  // One header container serves both this strip (unnamed queries, nearest
+  // container) and the melting title (named wd-header).
+  assert.ok(
+    THEME_CSS.includes(`${ON} .wd-header{container:wd-header / inline-size;}`),
+  );
+  assert.equal(THEME_CSS.match(/\bcontainer(-type|-name)?:/g)?.length, 1);
   // Both rows (PageHeader and the picker row) are every header child but the decor.
   assert.ok(
     THEME_CSS.includes(
-      `@media (min-width:${M.wide}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${M.strip}px !important;}}`,
+      `@container (min-width:${M.wide}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${M.strip}px !important;}}`,
     ),
   );
   // Narrow: only the web shows, inside its own reserved strip.
-  const narrow = THEME_CSS.match(/@media \(max-width:(\d+)px\)\{([^\n]*)\}/);
+  const narrow = THEME_CSS.match(
+    /@container \(max-width:(\d+)px\)\{([^\n]*)\}/,
+  );
   assert.ok(narrow);
   assert.equal(Number(narrow[1]), M.wide - 1);
   assert.ok(

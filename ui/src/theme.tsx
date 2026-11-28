@@ -382,17 +382,26 @@ export const DRIP_PATH =
   "M0 0H20C15 0 13.5 3 13.5 8V30.5A4.6 4.6 0 1 1 6.5 30.5V8C6.5 3 5 0 0 0Z";
 
 /**
+ * The header is the one query container for the Halloween header, declared
+ * once here: named `wd-header` for the melting title's `@container wd-header`
+ * query, and an inline-size container, so the header motifs' unnamed
+ * `@container (...)` queries (which use the nearest ancestor container)
+ * resolve against it too. The header is already relative and isolated; the
+ * query container adds no visual change.
+ */
+const HEADER_CONTAINER_CSS = `${ON} .wd-header{container:wd-header / inline-size;}`;
+
+/**
  * Drip layout. .wd-hw-melt is an empty, zero-size inline-block at the end of
  * the name, so its top sits on the baseline; .wd-hw-drips takes that static
  * top and spans the name's width (left/right against the positioned name).
  * The drips follow the last line of the name, so they are left out (and the
  * title box keeps its height) whenever the header is narrow enough for the
  * title to wrap. That is a container query on the header, not a viewport
- * query, so a narrow host panel in a wide window is covered too. The header is
- * already relative and isolated; the query container adds no visual change.
+ * query, so a narrow host panel in a wide window is covered too (the header
+ * is the HEADER_CONTAINER_CSS query container).
  */
 const TITLE_MELT_CSS = `
-${ON} .wd-header{container:wd-header / inline-size;}
 ${ON} .wd-hw-title{padding-bottom:${TITLE_DRIP_DEPTH}em;}
 ${ON} .wd-hw-name{position:relative;}
 ${ON} .wd-hw-melt{display:inline-block;width:0;height:0;overflow:visible;vertical-align:baseline;}
@@ -404,18 +413,20 @@ ${TITLE_DRIPS.map(([c, len], i) => `${ON} .wd-hw-drip:nth-child(${i + 1}){left:$
 
 /**
  * Header motifs (Issue #135, strengthened). They live in a strip at the right
- * end of the header band. From `wide` px of viewport width both header rows
+ * end of the header band. When the header itself is at least `wide` px wide
+ * (a container query, so a host sidebar is accounted for), both header rows
  * (title block and picker row) keep `strip` px of right padding, and every
  * motif box, glow included, fits inside it, so no motif sits behind or under
- * header text. Below `wide` only the corner web shows, inside `narrowStrip`.
- * The padding is !important because the SDK's PageHeader may pad itself with
- * an inline style, which a plain rule would not override. Offsets are from the header's right edge (and its top, or bottom).
+ * header text. In a narrower header only the corner web shows, inside
+ * `narrowStrip`. The padding is !important because the SDK's PageHeader may
+ * pad itself with an inline style, which a plain rule would not override.
+ * Offsets are from the header's right edge (and its top, or bottom).
  */
 export const HEADER_MOTIFS = {
   wide: 900,
   strip: 272,
-  narrowStrip: 68,
-  narrowWeb: 60,
+  narrowStrip: 48,
+  narrowWeb: 44,
   web: { right: 0, top: 0, size: 132 },
   /** `glow`: how far the moon's box-shadow reaches past its disc. */
   moon: { right: 150, top: 12, size: 54, glow: 22 },
@@ -443,7 +454,7 @@ const CARD_WEB = svgUrl(
 );
 
 const HEADER_MOTIF_CSS = [
-  `${ON} .wd-hw-web{position:absolute;top:${H.web.top}px;right:${H.web.right}px;width:${H.web.size}px;height:${H.web.size}px;color:rgba(198,183,224,.62);}`,
+  `${ON} .wd-hw-web{position:absolute;top:${H.web.top}px;right:${H.web.right}px;width:${H.web.size}px;height:${H.web.size}px;color:${rgba(P.subText, 0.62)};}`,
   `${ON} .wd-hw-moon{position:absolute;top:${H.moon.top}px;right:${H.moon.right}px;width:${H.moon.size}px;height:${H.moon.size}px;border-radius:50%;
   background:radial-gradient(circle at 36% 34%,#FFF7E0 0%,${P.moon} 52%,#E2B85E 100%);
   box-shadow:0 0 10px 2px rgba(246,223,164,.5),0 0 18px 4px rgba(246,223,164,.18);}`,
@@ -454,9 +465,11 @@ const HEADER_MOTIF_CSS = [
   ),
   `${ON} .wd-hw-bat>svg{display:block;width:100%;height:auto;}`,
   `${ON} .wd-hw-lantern{position:absolute;display:block;line-height:0;bottom:${H.lantern.bottom}px;right:${H.lantern.right}px;}`,
-  `${ON} .wd-hw-lantern>.wd-hw-pumpkin{width:${H.lantern.size}px;height:${H.lantern.size}px;}`,
-  `@media (min-width:${H.wide}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${H.strip}px !important;}}`,
-  `@media (max-width:${H.wide - 1}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${H.narrowStrip}px !important;}` +
+  // The lantern pins its own look, so a restyle of the title's pumpkin mark does not carry over.
+  `${ON} .wd-hw-lantern>.wd-hw-pumpkin{display:block;width:${H.lantern.size}px;height:${H.lantern.size}px;color:${P.pumpkin};
+  filter:drop-shadow(0 0 4px rgba(255,117,24,.85)) drop-shadow(0 0 ${H.lantern.glow}px rgba(255,117,24,.45));transform:none;}`,
+  `@container (min-width:${H.wide}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${H.strip}px !important;}}`,
+  `@container (max-width:${H.wide - 1}px){${ON} .wd-header>:not(.wd-hw-decor){padding-right:${H.narrowStrip}px !important;}` +
     `${ON} .wd-hw-moon,${ON} .wd-hw-bat,${ON} .wd-hw-lantern{display:none;}` +
     `${ON} .wd-hw-web{width:${H.narrowWeb}px;height:${H.narrowWeb}px;}}`,
 ].join("\n");
@@ -503,6 +516,7 @@ ${ON} .wd-hw-title{display:inline-flex;align-items:center;gap:10px;
 ${ON} .wd-hw-pumpkin{display:inline-block;flex:none;width:32px;height:32px;color:${P.pumpkin};
   filter:drop-shadow(0 0 4px rgba(255,117,24,.85)) drop-shadow(0 0 12px rgba(255,117,24,.45));}
 ${ON} .wd-hw-pumpkin>svg{display:block;width:100%;height:100%;}
+${HEADER_CONTAINER_CSS}
 ${TITLE_MELT_CSS}
 
 ${ON} .wd-hw-decor{position:absolute;inset:0;z-index:0;pointer-events:none;}
