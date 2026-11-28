@@ -4,6 +4,7 @@
  * Reuses runDiagnosis() for R/C/H findings (no check logic is duplicated here) and
  * adds two small static probes (test foundation, review system). Read-only on the target.
  */
+import { discoverAgents } from "./checks/agents.ts";
 import { CHECK_DEFINITIONS } from "./definitions.ts";
 import { openRepo, parseJson, isRecord } from "./repo.ts";
 import type { Repo } from "./repo.ts";
@@ -450,7 +451,11 @@ const ASSET_DIRS = [
 ];
 
 export function inventoryAssets(repo: Repo): string[] {
-  return ASSET_DIRS.flatMap((d) => repo.walk(d)).sort();
+  // Crew app agents declared by app.json live outside these directories.
+  const crew = discoverAgents(repo)
+    .definitions.filter((d) => !d.sources.includes("kiro"))
+    .map((d) => d.path);
+  return [...ASSET_DIRS.flatMap((d) => repo.walk(d)), ...crew].sort();
 }
 
 const isBad = (f: EvalFinding): boolean =>
@@ -499,7 +504,9 @@ export function classifyAsset(
   // 手作業が要る
   if (bad.length > 0) return result("manual", bad);
   // 自動変換可: agent whose only (non-info) findings are none, with H2 v2-style info.
-  if (path.startsWith(".kiro/agents/") && path.endsWith(".json")) {
+  // Only top-level .kiro/agents/*.json: the automatic upgrade does not search
+  // subdirectories, and Crew app agents live outside its scan.
+  if (/^\.kiro\/agents\/[^/]+\.json$/.test(path)) {
     const v2 = mine.filter(
       (f) =>
         f.id === "H2" &&

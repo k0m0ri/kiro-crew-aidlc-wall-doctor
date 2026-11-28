@@ -1,0 +1,7 @@
+{
+  "name": "crew-app-agents",
+  "version": "0.1.0",
+  "displayName": "Crew app agents fixture",
+  "description": "Fixture for Wall Doctor Issue #152: a Crew app whose agent lives in agents/, next to Markdown and nested Kiro agents.",
+  "agents": ["agents/watcher.json"]
+}

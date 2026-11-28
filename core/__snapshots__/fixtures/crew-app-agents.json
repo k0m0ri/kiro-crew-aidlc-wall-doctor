@@ -1,0 +1,281 @@
+{
+  "harness": {
+    "score": 30,
+    "findings": [
+      {
+        "id": "H1",
+        "severity": "death-cause-likely",
+        "title": ".kiro/agents/release-notes.md の front matter がYAMLとしてparseできない",
+        "evidence": [
+          {
+            "file": ".kiro/agents/release-notes.md",
+            "line": 3,
+            "value": "値の中に「: 」がある（YAML では引用符が要る）",
+            "note": ".kiro/agents 直下・Markdown"
+          }
+        ],
+        "detail": "エージェント定義の発見 4 件（.kiro/agents 直下 2・サブディレクトリ 1・Crew app 1 / JSON 2・Markdown 2）。.kiro/agents の front matter の無い .md 2 件は定義として扱わない（prompt として参照されるもの 1 件）。H1 の検査: parse できた 3 / 発見 4 件（parse できない 1・検査できない 0）。JSON は本体を、Markdown は front matter を YAML として読む（本文は system prompt なので検査しない）。"
+      },
+      {
+        "id": "H2",
+        "severity": "info",
+        "title": "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
+        "evidence": [
+          {
+            "file": "agents/watcher.json",
+            "value": "top-level key \"allowedTools\"",
+            "note": "Crew app の定義（Crew が登録した後に自動アップグレードが及ぶかは未確認）"
+          }
+        ],
+        "detail": "欠陥と断定するものではなく、Kiro CLI v3 の自動変換が警告を残しうるパターン（それ自体は欠陥ではない）。エージェント定義の発見 4 件（.kiro/agents 直下 2・サブディレクトリ 1・Crew app 1 / JSON 2・Markdown 2）。.kiro/agents の front matter の無い .md 2 件は定義として扱わない（prompt として参照されるもの 1 件）。H2 の検査: 3 / 発見 4 件（parse できない・検査できない・オブジェクトでない定義 1 件は対象外）。JSON 定義 2 件には変換パターン（allowedTools の web_*・useLegacyMcpJson・v2 形式のトップレベルキー）を、Markdown 定義 1 件には front matter の CLI 2.x legacy フィールド（allowedTools / toolsSettings / useLegacyMcpJson）の有無を当てた。自動アップグレードが走査するのは .kiro/agents 直下の *.json だけ。"
+      },
+      {
+        "id": "H4",
+        "severity": "sign",
+        "title": "MCP server「build-watch」の command が対象リポジトリに見つからない",
+        "evidence": [
+          {
+            "file": "agents/watcher.json",
+            "value": "mcpServers.build-watch.command = \"./bin/build-watch-mcp\""
+          }
+        ],
+        "detail": "app root からの相対パスとしては存在しない。Crew がこの command をどのディレクトリから起動するかは公式文書に記載が無く、欠陥とは断定しない。エージェント定義の発見 4 件（.kiro/agents 直下 2・サブディレクトリ 1・Crew app 1 / JSON 2・Markdown 2）。.kiro/agents の front matter の無い .md 2 件は定義として扱わない（prompt として参照されるもの 1 件）。H4 の検査: .kiro/settings の JSON 0 件と、mcpServers を宣言するエージェント定義 1 件（parse できた定義 3 / 発見 4 件のうち）の MCP server 1 件。エージェント定義の command も設定と同じ規則で探す（Crew app の定義の相対パスは app root からの相対として探す）。"
+      },
+      {
+        "id": "H5",
+        "severity": "sign",
+        "title": "denyルールがどこにも定義されていない",
+        "evidence": [
+          {
+            "file": ".kiro/agents/reviewer.md",
+            "note": "front matter に deny キー・effect: deny なし（または空）"
+          },
+          {
+            "file": ".kiro/agents/team/helper.json",
+            "note": "deny キーなし（または空）"
+          },
+          {
+            "file": "agents/watcher.json",
+            "note": "deny キーなし（または空）"
+          }
+        ],
+        "detail": "空の deny 配列/オブジェクトは未定義として扱う。エージェント定義の発見 4 件（.kiro/agents 直下 2・サブディレクトリ 1・Crew app 1 / JSON 2・Markdown 2）。.kiro/agents の front matter の無い .md 2 件は定義として扱わない（prompt として参照されるもの 1 件）。H5 の検査: parse できたエージェント定義 3 / 発見 4 件（JSON は本体、Markdown は front matter）と .kiro/settings の JSON 0 件。名前に deny を含むキーと permissions の effect: deny を数える。Crew の deny 設定（Settings → Security）はリポジトリの外にあり、ここでは検査できない。"
+      }
+    ]
+  },
+  "adoption": {
+    "verdictKey": "adoptable",
+    "counts": {
+      "total": 0,
+      "auto": 0,
+      "human": 0,
+      "unconfirmedTarget": 0,
+      "unconfirmedTool": 3
+    },
+    "unconfirmed": [
+      {
+        "scope": "tool",
+        "message": "front matter の無い .kiro/agents の .md を Kiro がエージェント定義として読み込むかは公式文書に記載が無い（front matter + 本文の形だけを定義として扱った）",
+        "assets": [
+          ".kiro/agents/README.md"
+        ]
+      },
+      {
+        "scope": "tool",
+        "message": "Kiro が .kiro/agents のサブディレクトリにあるエージェント定義を読み込むかは公式文書に記載が無い（文書が挙げるのは .kiro/agents/<name>.json / .md で、自動アップグレードもサブディレクトリを走査しない）",
+        "assets": [
+          ".kiro/agents/team/helper.json"
+        ]
+      },
+      {
+        "scope": "tool",
+        "message": "Crew が app の agent JSON をどこに登録し、Kiro CLI V3 の profile 規則（自動アップグレードを含む）をどう適用するかは公式文書で未確認",
+        "assets": [
+          "agents/watcher.json"
+        ]
+      }
+    ],
+    "lost": [
+      {
+        "path": ".kiro/agents/release-notes.md",
+        "kind": "agent",
+        "why": "AI-DLC は自前のエージェントで動き、既存定義は使われない"
+      },
+      {
+        "path": ".kiro/agents/reviewer.md",
+        "kind": "agent",
+        "why": "AI-DLC は自前のエージェントで動き、既存定義は使われない"
+      },
+      {
+        "path": ".kiro/agents/team/helper.json",
+        "kind": "agent",
+        "why": "AI-DLC は自前のエージェントで動き、既存定義は使われない"
+      },
+      {
+        "path": "agents/watcher.json",
+        "kind": "agent",
+        "why": "AI-DLC は自前のエージェントで動き、既存定義は使われない"
+      }
+    ],
+    "inventory": [
+      {
+        "path": ".kiro/agents/README.md",
+        "kind": "other",
+        "origin": "kiro",
+        "receptacle": "as-is",
+        "state": "ready",
+        "displayClass": "as-is",
+        "confidence": {
+          "level": "tool-unconfirmed",
+          "tool": [
+            "front matter の無い .kiro/agents の .md を Kiro がエージェント定義として読み込むかは公式文書に記載が無い（front matter + 本文の形だけを定義として扱った）"
+          ],
+          "target": []
+        },
+        "findings": [],
+        "detail": [
+          "front matter の無い Markdown。エージェント定義（front matter + 本文）の形ではないので agent としては扱わない（読み取った上で、移行対象ではないと確認済み）"
+        ]
+      },
+      {
+        "path": ".kiro/agents/prompts/helper.md",
+        "kind": "other",
+        "origin": "kiro",
+        "receptacle": "as-is",
+        "state": "ready",
+        "displayClass": "as-is",
+        "confidence": {
+          "level": "confirmed",
+          "tool": [],
+          "target": []
+        },
+        "findings": [],
+        "detail": [
+          "エージェント定義 .kiro/agents/team/helper.json の prompt（file://）として参照されるファイル（読み取った上で、移行対象ではないと確認済み）"
+        ]
+      },
+      {
+        "path": ".kiro/agents/release-notes.md",
+        "kind": "agent",
+        "origin": "kiro",
+        "receptacle": "none",
+        "state": "ready",
+        "displayClass": "discard",
+        "confidence": {
+          "level": "confirmed",
+          "tool": [],
+          "target": []
+        },
+        "findings": [
+          "H1"
+        ],
+        "detail": [
+          "Markdown 形式（front matter が設定、本文が system prompt）",
+          "front matter を YAML として parse できない（値の中に「: 」がある（YAML では引用符が要る））。AI-DLC は使わないので無関係（破棄候補）"
+        ]
+      },
+      {
+        "path": ".kiro/agents/reviewer.md",
+        "kind": "agent",
+        "origin": "kiro",
+        "receptacle": "plugin",
+        "state": "fixable-human",
+        "displayClass": "manual",
+        "confidence": {
+          "level": "confirmed",
+          "tool": [],
+          "target": []
+        },
+        "findings": [],
+        "detail": [
+          "Markdown 形式（front matter が設定、本文が system prompt）",
+          "AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する"
+        ]
+      },
+      {
+        "path": ".kiro/agents/team/helper.json",
+        "kind": "agent",
+        "origin": "kiro",
+        "receptacle": "plugin",
+        "state": "fixable-human",
+        "displayClass": "manual",
+        "confidence": {
+          "level": "tool-unconfirmed",
+          "tool": [
+            "Kiro が .kiro/agents のサブディレクトリにあるエージェント定義を読み込むかは公式文書に記載が無い（文書が挙げるのは .kiro/agents/<name>.json / .md で、自動アップグレードもサブディレクトリを走査しない）"
+          ],
+          "target": []
+        },
+        "findings": [],
+        "detail": [
+          ".kiro/agents のサブディレクトリにある定義",
+          "AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する"
+        ]
+      },
+      {
+        "path": "agents/watcher.json",
+        "kind": "agent",
+        "origin": "crew",
+        "receptacle": "plugin",
+        "state": "fixable-human",
+        "displayClass": "manual",
+        "confidence": {
+          "level": "tool-unconfirmed",
+          "tool": [
+            "Crew が app の agent JSON をどこに登録し、Kiro CLI V3 の profile 規則（自動アップグレードを含む）をどう適用するかは公式文書で未確認"
+          ],
+          "target": []
+        },
+        "findings": [
+          "H4"
+        ],
+        "detail": [
+          "Crew app のエージェント定義（app.json の agents で宣言され、Crew が登録する）",
+          "AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する",
+          "H4: MCP server「build-watch」の command が対象リポジトリに見つからない（このエージェント定義の mcpServers。AI-DLC はこの定義を使わないので導入の障壁には数えない）"
+        ]
+      }
+    ]
+  },
+  "legacyMigration": [
+    {
+      "path": ".kiro/agents/README.md",
+      "classification": "keep",
+      "evidence": []
+    },
+    {
+      "path": ".kiro/agents/prompts/helper.md",
+      "classification": "keep",
+      "evidence": []
+    },
+    {
+      "path": ".kiro/agents/release-notes.md",
+      "classification": "discard",
+      "evidence": [
+        "H1"
+      ]
+    },
+    {
+      "path": ".kiro/agents/reviewer.md",
+      "classification": "manual",
+      "evidence": [
+        "H5"
+      ]
+    },
+    {
+      "path": ".kiro/agents/team/helper.json",
+      "classification": "manual",
+      "evidence": [
+        "H5"
+      ]
+    },
+    {
+      "path": "agents/watcher.json",
+      "classification": "manual",
+      "evidence": [
+        "H4",
+        "H5"
+      ]
+    }
+  ]
+}

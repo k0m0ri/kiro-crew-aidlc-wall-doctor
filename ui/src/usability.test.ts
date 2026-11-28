@@ -10,9 +10,11 @@ import {
   ASSET_STATE_MEANING,
   CONSTRUCTION_NOTE,
   GATEWAY_NEXT_STEP,
+  ORIGIN_LABEL,
   RECEPTACLE_MEANING,
   REMEDIATION_VIEW,
   UNCONFIRMED_TARGET_MEANING,
+  originNote,
   pendingIdleHint,
 } from "./view.ts";
 import { HARNESS_OBSERVATION_TERMS, NO_FREEZE_LINE } from "./experiments.ts";
@@ -116,8 +118,22 @@ test("the asset table explains every receptacle and state core can emit", () => 
     assert.doesNotMatch(m, /[;.]$|;/);
   assert.match(fn("AssetsSection"), /<\/summary>\s*<AssetTermsLegend \/>/);
   const row = fn("AssetRow");
+  assert.match(row, /originNote\(x\.kind, x\.origin\)/);
   assert.match(row, /title=\{RECEPTACLE_MEANING\[x\.receptacle\]\}/);
   assert.match(row, /title=\{ASSET_STATE_MEANING\[x\.state\]\}/);
+});
+
+test("the asset table names the origin a kind does not already say (Crew app agents, Issue #152)", () => {
+  assert.deepEqual(
+    Object.keys(ORIGIN_LABEL).sort(),
+    coreUnion("inventory.ts", "Origin").sort(),
+  );
+  assert.equal(originNote("agent", "crew"), ORIGIN_LABEL.crew);
+  assert.equal(originNote("other", "crew"), ORIGIN_LABEL.crew);
+  assert.equal(originNote("other", "claude"), ORIGIN_LABEL.claude);
+  assert.equal(originNote("agent", "kiro"), undefined);
+  assert.equal(originNote("claude-agent", "claude"), undefined);
+  assert.equal(originNote("codex", "codex"), undefined);
 });
 
 test("the Bot check-in and Live chips say where their record came from", () => {

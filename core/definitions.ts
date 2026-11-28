@@ -172,8 +172,9 @@ export const CHECK_DEFINITIONS = {
   },
   H1: {
     area: "harness",
-    name: "Agent files are valid JSON",
-    summary: "Every agent definition in .kiro/agents parses as JSON.",
+    name: "Agent files parse",
+    summary:
+      "Every discovered agent definition parses: JSON in .kiro/agents (any depth) and agents declared in a Crew app.json, and the YAML front matter of Markdown agents in .kiro/agents.",
     meaning:
       "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。",
   },
@@ -181,7 +182,7 @@ export const CHECK_DEFINITIONS = {
     area: "harness",
     name: "Agents convert to Kiro CLI v3",
     summary:
-      "Agent keys and values that the automatic Kiro CLI v3 conversion cannot carry over.",
+      "Agent keys and values that the automatic Kiro CLI v3 conversion cannot carry over (JSON agents), and CLI 2.x fields in the front matter of Markdown agents, which the conversion does not touch.",
     meaning:
       "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。",
   },
@@ -197,7 +198,7 @@ export const CHECK_DEFINITIONS = {
     area: "harness",
     name: "MCP commands exist",
     summary:
-      "The command of every MCP server in .kiro/settings exists, so the tool can start.",
+      "The command of every MCP server in .kiro/settings and in the discovered agent definitions exists, so the tool can start.",
     meaning:
       "MCPサーバーのcommandが実在しないと、そのツールは起動せずエージェントが必要な能力を失う。",
     barrier:
@@ -207,7 +208,7 @@ export const CHECK_DEFINITIONS = {
     area: "harness",
     name: "Deny rules defined",
     summary:
-      "Agents or settings define deny rules that forbid dangerous operations.",
+      "Agent definitions (JSON bodies and Markdown front matter) or settings define deny rules that forbid dangerous operations.",
     meaning:
       "denyルールが無いと、エージェントに危険な操作を禁じる防波堤が無く、暴走時の被害を止められない。",
   },

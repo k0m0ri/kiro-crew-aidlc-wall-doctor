@@ -217,6 +217,25 @@ export const ASSET_STATE_MEANING: Record<string, string> = {
   unconfirmed: "could not be read or interpreted",
 };
 
+/** Which harness an asset belongs to (core/inventory.ts Origin). */
+export const ORIGIN_LABEL: Record<string, string> = {
+  kiro: "Kiro",
+  crew: "Crew app (declared in app.json)",
+  claude: "Claude Code",
+  codex: "Codex",
+  aidlc: "AI-DLC",
+};
+
+/**
+ * The origin shown under an asset's kind, when the kind does not already say
+ * it: a Crew app agent has kind "agent" like a Kiro one (Issue #152). Kiro is
+ * the default and is not repeated.
+ */
+export function originNote(kind: string, origin: string): string | undefined {
+  if (origin === "kiro" || kind.startsWith(origin)) return undefined;
+  return ORIGIN_LABEL[origin] ?? origin;
+}
+
 const DECIDED_KIND: Record<string, string> = {
   "dry-run": "dry run",
   apply: "treatment",
