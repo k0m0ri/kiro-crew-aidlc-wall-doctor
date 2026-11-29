@@ -72,6 +72,11 @@ import {
 } from "./recorded-results";
 import { storageLedgerStore, type CheckinEntry } from "./checkins";
 import {
+  checkinFreshness,
+  freshnessText,
+  type CheckinFreshness,
+} from "./checkin-freshness";
+import {
   rulesOf,
   storageRulesStore,
   type RulesObservation,
@@ -2058,6 +2063,15 @@ const WATCH_PILL: Record<
   "not-registered": { tone: "gray", symbol: "–", label: "Not watched" },
 };
 
+const FRESHNESS_PILL: Record<
+  CheckinFreshness["state"],
+  { tone: Tone; symbol: string }
+> = {
+  none: { tone: "gray", symbol: "–" },
+  current: { tone: "green", symbol: "✓" },
+  overdue: { tone: "yellow", symbol: "!" },
+};
+
 /** Delete with an explicit confirmation step that names the project and what goes. */
 function DeleteControl({
   name,
@@ -2131,6 +2145,15 @@ function ImportWatchRow({
     ? bp.state.ledger.filter((e) => e.projectKey === key).length
     : 0;
   const block = liveDeleteBlock(bp.live, path);
+  // Freshness only for a project the adopted registry says is watched: an
+  // opted-out or unregistered project is never "overdue".
+  const [now] = useState(() => new Date());
+  const fresh =
+    key && w.kind === "watched"
+      ? checkinFreshness(bp.state.ledger, key, now)
+      : undefined;
+  const freshText = fresh ? freshnessText(fresh) : undefined;
+  const freshPill = fresh ? FRESHNESS_PILL[fresh.state] : undefined;
   return (
     <div
       data-testid="import-watch-row"
@@ -2149,6 +2172,15 @@ function ImportWatchRow({
       <Pill tone={pill.tone} symbol={pill.symbol} title={w.label}>
         {pill.label}
       </Pill>
+      {freshPill && freshText && (
+        <Pill
+          tone={freshPill.tone}
+          symbol={freshPill.symbol}
+          title={freshText.detail}
+        >
+          {freshText.label}
+        </Pill>
+      )}
       {w.kind === "not-loaded" ? (
         <Btn
           onClick={() => void bp.bot.loadWatch(appDir)}
@@ -2185,6 +2217,14 @@ function ImportWatchRow({
           : ""}
         {block ? ` Delete is held back: ${block}` : ""}
       </span>
+      {freshText && (
+        <span
+          data-testid="checkin-freshness"
+          style={{ fontSize: 12.5, color: MUTED, flexBasis: "100%" }}
+        >
+          {freshText.detail}
+        </span>
+      )}
     </div>
   );
 }
