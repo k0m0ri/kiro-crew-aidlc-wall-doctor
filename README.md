@@ -4,6 +4,10 @@
 
 > **Should this project adopt AI-DLC v2 — and what has to happen first?**
 
+![Wall Doctor dashboard in the Halloween theme, showing the adoption verdict Conditional with 4 blocking barriers for the dead-memo-cli demo dataset](./docs/images/dashboard-halloween.png)
+
+_The Wall Doctor dashboard in Kiro Crew, showing the built-in dead-memo-cli (demo) dataset in the Halloween theme._
+
 Wall Doctor reads an existing project's harness (Kiro steering, specs, custom agents, CLAUDE.md / AGENTS.md), turns static findings into named adoption barriers for AI-DLC v2 (2.11.4), and derives a provisional verdict from those barriers rather than from a score. On dead-link-cli, two approved treatments applied to a copy took it from Conditional (4 barriers) to Adoptable, with build and test going from exit 1 to exit 0. One of the four barriers needed a human decision and is still owed (see [Measured results](#measured-results)).
 
 A Kiro Crew app, built for Kiroween 2026 (category: Resurrection). What gets resurrected is not the project but its outdated development harness: evolving it onto AI-DLC v2 ([awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)) is how it comes back to life. `dead-link-cli` is the example. Its steering still claimed Node 16, CommonJS and Jest; the code had moved to Node ≥20, ESM and Vitest. A harness that lies to the agent is a dead harness. Wall Doctor measures that gap, treats it in a copy, checks the copy with build and test, and reports `Revival verified` only if both exit 0. A Japanese companion version is available in [README.ja.md](./README.ja.md).
