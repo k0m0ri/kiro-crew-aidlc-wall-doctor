@@ -963,8 +963,8 @@ var f = [
 	{
 		id: "third-party-dataset-a",
 		measurement: {
-			generatedAt: "2026-11-22",
-			engineCommit: "c118bbb",
+			generatedAt: "2026-11-29",
+			engineCommit: "30d14c7",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset A",
@@ -972,7 +972,7 @@ var f = [
 		meta: [
 			"1 spec",
 			"Last commit: 2026-04-05",
-			"Diagnosed read-only on 2026-11-22"
+			"Diagnosed read-only on 2026-11-29"
 		],
 		status: "Real repository",
 		counts: {
@@ -3482,10 +3482,11 @@ var f = [
 				axis: "harness",
 				id: "H1",
 				severity: "no-material",
-				title: ".kiro/agents/*.json が無くエージェント定義を判定できない",
+				title: "エージェント定義（.kiro/agents/**/*.json・*.md、app.json の agents）が無く判定できない",
 				meaning: "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。",
 				scoring: "scored",
-				evidence: [{ file: ".kiro/agents" }]
+				evidence: [{ file: ".kiro/agents" }],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H1 の検査: parse できた 0 / 発見 0 件（parse できない 0・検査できない 0）。JSON は本体を、Markdown は front matter を YAML として読む（本文は system prompt なので検査しない）。"
 			},
 			{
 				axis: "harness",
@@ -3494,7 +3495,8 @@ var f = [
 				title: "parse可能なエージェント定義が無く変換パターンを判定できない",
 				meaning: "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。",
 				scoring: "scored",
-				evidence: [{ file: ".kiro/agents" }]
+				evidence: [{ file: ".kiro/agents" }],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H2 の検査: 0 / 発見 0 件（parse できない・検査できない・オブジェクトでない定義 0 件は対象外）。JSON 定義 0 件には変換パターン（allowedTools の web_*・useLegacyMcpJson・v2 形式のトップレベルキー）を、Markdown 定義 0 件には front matter の CLI 2.x legacy フィールド（allowedTools / toolsSettings / useLegacyMcpJson）の有無を当てた。自動アップグレードが走査するのは .kiro/agents 直下の *.json だけ。"
 			},
 			{
 				axis: "harness",
@@ -3519,7 +3521,8 @@ var f = [
 				evidence: [{
 					file: ".kiro/settings/mcp.json",
 					note: "OK"
-				}]
+				}],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H4 の検査: .kiro/settings の JSON 1 件と、mcpServers を宣言するエージェント定義 0 件（parse できた定義 0 / 発見 0 件のうち）の MCP server 3 件。エージェント定義の command も設定と同じ規則で探す（Crew app の定義の相対パスは app root からの相対として探す）。"
 			},
 			{
 				axis: "harness",
@@ -3532,7 +3535,7 @@ var f = [
 					file: ".kiro/settings/mcp.json",
 					note: "deny キーなし（または空）"
 				}],
-				detail: "空の deny 配列/オブジェクトは未定義として扱う。"
+				detail: "空の deny 配列/オブジェクトは未定義として扱う。エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H5 の検査: parse できたエージェント定義 0 / 発見 0 件（JSON は本体、Markdown は front matter）と .kiro/settings の JSON 1 件。名前に deny を含むキーと permissions の effect: deny を数える。"
 			},
 			{
 				axis: "tests",
@@ -3621,8 +3624,8 @@ var f = [
 	{
 		id: "third-party-dataset-b",
 		measurement: {
-			generatedAt: "2026-11-22",
-			engineCommit: "c118bbb",
+			generatedAt: "2026-11-29",
+			engineCommit: "30d14c7",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset B",
@@ -3631,7 +3634,7 @@ var f = [
 			"Active control repository",
 			"28 specs",
 			"Last commit: 2026-11-01",
-			"Diagnosed read-only on 2026-11-22"
+			"Diagnosed read-only on 2026-11-29"
 		],
 		status: "Real repository",
 		counts: {
@@ -9614,10 +9617,11 @@ var f = [
 				axis: "harness",
 				id: "H1",
 				severity: "no-material",
-				title: ".kiro/agents/*.json が無くエージェント定義を判定できない",
+				title: "エージェント定義（.kiro/agents/**/*.json・*.md、app.json の agents）が無く判定できない",
 				meaning: "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。",
 				scoring: "scored",
-				evidence: [{ file: ".kiro/agents" }]
+				evidence: [{ file: ".kiro/agents" }],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H1 の検査: parse できた 0 / 発見 0 件（parse できない 0・検査できない 0）。JSON は本体を、Markdown は front matter を YAML として読む（本文は system prompt なので検査しない）。"
 			},
 			{
 				axis: "harness",
@@ -9626,7 +9630,8 @@ var f = [
 				title: "parse可能なエージェント定義が無く変換パターンを判定できない",
 				meaning: "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。",
 				scoring: "scored",
-				evidence: [{ file: ".kiro/agents" }]
+				evidence: [{ file: ".kiro/agents" }],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H2 の検査: 0 / 発見 0 件（parse できない・検査できない・オブジェクトでない定義 0 件は対象外）。JSON 定義 0 件には変換パターン（allowedTools の web_*・useLegacyMcpJson・v2 形式のトップレベルキー）を、Markdown 定義 0 件には front matter の CLI 2.x legacy フィールド（allowedTools / toolsSettings / useLegacyMcpJson）の有無を当てた。自動アップグレードが走査するのは .kiro/agents 直下の *.json だけ。"
 			},
 			{
 				axis: "harness",
@@ -9641,10 +9646,11 @@ var f = [
 				axis: "harness",
 				id: "H4",
 				severity: "no-material",
-				title: ".kiro/settings/*.json が無くMCP設定を判定できない",
+				title: ".kiro/settings/*.json が無く、エージェント定義にも mcpServers の宣言が無いためMCP設定を判定できない",
 				meaning: "MCPサーバーのcommandが実在しないと、そのツールは起動せずエージェントが必要な能力を失う。",
 				scoring: "scored",
-				evidence: [{ file: ".kiro/settings" }]
+				evidence: [{ file: ".kiro/settings" }],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H4 の検査: .kiro/settings の JSON 0 件と、mcpServers を宣言するエージェント定義 0 件（parse できた定義 0 / 発見 0 件のうち）の MCP server 0 件。エージェント定義の command も設定と同じ規則で探す（Crew app の定義の相対パスは app root からの相対として探す）。"
 			},
 			{
 				axis: "harness",
@@ -9653,7 +9659,8 @@ var f = [
 				title: "agent定義/設定JSONが無くdenyルールを判定できない",
 				meaning: "denyルールが無いと、エージェントに危険な操作を禁じる防波堤が無く、暴走時の被害を止められない。",
 				scoring: "scored",
-				evidence: [{ file: ".kiro/agents" }, { file: ".kiro/settings" }]
+				evidence: [{ file: ".kiro/agents" }, { file: ".kiro/settings" }],
+				detail: "エージェント定義の発見 0 件（.kiro/agents 直下 0・サブディレクトリ 0・Crew app 0 / JSON 0・Markdown 0）。H5 の検査: parse できたエージェント定義 0 / 発見 0 件（JSON は本体、Markdown は front matter）と .kiro/settings の JSON 0 件。名前に deny を含むキーと permissions の effect: deny を数える。"
 			},
 			{
 				axis: "tests",
