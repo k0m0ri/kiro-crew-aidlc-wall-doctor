@@ -22,13 +22,28 @@ const CORE = fileURLToPath(new URL(".", import.meta.url));
 const SNAPSHOTS = join(CORE, "..", "ui", "src", "data", "snapshots");
 const read = (rel: string): string => readFileSync(join(CORE, rel), "utf8");
 
+/**
+ * Helpers in core/checks that read the target for the checks but create no
+ * finding themselves (Issue #152: agent discovery, front matter parser).
+ */
+const CHECK_HELPERS = ["checks/agents.ts", "checks/frontmatter.ts"];
+
 /** The sources that create findings (diagnosis checks + evaluation checks). */
 const CHECK_SOURCES = [
   ...readdirSync(join(CORE, "checks"))
     .filter((f) => f.endsWith(".ts"))
-    .map((f) => `checks/${f}`),
+    .map((f) => `checks/${f}`)
+    .filter((f) => !CHECK_HELPERS.includes(f)),
   "evaluation.ts",
 ];
+
+test("the check helpers create no finding (so they are rightly outside CHECK_SOURCES)", () => {
+  for (const f of CHECK_HELPERS) {
+    const text = read(f);
+    assert.doesNotMatch(text, /\bseverity\s*:/, f);
+    assert.doesNotMatch(text, /CHECK_DEFINITIONS/, f);
+  }
+});
 
 /** The main meaning plus any branch-specific ones. */
 const definedMeanings = (c: CheckDefinition): string[] => [

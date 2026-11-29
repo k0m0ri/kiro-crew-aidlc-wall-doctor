@@ -9,6 +9,8 @@
  *
  * Read-only on the target (reads through Repo only).
  */
+import { AGENTS_DIR, APP_MANIFEST, discoverAgents } from "./checks/agents.ts";
+import type { AgentDefinition } from "./checks/agents.ts";
 import { parseTasks } from "./checks/requirements.ts";
 import { isRecord, iterLines, parseJson } from "./repo.ts";
 import type { Repo } from "./repo.ts";
@@ -27,7 +29,8 @@ export type Receptacle = "as-is" | "plugin" | "memory" | "kb" | "none";
  */
 export type AssetState =
   "ready" | "fixable-auto" | "fixable-human" | "unconfirmed";
-export type Origin = "kiro" | "claude" | "codex" | "aidlc";
+/** crew: declared by a Kiro Crew app manifest (app.json), outside .kiro/agents. */
+export type Origin = "kiro" | "crew" | "claude" | "codex" | "aidlc";
 export type AssetKind =
   | "steering"
   | "agent"
@@ -632,6 +635,117 @@ function hookAssets(
   });
 }
 
+// ------------------------------------------------------------------ agents
+
+export const TOOL_NESTED_AGENT =
+  "Kiro が .kiro/agents のサブディレクトリにあるエージェント定義を読み込むかは公式文書に記載が無い（文書が挙げるのは .kiro/agents/<name>.json / .md で、自動アップグレードもサブディレクトリを走査しない）";
+export const TOOL_CREW_AGENT =
+  "Crew が app の agent JSON をどこに登録し、Kiro CLI V3 の profile 規則（自動アップグレードを含む）をどう適用するかは公式文書で未確認";
+export const TOOL_PLAIN_MD_AGENT =
+  "front matter の無い .kiro/agents の .md を Kiro がエージェント定義として読み込むかは公式文書に記載が無い（front matter + 本文の形だけを定義として扱った）";
+export const TOOL_EXT_CASE =
+  "拡張子の大文字小文字だけが異なるファイル（例: .JSON / .MD）を Kiro がエージェント定義として読み込むかは公式文書に記載が無い";
+export const TOOL_UNSUPPORTED_AGENT =
+  "このツールでは parse できるかを判定できないエージェント定義がある（front matter がこのツールの解釈しない YAML の記法を使う、または Crew が扱いを定めていない形式）";
+
+const AGENT_UNUSED =
+  "AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する";
+
+/** H4 findings of an MCP server declared inside this agent definition. */
+function agentMcpFindings(findings: readonly F[], path: string): F[] {
+  return findings.filter(
+    (f) =>
+      f.id === "H4" &&
+      (f.severity === "death-cause-likely" || f.severity === "sign") &&
+      f.evidence.some((e) => e.file === path),
+  );
+}
+
+/**
+ * One discovered agent definition. Whatever its location or format, AI-DLC
+ * does not use it (lost on adoption) and rebuilding it as a plugin agent is
+ * a human decision; a definition that does not parse is a discard candidate.
+ */
+function agentAsset(
+  d: AgentDefinition,
+  findings: readonly F[],
+): InventoryAsset {
+  const crew = d.sources.includes("crew");
+  const origin: Origin = d.sources.includes("kiro") ? "kiro" : "crew";
+  const where: string[] = [];
+  if (crew)
+    where.push(
+      "Crew app のエージェント定義（app.json の agents で宣言され、Crew が登録する）",
+    );
+  if (d.format === "markdown")
+    where.push("Markdown 形式（front matter が設定、本文が system prompt）");
+  if (d.nested) where.push(".kiro/agents のサブディレクトリにある定義");
+  if (d.promptOf.length > 0)
+    where.push(
+      `エージェント定義 ${d.promptOf.join(", ")} の prompt（file://）としても参照される（front matter があるため定義としても扱った）`,
+    );
+  const tool = [
+    ...(d.nested ? [TOOL_NESTED_AGENT] : []),
+    ...(crew ? [TOOL_CREW_AGENT] : []),
+  ];
+  const mcp = agentMcpFindings(findings, d.path);
+  const mcpDetail = mcp.map(
+    (f) =>
+      `${f.id}: ${f.title}（このエージェント定義の mcpServers。AI-DLC はこの定義を使わないので導入の障壁には数えない）`,
+  );
+  const base = {
+    path: d.path,
+    origin,
+    kind: "agent" as const,
+    lostOnAdoption: true,
+  };
+  const p = d.parse;
+  if (p.status === "unreadable")
+    return mkAsset({
+      ...base,
+      receptacle: "none",
+      state: "unconfirmed",
+      confidence: conf(tool, ["エージェント定義のファイルを読めない"]),
+      findings: ["H1"],
+      detail: [...where, "読めないため、作り直すか破棄するかを判断できない"],
+    });
+  if (p.status === "unsupported")
+    return mkAsset({
+      ...base,
+      receptacle: "plugin",
+      state: "unconfirmed",
+      confidence: conf([...tool, TOOL_UNSUPPORTED_AGENT]),
+      findings: ["H1"],
+      detail: [
+        ...where,
+        `parse できるかを判定できない: ${p.error}${p.line !== undefined ? `（${p.line} 行目）` : ""}`,
+        AGENT_UNUSED,
+      ],
+    });
+  if (p.status === "broken")
+    return mkAsset({
+      ...base,
+      receptacle: "none",
+      state: "ready",
+      confidence: conf(tool),
+      findings: ["H1"],
+      detail: [
+        ...where,
+        d.format === "json"
+          ? "JSON として parse できない。AI-DLC は使わないので無関係（破棄候補）"
+          : `front matter を YAML として parse できない（${p.error}）。AI-DLC は使わないので無関係（破棄候補）`,
+      ],
+    });
+  return mkAsset({
+    ...base,
+    receptacle: "plugin",
+    state: "fixable-human",
+    confidence: conf(tool),
+    findings: idsOf(mcp),
+    detail: [...where, AGENT_UNUSED, ...mcpDetail],
+  });
+}
+
 // ----------------------------------------------------------------- specs
 
 function specAssets(repo: Repo, findings: readonly F[]): InventoryAsset[] {
@@ -746,6 +860,9 @@ export function detectAidlc(repo: Repo): AidlcInstall {
 
 const CODEX_FILES = ["AGENTS.md", "AGENTS.override.md"];
 
+const CLAUDE_AGENT_NOTE =
+  "Claude Code のエージェント定義。導入先ハーネスが kiro のため、Kiro のエージェント規則（H1 / H2 / H4 / H5）では検査しない";
+
 export function buildInventory(
   repo: Repo,
   findings: readonly F[],
@@ -780,37 +897,88 @@ export function buildInventory(
       detail: [`${what}（読み取った上で、移行対象ではないと確認済み）`],
     });
 
-  for (const p of repo.walk(".kiro/agents")) {
-    // H1 reads only top-level *.json as agent definitions.
-    if (!/^\.kiro\/agents\/[^/]+\.json$/.test(p)) {
-      out.push(otherFile(p, "kiro", "agent 定義以外のファイル"));
+  // Agent definitions (Issue #152): the same discovery the H checks use.
+  const agents = discoverAgents(repo);
+  const defs = new Map(agents.definitions.map((d) => [d.path, d]));
+  const sides = new Map(agents.sideFiles.map((s) => [s.path, s]));
+  for (const p of repo.walk(AGENTS_DIR)) {
+    const d = defs.get(p);
+    if (d !== undefined) {
+      out.push(agentAsset(d, findings));
       continue;
     }
-    const broken = findings.some(
-      (f) =>
-        f.id === "H1" &&
-        f.severity === "death-cause-likely" &&
-        f.evidence.some((e) => e.file === p),
-    );
+    const s = sides.get(p);
+    if (s !== undefined && s.promptOf.length > 0)
+      out.push(
+        otherFile(
+          p,
+          "kiro",
+          `エージェント定義 ${s.promptOf.join(", ")} の prompt（file://）として参照されるファイル`,
+        ),
+      );
+    else if (s !== undefined)
+      out.push(
+        mkAsset({
+          path: p,
+          origin: "kiro",
+          kind: "other",
+          receptacle: "as-is",
+          state: "ready",
+          confidence: conf([TOOL_PLAIN_MD_AGENT]),
+          detail: [
+            "front matter の無い Markdown。エージェント定義（front matter + 本文）の形ではないので agent としては扱わない（読み取った上で、移行対象ではないと確認済み）",
+          ],
+        }),
+      );
+    else if (/\.(?:json|md)$/i.test(p))
+      // Discovery matches the extensions case-sensitively (.json / .md).
+      out.push(
+        mkAsset({
+          path: p,
+          origin: "kiro",
+          kind: "other",
+          receptacle: "as-is",
+          state: "ready",
+          confidence: conf([TOOL_EXT_CASE]),
+          detail: [
+            "拡張子の大文字小文字が .json / .md と異なるため、エージェント定義としては検査していない",
+          ],
+        }),
+      );
+    else out.push(otherFile(p, "kiro", "agent 定義以外のファイル"));
+  }
+  // Crew app agents that live outside .kiro/agents (the walk above already
+  // listed any declared file inside it). One declared inside another asset
+  // directory (steering, specs, hooks, settings, .claude) is listed there
+  // once; see crewAlsoDeclared below.
+  const crewElsewhere = agents.definitions.filter(
+    (d) => !d.path.startsWith(`${AGENTS_DIR}/`),
+  );
+  const manifest = agents.manifest;
+  if (
+    manifest.state === "unreadable" ||
+    manifest.state === "broken" ||
+    manifest.state === "bad-agents"
+  )
     out.push(
       mkAsset({
-        path: p,
-        origin: "kiro",
-        kind: "agent",
-        receptacle: broken ? "none" : "plugin",
-        state: broken ? "ready" : "fixable-human",
-        findings: broken ? ["H1"] : [],
-        lostOnAdoption: true,
-        detail: broken
-          ? [
-              "JSON として parse できない。AI-DLC は使わないので無関係（破棄候補）",
-            ]
-          : [
-              "AI-DLC は自前のエージェントで動き、この定義は使われない。plugin の agents として作り直すかは人が判断する",
-            ],
+        path: APP_MANIFEST,
+        origin: "crew",
+        kind: "other",
+        receptacle: "none",
+        state: "unconfirmed",
+        confidence: conf(
+          [],
+          [
+            `${manifest.error ?? "app.json を解決できない"}。Crew app のエージェント定義を特定できない`,
+          ],
+        ),
+        findings: ["H1"],
+        detail: [
+          "Crew app のマニフェスト。agents の宣言を読めず、宣言されたエージェント定義を棚卸しできない",
+        ],
       }),
     );
-  }
 
   const hookFiles = new Set(kiroHookFiles(repo));
   const parsedHooks = [...hookFiles].map((p) => readHooks(repo, p, "kiro"));
@@ -872,6 +1040,7 @@ export function buildInventory(
   const claudeUnit = (
     path: string,
     kind: "claude-agent" | "claude-skill" | "claude-command",
+    note?: string,
   ): InventoryAsset =>
     mkAsset({
       path,
@@ -882,10 +1051,19 @@ export function buildInventory(
       lostOnAdoption: true,
       detail: [
         "claude ハーネスとは共存できるが、AI-DLC のワークフローからは使われない。plugin として作り直すかは人が判断する",
+        ...(note !== undefined ? [note] : []),
       ],
     });
+  // Same visibility rule as .kiro/agents: every file is listed, Markdown
+  // files are the agent definitions. They are not judged with Kiro's agent
+  // rules (H1 / H2 / H4 / H5 say so in their coverage statement).
+  const claudeAgents = new Set(agents.claudeAgents);
   for (const p of repo.walk(".claude/agents"))
-    out.push(claudeUnit(p, "claude-agent"));
+    out.push(
+      claudeAgents.has(p)
+        ? claudeUnit(p, "claude-agent", CLAUDE_AGENT_NOTE)
+        : otherFile(p, "claude", "agent 定義（.md）以外のファイル"),
+    );
   for (const n of repo.list(".claude/skills"))
     out.push(claudeUnit(`.claude/skills/${n}`, "claude-skill"));
   for (const p of repo.walk(".claude/commands"))
@@ -919,6 +1097,19 @@ export function buildInventory(
         ],
       }),
     );
+
+  // Crew app agents: listed after every directory walk, so a declared file
+  // that another walk already listed keeps that one asset (with a note) and
+  // is never counted twice.
+  for (const d of crewElsewhere) {
+    const listed = out.filter((a) => a.path === d.path);
+    if (listed.length === 0) out.push(agentAsset(d, findings));
+    else
+      for (const a of listed)
+        a.detail.push(
+          "Crew app の agents でもエージェント定義として宣言されている（H1 / H2 / H4 / H5 はエージェント定義として検査する）",
+        );
+  }
 
   // Codex: detected, out of scope, never silently ignored.
   for (const f of CODEX_FILES)

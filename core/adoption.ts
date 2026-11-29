@@ -272,6 +272,9 @@ function deriveBarriers(
         // unconfirmed items (see the inventory), not barriers.
         if (f.severity !== "death-cause-likely") break;
         const e = f.evidence[0];
+        // An MCP server declared inside an agent definition goes with that
+        // agent, which AI-DLC does not use: a harness finding, not a barrier.
+        if (assets.some((a) => a.path === e?.file && a.kind === "agent")) break;
         const name = /mcpServers\.(.+)\.command/.exec(e?.value ?? "")?.[1];
         add({
           key: `H4:${e?.file ?? "?"}:${name ?? "parse"}`,

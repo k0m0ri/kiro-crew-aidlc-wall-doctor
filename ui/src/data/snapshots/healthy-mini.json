@@ -1,8 +1,8 @@
 {
   "provenance": {
     "repository": "k0m0ri/kiro-crew-aidlc-wall-doctor",
-    "measuredOn": "2026-11-22",
-    "engineCommit": "c118bbbdd3f05ca51a798c89de6862657ca44f68",
+    "measuredOn": "2026-11-28",
+    "engineCommit": "30d14c7530a5fc1e63168128d1d28e73fc68d28b",
     "targetCommit": "588f92a566648ecd58c0cee6ad12049bfa204da5",
     "targetCommitDate": "2026-11-10",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
@@ -29,7 +29,7 @@
   },
   "evaluation": {
     "target": "<target>",
-    "timestamp": "2026-11-22T00:00:00.000Z",
+    "timestamp": "2026-11-28T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",
@@ -779,15 +779,16 @@
       "axis": "harness",
       "id": "H1",
       "severity": "info",
-      "title": "エージェント定義 1 件はすべてJSONとして有効",
+      "title": "エージェント定義 1 件はすべて parse できた（JSON 1・Markdown front matter 0）",
       "meaning": "エージェント定義がJSONとして壊れていると、そのエージェントは読み込まれず自動化が止まる。",
       "scoring": "scored",
       "evidence": [
         {
           "file": ".kiro/agents/dev.json",
-          "note": "parse OK"
+          "note": "parse OK（.kiro/agents 直下・JSON）"
         }
-      ]
+      ],
+      "detail": "エージェント定義の発見 1 件（.kiro/agents 直下 1・サブディレクトリ 0・Crew app 0 / JSON 1・Markdown 0）。H1 の検査: parse できた 1 / 発見 1 件（parse できない 0・検査できない 0）。JSON は本体を、Markdown は front matter を YAML として読む（本文は system prompt なので検査しない）。"
     },
     {
       "axis": "harness",
@@ -801,7 +802,8 @@
           "file": ".kiro/agents/dev.json",
           "note": "該当パターンなし"
         }
-      ]
+      ],
+      "detail": "エージェント定義の発見 1 件（.kiro/agents 直下 1・サブディレクトリ 0・Crew app 0 / JSON 1・Markdown 0）。H2 の検査: 1 / 発見 1 件（parse できない・検査できない・オブジェクトでない定義 0 件は対象外）。JSON 定義 1 件には変換パターン（allowedTools の web_*・useLegacyMcpJson・v2 形式のトップレベルキー）を、Markdown 定義 0 件には front matter の CLI 2.x legacy フィールド（allowedTools / toolsSettings / useLegacyMcpJson）の有無を当てた。自動アップグレードが走査するのは .kiro/agents 直下の *.json だけ。"
     },
     {
       "axis": "harness",
@@ -829,7 +831,8 @@
           "file": ".kiro/settings/mcp.json",
           "note": "OK"
         }
-      ]
+      ],
+      "detail": "エージェント定義の発見 1 件（.kiro/agents 直下 1・サブディレクトリ 0・Crew app 0 / JSON 1・Markdown 0）。H4 の検査: .kiro/settings の JSON 1 件と、mcpServers を宣言するエージェント定義 0 件（parse できた定義 1 / 発見 1 件のうち）の MCP server 1 件。エージェント定義の command も設定と同じ規則で探す（Crew app の定義の相対パスは app root からの相対として探す）。"
     },
     {
       "axis": "harness",
@@ -848,7 +851,7 @@
           "note": "deny キーなし（または空）"
         }
       ],
-      "detail": "空の deny 配列/オブジェクトは未定義として扱う。"
+      "detail": "空の deny 配列/オブジェクトは未定義として扱う。エージェント定義の発見 1 件（.kiro/agents 直下 1・サブディレクトリ 0・Crew app 0 / JSON 1・Markdown 0）。H5 の検査: parse できたエージェント定義 1 / 発見 1 件（JSON は本体、Markdown は front matter）と .kiro/settings の JSON 1 件。名前に deny を含むキーと permissions の effect: deny を数える。"
     },
     {
       "axis": "tests",

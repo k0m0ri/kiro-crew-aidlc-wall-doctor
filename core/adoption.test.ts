@@ -906,7 +906,7 @@ describe("review fixes: what counts as an asset", () => {
     assert.equal(a.counts.unconfirmedTarget, 1);
   });
 
-  test("agents: only top-level *.json are agent definitions", () => {
+  test("agents: *.json at any depth and front-matter *.md are agent definitions; other Markdown is not (Issue #152)", () => {
     const a = run({
       "package.json": PKG,
       ".kiro/agents/dev.json": "{}",

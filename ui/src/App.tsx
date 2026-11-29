@@ -138,6 +138,7 @@ import {
   liveEntryView,
   observationView,
   pendingIdleHint,
+  originNote,
   outOfScopeCount,
   scoreBarLabel,
   scoreTone,
@@ -1105,7 +1106,12 @@ function AssetRow({ x }: { x: AdoptionAsset }) {
         <code style={{ fontFamily: MONO }}>{x.path}</code>
         {x.section && <div style={{ color: MUTED }}>{x.section}</div>}
       </td>
-      <td>{x.kind}</td>
+      <td>
+        {x.kind}
+        {originNote(x.kind, x.origin) && (
+          <div style={{ color: MUTED }}>{originNote(x.kind, x.origin)}</div>
+        )}
+      </td>
       <td title={RECEPTACLE_MEANING[x.receptacle]}>{x.receptacle}</td>
       <td title={ASSET_STATE_MEANING[x.state]}>{x.state}</td>
       <td>
@@ -1152,6 +1158,15 @@ function AssetTermsLegend() {
       </Muted>
     </div>
   );
+}
+
+/** Origin of a lost item, from its inventory asset, when the kind does not say it. */
+function lostOrigin(
+  inventory: readonly AdoptionAsset[],
+  l: { path: string; kind: string },
+): string | undefined {
+  const x = inventory.find((a) => a.path === l.path && a.kind === l.kind);
+  return x ? originNote(x.kind, x.origin) : undefined;
 }
 
 function AssetsSection({ d }: { d: Dataset }) {
@@ -1237,6 +1252,9 @@ function AssetsSection({ d }: { d: Dataset }) {
                   }}
                 >
                   <Pill tone="slate">{l.kind}</Pill>
+                  {lostOrigin(a.inventory, l) && (
+                    <Pill tone="slate">{lostOrigin(a.inventory, l)}</Pill>
+                  )}
                   {l.weight && <Pill tone="yellow">{l.weight}</Pill>}
                   <code style={{ fontFamily: MONO, fontSize: 12.5 }}>
                     {l.path}

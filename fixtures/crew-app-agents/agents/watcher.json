@@ -1,0 +1,12 @@
+{
+  "name": "watcher",
+  "model": "auto",
+  "description": "Crew Bot that watches the build and reports read-only.",
+  "prompt": "You watch the build of this repository and report what changed. You never modify files.",
+  "tools": ["read", "grep", "shell"],
+  "allowedTools": ["read", "grep"],
+  "mcpServers": {
+    "build-watch": { "command": "./bin/build-watch-mcp", "args": [] }
+  },
+  "resources": ["file://.kiro/steering/**/*.md"]
+}

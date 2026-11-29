@@ -3,9 +3,17 @@ import { CHECK_DEFINITIONS } from "../definitions.ts";
 import { clip, isRecord, parseJson } from "../repo.ts";
 import type { Repo } from "../repo.ts";
 import type { Evidence, Finding } from "../types.ts";
+import {
+  AGENTS_DIR,
+  APP_MANIFEST,
+  discoverAgents,
+  discoveryCounts,
+  discoveryStatement,
+  locationLabel,
+} from "./agents.ts";
+import type { AgentDefinition, AgentDiscovery } from "./agents.ts";
 
 const AXIS = "harness" as const;
-const AGENTS_DIR = ".kiro/agents";
 const HOOKS_DIR = ".kiro/hooks";
 const SETTINGS_DIR = ".kiro/settings";
 
@@ -29,57 +37,200 @@ function parseAll(repo: Repo, files: string[]): Parsed[] {
   });
 }
 
-/** H1: agent definitions parse as JSON. */
+// ------------------------------------------------------ agent definitions
+//
+// H1 / H2 / H4 / H5 run over every discovered agent definition (Issue #152,
+// see ./agents.ts for where they are discovered). Each finding's detail
+// states what was discovered and how many of the definitions the check
+// examined, so a clean result can never hide a definition that was skipped.
+
+const parsedOk = (
+  d: AgentDefinition,
+): d is AgentDefinition & { parse: { status: "ok"; value: unknown } } =>
+  d.parse.status === "ok";
+
+/** Discovery statement + the check-specific coverage, as one detail text. */
+function coverage(disc: AgentDiscovery, check: string, lead?: string): string {
+  return `${lead ?? ""}${discoveryStatement(disc)}。${check}`;
+}
+
+/** Evidence for the definitions a check could not look into (H1 reports why). */
+function notExamined(disc: AgentDiscovery, what: string): Evidence[] {
+  return disc.definitions
+    .filter((d) => d.parse.status !== "ok")
+    .map((d) => ({
+      file: d.path,
+      note: `${what}を確認できない（parse できない・検査できない定義。H1 を参照）`,
+    }));
+}
+
+/** Evidence entry pointing at app.json when one exists (so the reader sees it was looked at). */
+function manifestEvidence(disc: AgentDiscovery): Evidence[] {
+  const m = disc.manifest;
+  if (m.state === "absent") return [];
+  if (m.state === "no-agents")
+    return [{ file: APP_MANIFEST, note: "agents の宣言なし" }];
+  if (m.state === "ok")
+    return [
+      {
+        file: APP_MANIFEST,
+        note: `agents の宣言 ${m.declared.length + m.problems.length} 件`,
+      },
+    ];
+  return [{ file: APP_MANIFEST, note: m.error ?? "解決できない" }];
+}
+
+/** H1: agent definitions parse (JSON bodies; Markdown front matter). */
 export function checkH1(repo: Repo): Finding[] {
   const meaning = CHECK_DEFINITIONS.H1.meaning;
-  const files = jsonFiles(repo, AGENTS_DIR);
-  if (files.length === 0) {
+  const disc = discoverAgents(repo);
+  const defs = disc.definitions;
+  const m = disc.manifest;
+  const broken = defs.filter((d) => d.parse.status === "broken");
+  const blind = defs.filter(
+    (d) => d.parse.status === "unreadable" || d.parse.status === "unsupported",
+  );
+  const ok = defs.filter(parsedOk);
+  const detail = coverage(
+    disc,
+    `H1 の検査: parse できた ${ok.length} / 発見 ${defs.length} 件（parse できない ${broken.length}・検査できない ${blind.length}）。JSON は本体を、Markdown は front matter を YAML として読む（本文は system prompt なので検査しない）。`,
+  );
+  const out: Finding[] = [];
+  if (
+    m.state === "unreadable" ||
+    m.state === "broken" ||
+    m.state === "bad-agents"
+  )
+    out.push({
+      axis: AXIS,
+      id: "H1",
+      severity: "sign",
+      title:
+        "app.json の agents 宣言を解決できず、Crew app のエージェント定義を検査できない",
+      meaning,
+      evidence: [{ file: APP_MANIFEST, value: clip(m.error ?? "") }],
+      detail,
+    });
+  if (m.problems.length > 0)
+    out.push({
+      axis: AXIS,
+      id: "H1",
+      severity: "sign",
+      title: `app.json の agents に読めない宣言が ${m.problems.length} 件ある`,
+      meaning,
+      evidence: m.problems.map((p) => ({
+        file: APP_MANIFEST,
+        value: `agents: ${JSON.stringify(p.entry)}`,
+        note: p.reason,
+      })),
+      detail,
+    });
+  if (defs.length === 0) {
+    if (out.length > 0) return out;
     return [
       {
         axis: AXIS,
         id: "H1",
         severity: "no-material",
-        title: ".kiro/agents/*.json が無くエージェント定義を判定できない",
+        title:
+          "エージェント定義（.kiro/agents/**/*.json・*.md、app.json の agents）が無く判定できない",
         meaning,
-        evidence: [{ file: AGENTS_DIR }],
+        evidence: [{ file: AGENTS_DIR }, ...manifestEvidence(disc)],
+        detail,
       },
     ];
   }
-  const parsed = parseAll(repo, files);
-  const bad = parsed.filter((p) => p.error !== undefined);
-  if (bad.length === 0) {
-    return [
-      {
-        axis: AXIS,
-        id: "H1",
-        severity: "info",
-        title: `エージェント定義 ${files.length} 件はすべてJSONとして有効`,
-        meaning,
-        evidence: files.map((file) => ({ file, note: "parse OK" })),
-      },
-    ];
+  for (const d of broken) {
+    const p = d.parse as { error: string; line?: number };
+    out.push({
+      axis: AXIS,
+      id: "H1",
+      severity: "death-cause-likely",
+      title:
+        d.format === "json"
+          ? `${d.path} がJSONとしてparseできない`
+          : `${d.path} の front matter がYAMLとしてparseできない`,
+      meaning,
+      evidence: [
+        {
+          file: d.path,
+          ...(p.line !== undefined ? { line: p.line } : {}),
+          value: clip(p.error),
+          note: locationLabel(d),
+        },
+      ],
+      detail,
+    });
   }
-  return bad.map((p) => ({
-    axis: AXIS,
-    id: "H1",
-    severity: "death-cause-likely" as const,
-    title: `${p.file} がJSONとしてparseできない`,
-    meaning,
-    evidence: [{ file: p.file, value: clip(p.error ?? "") }],
-  }));
+  if (blind.length > 0)
+    out.push({
+      axis: AXIS,
+      id: "H1",
+      severity: "sign",
+      title: `エージェント定義 ${blind.length} 件を検査できなかった（parse できるかを確認できない）`,
+      meaning,
+      evidence: blind.map((d) => {
+        const p = d.parse as { error: string; line?: number };
+        return {
+          file: d.path,
+          ...(p.line !== undefined ? { line: p.line } : {}),
+          value: clip(p.error),
+          note:
+            d.parse.status === "unreadable"
+              ? "対象固有: ファイルを読めない"
+              : "ツール側: このツールでは parse できるかを判定できない（欠陥とは判定しない）",
+        };
+      }),
+      detail,
+    });
+  if (broken.length === 0 && blind.length === 0) {
+    const c = discoveryCounts(disc);
+    out.push({
+      axis: AXIS,
+      id: "H1",
+      severity: "info",
+      title: `エージェント定義 ${defs.length} 件はすべて parse できた（JSON ${c.json}・Markdown front matter ${c.markdown}）`,
+      meaning,
+      evidence: ok.map((d) => ({
+        file: d.path,
+        note: `parse OK（${locationLabel(d)}）`,
+      })),
+      detail,
+    });
+  }
+  return out;
 }
 
 const AUTO_CONV_NOTE =
   "Kiro CLI v3 の自動変換が警告を残しうるパターン（それ自体は欠陥ではない）";
 
+/** CLI 2.x fields looked for in Markdown front matter (H2). */
+const MD_LEGACY_KEYS = ["allowedTools", "toolsSettings", "useLegacyMcpJson"];
+
+/**
+ * Where the automatic upgrade does not reach: it scans only the top-level
+ * *.json of .kiro/agents (and ~/.kiro/agents).
+ */
+function upgradeNote(d: AgentDefinition): string | undefined {
+  if (d.sources.includes("kiro") && !d.nested) return undefined;
+  if (d.sources.includes("kiro"))
+    return "自動アップグレードの走査対象外（サブディレクトリは走査されない）";
+  return "Crew app の定義（Crew が登録した後に自動アップグレードが及ぶかは未確認）";
+}
+
 /** H2: patterns the Kiro CLI v3 auto-conversion cannot map. */
 export function checkH2(repo: Repo): Finding[] {
   const meaning = CHECK_DEFINITIONS.H2.meaning;
-  const files = jsonFiles(repo, AGENTS_DIR);
-  const agents = parseAll(repo, files).filter(
-    (p) => p.error === undefined && isRecord(p.value),
+  const disc = discoverAgents(repo);
+  const defs = disc.definitions;
+  const records = defs.filter(parsedOk).filter((d) => isRecord(d.parse.value));
+  const json = records.filter((d) => d.format === "json");
+  const md = records.filter((d) => d.format === "markdown");
+  const detail = coverage(
+    disc,
+    `H2 の検査: ${records.length} / 発見 ${defs.length} 件（parse できない・検査できない・オブジェクトでない定義 ${defs.length - records.length} 件は対象外）。JSON 定義 ${json.length} 件には変換パターン（allowedTools の web_*・useLegacyMcpJson・v2 形式のトップレベルキー）を、Markdown 定義 ${md.length} 件には front matter の CLI 2.x legacy フィールド（${MD_LEGACY_KEYS.join(" / ")}）の有無を当てた。自動アップグレードが走査するのは .kiro/agents 直下の *.json だけ。`,
   );
-  if (agents.length === 0) {
+  if (records.length === 0) {
     return [
       {
         axis: AXIS,
@@ -87,31 +238,44 @@ export function checkH2(repo: Repo): Finding[] {
         severity: "no-material",
         title: "parse可能なエージェント定義が無く変換パターンを判定できない",
         meaning,
-        evidence: [{ file: AGENTS_DIR }],
+        evidence: [{ file: AGENTS_DIR }, ...manifestEvidence(disc)],
+        detail,
       },
     ];
   }
   const webEv: Evidence[] = [];
   const legacyEv: Evidence[] = [];
   const v2Ev: Evidence[] = [];
-  for (const a of agents) {
-    const obj = a.value as Record<string, unknown>;
+  const mdEv: Evidence[] = [];
+  const ev = (d: AgentDefinition, value: string): Evidence => {
+    const note = upgradeNote(d);
+    return note === undefined
+      ? { file: d.path, value }
+      : { file: d.path, value, note };
+  };
+  for (const a of json) {
+    const obj = a.parse.value as Record<string, unknown>;
     if (Array.isArray(obj.allowedTools)) {
       for (const t of obj.allowedTools) {
         if (typeof t === "string" && /(^|[/@:])web_/.test(t)) {
-          webEv.push({ file: a.file, value: `allowedTools: "${t}"` });
+          webEv.push(ev(a, `allowedTools: "${t}"`));
         }
       }
     }
     if ("useLegacyMcpJson" in obj) {
-      legacyEv.push({
-        file: a.file,
-        value: `useLegacyMcpJson: ${JSON.stringify(obj.useLegacyMcpJson)}`,
-      });
+      legacyEv.push(
+        ev(a, `useLegacyMcpJson: ${JSON.stringify(obj.useLegacyMcpJson)}`),
+      );
     }
     for (const k of ["allowedTools", "toolsSettings"]) {
-      if (k in obj) v2Ev.push({ file: a.file, value: `top-level key "${k}"` });
+      if (k in obj) v2Ev.push(ev(a, `top-level key "${k}"`));
     }
+  }
+  for (const a of md) {
+    const obj = a.parse.value as Record<string, unknown>;
+    for (const k of MD_LEGACY_KEYS)
+      if (k in obj)
+        mdEv.push({ file: a.path, value: `front matter key "${k}"` });
   }
   const out: Finding[] = [];
   if (webEv.length > 0) {
@@ -122,7 +286,7 @@ export function checkH2(repo: Repo): Finding[] {
       title: "allowedTools に web_* が含まれる（v3 自動変換で写せない可能性）",
       meaning,
       evidence: webEv,
-      detail: AUTO_CONV_NOTE,
+      detail: `${AUTO_CONV_NOTE}。${detail}`,
     });
   }
   if (legacyEv.length > 0) {
@@ -133,7 +297,7 @@ export function checkH2(repo: Repo): Finding[] {
       title: "useLegacyMcpJson が指定されている（v3 自動変換で写せない可能性）",
       meaning,
       evidence: legacyEv,
-      detail: AUTO_CONV_NOTE,
+      detail: `${AUTO_CONV_NOTE}。${detail}`,
     });
   }
   if (v2Ev.length > 0) {
@@ -145,7 +309,19 @@ export function checkH2(repo: Repo): Finding[] {
         "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
       meaning,
       evidence: v2Ev,
-      detail: `欠陥と断定するものではなく、${AUTO_CONV_NOTE}。`,
+      detail: `欠陥と断定するものではなく、${AUTO_CONV_NOTE}。${detail}`,
+    });
+  }
+  if (mdEv.length > 0) {
+    out.push({
+      axis: AXIS,
+      id: "H2",
+      severity: "sign",
+      title:
+        "Markdown の front matter に CLI 2.x の legacy フィールドがある（自動アップグレードは *.json だけが対象で変換されない）",
+      meaning,
+      evidence: mdEv,
+      detail: `Markdown の front matter は現行の設定フィールドを置く場所で、CLI 2.x のフィールドを V3 の permissions へ写す自動アップグレードは *.json だけを対象にする。${detail}`,
     });
   }
   if (out.length === 0) {
@@ -155,7 +331,11 @@ export function checkH2(repo: Repo): Finding[] {
       severity: "info",
       title: "v3 自動変換で警告が出るパターンは検出されなかった",
       meaning,
-      evidence: agents.map((a) => ({ file: a.file, note: "該当パターンなし" })),
+      evidence: records.map((a) => ({
+        file: a.path,
+        note: "該当パターンなし",
+      })),
+      detail,
     });
   }
   return out;
@@ -448,39 +628,80 @@ function commandLooksLikePath(cmd: string): boolean {
   return /[\\/]/.test(cmd) || cmd.startsWith(".");
 }
 
-/** H4: MCP server commands exist. */
+/** One MCP server declaration source: a settings file or an agent definition. */
+interface McpSource {
+  file: string;
+  servers: Record<string, unknown>;
+  /** Crew app agents: the directory Crew starts the command from is not documented. */
+  crew: boolean;
+}
+
+/** H4: MCP server commands exist (.kiro/settings and every discovered agent definition). */
 export function checkH4(repo: Repo): Finding[] {
   const meaning = CHECK_DEFINITIONS.H4.meaning;
   const files = jsonFiles(repo, SETTINGS_DIR);
-  if (files.length === 0) {
+  const disc = discoverAgents(repo);
+  const defs = disc.definitions;
+  const okDefs = defs.filter(parsedOk);
+  const agentSources: McpSource[] = okDefs.flatMap((d) =>
+    isRecord(d.parse.value) && isRecord(d.parse.value.mcpServers)
+      ? [
+          {
+            file: d.path,
+            servers: d.parse.value.mcpServers,
+            // A file both in .kiro/agents and declared by app.json is read by Kiro there.
+            crew: !d.sources.includes("kiro"),
+          },
+        ]
+      : [],
+  );
+  const parsedSettings = parseAll(repo, files);
+  const settingsSources: McpSource[] = parsedSettings.flatMap((p) =>
+    p.error === undefined && isRecord(p.value) && isRecord(p.value.mcpServers)
+      ? [{ file: p.file, servers: p.value.mcpServers, crew: false }]
+      : [],
+  );
+  const sources = [...settingsSources, ...agentSources];
+  const serverCount = sources.reduce(
+    (n, s) => n + Object.keys(s.servers).length,
+    0,
+  );
+  const detail = coverage(
+    disc,
+    `H4 の検査: .kiro/settings の JSON ${files.length} 件と、mcpServers を宣言するエージェント定義 ${agentSources.length} 件（parse できた定義 ${okDefs.length} / 発見 ${defs.length} 件のうち）の MCP server ${serverCount} 件。エージェント定義の command も設定と同じ規則で探す（Crew app の定義の相対パスは app root からの相対として探す）。`,
+  );
+  const skipped = notExamined(disc, "mcpServers の有無");
+  if (files.length === 0 && agentSources.length === 0) {
     return [
       {
         axis: AXIS,
         id: "H4",
         severity: "no-material",
-        title: ".kiro/settings/*.json が無くMCP設定を判定できない",
+        title:
+          skipped.length === 0
+            ? ".kiro/settings/*.json が無く、エージェント定義にも mcpServers の宣言が無いためMCP設定を判定できない"
+            : `.kiro/settings/*.json が無く、読めたエージェント定義にも mcpServers の宣言が無いためMCP設定を判定できない（読めない定義 ${skipped.length} 件）`,
         meaning,
-        evidence: [{ file: SETTINGS_DIR }],
+        evidence: [{ file: SETTINGS_DIR }, ...skipped],
+        detail,
       },
     ];
   }
   const out: Finding[] = [];
-  let servers = 0;
-  for (const p of parseAll(repo, files)) {
-    if (p.error !== undefined) {
-      out.push({
-        axis: AXIS,
-        id: "H4",
-        severity: "sign",
-        title: `${p.file} がJSONとしてparseできない`,
-        meaning,
-        evidence: [{ file: p.file, value: clip(p.error) }],
-      });
-      continue;
-    }
-    if (!isRecord(p.value) || !isRecord(p.value.mcpServers)) continue;
-    for (const [name, def] of Object.entries(p.value.mcpServers)) {
-      servers++;
+  for (const p of parsedSettings) {
+    if (p.error === undefined) continue;
+    out.push({
+      axis: AXIS,
+      id: "H4",
+      severity: "sign",
+      title: `${p.file} がJSONとしてparseできない`,
+      meaning,
+      evidence: [{ file: p.file, value: clip(p.error) }],
+      detail,
+    });
+  }
+  for (const s of sources) {
+    for (const [name, def] of Object.entries(s.servers)) {
       if (!isRecord(def) || typeof def.command !== "string") continue; // url-based etc.
       if (def.disabled === true) continue;
       const cmd = def.command.trim();
@@ -495,20 +716,27 @@ export function checkH4(repo: Repo): Finding[] {
         : repo.exists(rel) || repo.exists(`node_modules/.bin/${cmd}`);
       if (found) continue;
       const pathLike = commandLooksLikePath(cmd);
+      // A missing relative path is a defect, except for a Crew app agent:
+      // where Crew starts the command from is not documented.
+      const dead = pathLike && !isAbs && !s.crew;
       out.push({
         axis: AXIS,
         id: "H4",
-        severity: pathLike && !isAbs ? "death-cause-likely" : "sign",
+        severity: dead ? "death-cause-likely" : "sign",
         title: `MCP server「${name}」の command が対象リポジトリに見つからない`,
         meaning,
         evidence: [
-          { file: p.file, value: `mcpServers.${name}.command = "${cmd}"` },
+          { file: s.file, value: `mcpServers.${name}.command = "${cmd}"` },
         ],
-        detail: pathLike
-          ? isAbs
-            ? "絶対パスのため対象リポジトリ内では検証できない（実行環境に存在するかは未確認）。"
-            : "リポジトリ相対パスが存在しない。"
-          : "PATH上のグローバルコマンドの可能性があるが、リポジトリ内にも無く、よく知られたランタイムでもない。",
+        detail: `${
+          pathLike
+            ? isAbs
+              ? "絶対パスのため対象リポジトリ内では検証できない（実行環境に存在するかは未確認）。"
+              : s.crew
+                ? "app root からの相対パスとしては存在しない。Crew がこの command をどのディレクトリから起動するかは公式文書に記載が無く、欠陥とは断定しない。"
+                : "リポジトリ相対パスが存在しない。"
+            : "PATH上のグローバルコマンドの可能性があるが、リポジトリ内にも無く、よく知られたランタイムでもない。"
+        }${detail}`,
       });
     }
   }
@@ -518,11 +746,19 @@ export function checkH4(repo: Repo): Finding[] {
       id: "H4",
       severity: "info",
       title:
-        servers > 0
-          ? `MCP server ${servers} 件の command に問題は検出されなかった`
+        serverCount > 0
+          ? `MCP server ${serverCount} 件の command に問題は検出されなかった`
           : "MCP server の定義が無い",
       meaning,
-      evidence: files.map((file) => ({ file, note: "OK" })),
+      evidence: [
+        ...files.map((file) => ({ file, note: "OK" })),
+        ...agentSources.map((s) => ({
+          file: s.file,
+          note: "OK（エージェント定義の mcpServers）",
+        })),
+        ...skipped,
+      ],
+      detail,
     });
   }
   return out;
@@ -533,6 +769,11 @@ interface DenyHit {
   empty: boolean;
 }
 
+/**
+ * Deny rules in a parsed value: any key naming deny (CLI 2.x deniedCommands,
+ * Claude-style deny lists, ...) and, for the IDE 1.0 / CLI V3 schema, a
+ * permissions rule with `effect: "deny"`.
+ */
 function findDeny(v: unknown, path: string, out: DenyHit[]): void {
   if (Array.isArray(v)) {
     v.forEach((x, i) => findDeny(x, `${path}[${i}]`, out));
@@ -546,19 +787,42 @@ function findDeny(v: unknown, path: string, out: DenyHit[]): void {
           (isRecord(x) && Object.keys(x).length === 0);
         out.push({ path: here, empty });
       }
+      if (
+        k === "effect" &&
+        typeof x === "string" &&
+        /^deny$/i.test(x) &&
+        /(?:^|\.)permissions\.rules\[\d+\]$/.test(path)
+      )
+        out.push({ path: `${here} = "${x}"`, empty: false });
       findDeny(x, here, out);
     }
   }
 }
 
-/** H5: deny rules defined anywhere in agents / settings. */
+/** H5: deny rules defined anywhere in agent definitions / settings. */
 export function checkH5(repo: Repo): Finding[] {
   const meaning = CHECK_DEFINITIONS.H5.meaning;
-  const files = [
-    ...jsonFiles(repo, AGENTS_DIR),
-    ...jsonFiles(repo, SETTINGS_DIR),
+  const disc = discoverAgents(repo);
+  const defs = disc.definitions;
+  const agents = defs.filter(parsedOk);
+  const settings = parseAll(repo, jsonFiles(repo, SETTINGS_DIR)).filter(
+    (p) => p.error === undefined,
+  );
+  const parsed: { file: string; value: unknown; md: boolean }[] = [
+    ...agents.map((d) => ({
+      file: d.path,
+      value: d.parse.value,
+      md: d.format === "markdown",
+    })),
+    ...settings.map((p) => ({ file: p.file, value: p.value, md: false })),
   ];
-  const parsed = parseAll(repo, files).filter((p) => p.error === undefined);
+  const crewNote = defs.some((d) => d.sources.includes("crew"))
+    ? "Crew の deny 設定（Settings → Security）はリポジトリの外にあり、ここでは検査できない。"
+    : "";
+  const detail = coverage(
+    disc,
+    `H5 の検査: parse できたエージェント定義 ${agents.length} / 発見 ${defs.length} 件（JSON は本体、Markdown は front matter）と .kiro/settings の JSON ${settings.length} 件。名前に deny を含むキーと permissions の effect: deny を数える。${crewNote}`,
+  );
   if (parsed.length === 0) {
     return [
       {
@@ -568,9 +832,11 @@ export function checkH5(repo: Repo): Finding[] {
         title: "agent定義/設定JSONが無くdenyルールを判定できない",
         meaning,
         evidence: [{ file: AGENTS_DIR }, { file: SETTINGS_DIR }],
+        detail,
       },
     ];
   }
+  const skipped = notExamined(disc, "deny ルールの有無");
   const hits: Evidence[] = [];
   for (const p of parsed) {
     const found: DenyHit[] = [];
@@ -587,7 +853,8 @@ export function checkH5(repo: Repo): Finding[] {
         severity: "info",
         title: `denyルールが定義されている（${hits.length} 箇所）`,
         meaning,
-        evidence: hits,
+        evidence: [...hits, ...skipped],
+        detail,
       },
     ];
   }
@@ -598,11 +865,16 @@ export function checkH5(repo: Repo): Finding[] {
       severity: "sign",
       title: "denyルールがどこにも定義されていない",
       meaning,
-      evidence: parsed.map((p) => ({
-        file: p.file,
-        note: "deny キーなし（または空）",
-      })),
-      detail: "空の deny 配列/オブジェクトは未定義として扱う。",
+      evidence: [
+        ...parsed.map((p) => ({
+          file: p.file,
+          note: p.md
+            ? "front matter に deny キー・effect: deny なし（または空）"
+            : "deny キーなし（または空）",
+        })),
+        ...skipped,
+      ],
+      detail: `空の deny 配列/オブジェクトは未定義として扱う。${detail}`,
     },
   ];
 }
