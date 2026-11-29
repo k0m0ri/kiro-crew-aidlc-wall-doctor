@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CHECKIN_GRACE_DAYS,
   DAY_MS,
+  RUN_NOW_GUIDANCE,
   ageDays,
   checkinFreshness,
   freshnessText,
@@ -160,4 +161,51 @@ test("wording: honest about what the ledger proves, with the gap when overdue", 
       `${t.label} ${t.detail}`,
       /awaiting approval|report (is )?waiting|Monday/i,
     );
+});
+
+test("overdue and no-check-in-yet carry the run-now guidance; current does not", () => {
+  assert.match(
+    RUN_NOW_GUIDANCE,
+    /Run now on the wall-doctor Bot's schedule in Kiro Crew/,
+  );
+  assert.match(RUN_NOW_GUIDANCE, /ask the Bot in its thread/);
+  assert.match(RUN_NOW_GUIDANCE, /then use Check for Bot results\.$/);
+  const over = freshnessText(checkinFreshness(LEDGER, KEY, at(12)));
+  const none = freshnessText(checkinFreshness([], KEY, at(12)));
+  const current = freshnessText(checkinFreshness(LEDGER, KEY, at(3)));
+  assert.ok(over.detail.endsWith(RUN_NOW_GUIDANCE));
+  assert.ok(none.detail.endsWith(RUN_NOW_GUIDANCE));
+  assert.ok(!current.detail.includes(RUN_NOW_GUIDANCE));
+  // Guidance only: no command text in any wording.
+  for (const t of [over, none, current])
+    assert.doesNotMatch(t.detail, /npm |--nonce|record-checkin/);
+});
+
+test("the freshness UI starts no session and requests no approval", () => {
+  // The module is pure: it imports only the ledger's entry type.
+  const mod = readFileSync(
+    new URL("./checkin-freshness.ts", import.meta.url),
+    "utf8",
+  );
+  const imports = mod.match(/^import .*$/gm) ?? [];
+  assert.deepEqual(imports, [
+    'import type { CheckinEntry } from "./checkins.ts";',
+  ]);
+  // In App.tsx the freshness pill and line only render text: the row's
+  // freshness block calls no Bot, Gateway or approval method.
+  const src = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  const start = src.indexOf("const [now] = useState(() => new Date());");
+  const end = src.indexOf("return (", start);
+  assert.ok(start > 0 && end > start);
+  const block = src.slice(start, end);
+  assert.doesNotMatch(
+    block,
+    /bp\.bot\.|startSession|approve|gateway|\.start\(/,
+  );
+  const line = src.slice(
+    src.indexOf('data-testid="checkin-freshness"'),
+    src.indexOf("</span>", src.indexOf('data-testid="checkin-freshness"')),
+  );
+  assert.match(line, /\{freshText\.detail\}/);
+  assert.doesNotMatch(line, /onClick|Btn/);
 });

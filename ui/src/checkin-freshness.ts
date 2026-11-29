@@ -62,6 +62,15 @@ export const ageDays = (ageMs: number): number =>
 const WAITING =
   "If the Bot ran since then, its results are waiting for approval in the Bot thread or for Check for Bot results.";
 
+/**
+ * Where to run a check-in now (overdue or no check-in yet). Guidance only: the
+ * dashboard starts no session and requests no approval for a check-in; the
+ * check-in's commands are approved only in the Bot thread (owner decision,
+ * 2026-11-23, upheld for Issue #157).
+ */
+export const RUN_NOW_GUIDANCE =
+  "To run a check-in now, use Run now on the wall-doctor Bot's schedule in Kiro Crew, or ask the Bot in its thread; approve its check-in commands there, then use Check for Bot results.";
+
 /** The wording the dashboard shows for a freshness state. */
 export function freshnessText(f: CheckinFreshness): {
   label: string;
@@ -70,7 +79,7 @@ export function freshnessText(f: CheckinFreshness): {
   if (f.state === "none")
     return {
       label: "No check-in yet",
-      detail: `No check-in in this dashboard yet. If the Bot ran, its results are waiting for approval in the Bot thread or for Check for Bot results.`,
+      detail: `No check-in in this dashboard yet. If the Bot ran, its results are waiting for approval in the Bot thread or for Check for Bot results. ${RUN_NOW_GUIDANCE}`,
     };
   const date = f.lastAt.slice(0, 10);
   const days = ageDays(f.ageMs);
@@ -78,6 +87,6 @@ export function freshnessText(f: CheckinFreshness): {
   if (f.state === "current") return { label: "Check-in current", detail: last };
   return {
     label: "Check-in overdue",
-    detail: `${days} day${days === 1 ? "" : "s"} since the last landed check-in (overdue after ${CHECKIN_GRACE_DAYS} days). ${last}`,
+    detail: `${days} day${days === 1 ? "" : "s"} since the last landed check-in (overdue after ${CHECKIN_GRACE_DAYS} days). ${last} ${RUN_NOW_GUIDANCE}`,
   };
 }

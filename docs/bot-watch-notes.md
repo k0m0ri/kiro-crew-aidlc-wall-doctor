@@ -208,6 +208,18 @@ Every page-side command (`list-checkins`, `watch list`, `watch set`, `watch add`
 
 The Bot's `npm run record-checkin -- <target>` is approved manually in the Bot thread at each weekly check-in, one approval per watched project. The Bot has no auto-approvals. Page-side commands each show one approval card on the dashboard, as above.
 
+### Check-in freshness (Issue #157)
+
+Each watched project's row (the adopted registry says `watched: true`) shows one of three states, derived from the ledger by `ui/src/checkin-freshness.ts` and never stored (`checkin@1` is unchanged):
+
+- **No check-in yet:** no valid record of the project in the ledger. Invalid, oversized and symlink inbox files keep their handling (skipped or dropped and counted) and never count as a landed check-in, so they never read as overdue.
+- **Check-in current:** the newest landed check-in's evaluation (`diagnosis.generatedAt`) is at most 9 days old. A negative age (the Bot host's clock ahead of the browser's) is clamped to 0 and reads as current.
+- **Check-in overdue:** older than 9 days, shown with the gap ("N days since the last landed check-in"). Nine, not seven: an on-time run approved a day or two late is not overdue.
+
+The wording says only what the ledger proves: "Last check-in in this dashboard: <date>. If the Bot ran since then, its results are waiting for approval in the Bot thread or for Check for Bot results." The panel cannot see the Bot thread and never claims a report is waiting. Overdue and no-check-in-yet rows add where to run a check-in now: **Run now** on the Bot's schedule in Kiro Crew, or asking the Bot in its thread.
+
+There is no panel run-now. It was considered and not built: the owner decision above stands, so `record-checkin` is approved only in the Bot thread and the page never requests it. The freshness UI starts no session and requests no approval.
+
 ## Agent allowed commands (Issue #118)
 
 The diagnostician reads the commands it may run from its prompt in `agents/diagnostician.json` (the Bot gets the same text when the agent is added as its ability). Until Issue #118 that prompt listed only `treat`, `import-repo` and `list-imports`, so the agent refused the Bot-watch commands the page pins.
