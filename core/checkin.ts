@@ -20,7 +20,8 @@
  * failure never fails the check-in.
  *
  * Reader: `npm run list-checkins -- [--nonce <hex>]` prints the newest records
- * per project on one `WALL_DOCTOR_CHECKIN_LIST` line for the dashboard, plus
+ * per project as `WALL_DOCTOR_CHECKIN_LIST` lines for the dashboard (one
+ * part per line, each under a byte budget, Issue #160), plus
  * one rules observation per project derived from all its manifest-bearing
  * records (the listed records never carry the manifests), and one entry per
  * frozen experiment with its harness-change segments and their verdicts
@@ -97,7 +98,15 @@ export const CHECKIN_SOURCE = "bot-checkin";
 export const CHECKIN_LIST_MARKER = "WALL_DOCTOR_CHECKIN_LIST";
 /** Prefix of the one-line JSON printed when the inbox cannot be listed. */
 export const CHECKIN_LIST_FAILED_MARKER = "WALL_DOCTOR_CHECKIN_LIST_FAILED";
-export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@1";
+/** @2 (Issue #160): the listing is split into parts, one line each (checkinListLines). */
+export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@2";
+/**
+ * Byte budget of one listing line (UTF-8, marker included). A line over it
+ * holds a single item that cannot be split. On device a 9,372-character
+ * single-line listing (6 records) was lost while one of 3 records was read
+ * (Issue #160); a part stays under half the size of the lost line.
+ */
+export const CHECKIN_LIST_PART_BYTES = 4000;
 
 /** Record file names: the diagnosis time to the second, UTC. */
 export const CHECKIN_FILE = /^\d{8}T\d{6}Z\.json$/;
@@ -685,13 +694,122 @@ export function removeCheckins(
 
 // ------------------------------------------------------------ result lines
 
-/** `WALL_DOCTOR_CHECKIN_LIST {json}` on a single line. */
-export function checkinListLine(l: CheckinList, nonce = ""): string {
-  return `${CHECKIN_LIST_MARKER} ${JSON.stringify({
-    schema: CHECKIN_LIST_SCHEMA,
-    nonce,
-    ...l,
-  })}`;
+/** Where a listing part belongs: its place among all parts, and its project (null for the inbox part). */
+export interface CheckinListPartRef {
+  index: number;
+  of: number;
+  project: string | null;
+}
+
+/**
+ * The listing as `WALL_DOCTOR_CHECKIN_LIST {json}` lines, one part per line
+ * (Issue #160). Every line is a complete envelope with the same schema,
+ * nonce, `area` and `exists`, plus `part: {index, of, project}`:
+ *
+ * - part 0 (`project: null`) carries the inbox counts (`skipped`,
+ *   `omitted`) and no items, so an empty inbox is still one line;
+ * - every other part carries items of one project only (its records, rules
+ *   observation, experiments and probe tasks, in that order) and zero counts.
+ *   A project's items are packed greedily into parts of at most `budget`
+ *   UTF-8 bytes per line; an item that alone exceeds the budget gets a part
+ *   of its own (a record is never split).
+ *
+ * Projects come in key order and items keep their order, so concatenating the
+ * parts in index order gives back `l`'s arrays. The page reassembles the
+ * parts that carry its nonce and counts the ones it could not read.
+ */
+export function checkinListLines(
+  l: CheckinList,
+  nonce = "",
+  budget = CHECKIN_LIST_PART_BYTES,
+): string[] {
+  type Items = Pick<
+    CheckinList,
+    "entries" | "rules" | "experiments" | "probes"
+  >;
+  type Kind = keyof Items;
+  const KINDS: Kind[] = ["entries", "rules", "experiments", "probes"];
+  const empty = (): Items => ({
+    entries: [],
+    rules: [],
+    experiments: [],
+    probes: [],
+  });
+  const noSkips: CheckinSkips = { invalid: 0, symlink: 0, oversized: 0 };
+  const line = (
+    part: CheckinListPartRef,
+    items: Items,
+    skipped: CheckinSkips,
+    omitted: number,
+  ) =>
+    `${CHECKIN_LIST_MARKER} ${JSON.stringify({
+      schema: CHECKIN_LIST_SCHEMA,
+      nonce,
+      part,
+      area: l.area,
+      exists: l.exists,
+      entries: items.entries,
+      skipped,
+      omitted,
+      rules: items.rules,
+      experiments: items.experiments,
+      probes: items.probes,
+    })}`;
+  const bytes = (s: string) => Buffer.byteLength(s, "utf8");
+
+  const byProject = new Map<string, Items>();
+  for (const k of KINDS)
+    for (const item of l[k]) {
+      let g = byProject.get(item.projectKey);
+      if (!g) byProject.set(item.projectKey, (g = empty()));
+      (g[k] as unknown[]).push(item);
+    }
+  const keys = [...byProject.keys()].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+
+  const parts: { project: string | null; items: Items }[] = [
+    { project: null, items: empty() },
+  ];
+  for (const project of keys) {
+    const g = byProject.get(project)!;
+    // The envelope of an empty part of this project, with room for the
+    // widest index and count, plus one comma per item.
+    const wide = { index: 99_999, of: 99_999, project };
+    const base = bytes(line(wide, empty(), noSkips, 0));
+    let cur = empty();
+    let size = base;
+    let n = 0;
+    for (const k of KINDS)
+      for (const item of g[k] as unknown[]) {
+        const add = bytes(JSON.stringify(item)) + 1;
+        if (n > 0 && size + add > budget) {
+          parts.push({ project, items: cur });
+          cur = empty();
+          size = base;
+          n = 0;
+        }
+        (cur[k] as unknown[]).push(item);
+        size += add;
+        n++;
+      }
+    if (n > 0) parts.push({ project, items: cur });
+  }
+  return parts.map((p, index) =>
+    index === 0
+      ? line(
+          { index, of: parts.length, project: null },
+          p.items,
+          l.skipped,
+          l.omitted,
+        )
+      : line(
+          { index, of: parts.length, project: p.project },
+          p.items,
+          noSkips,
+          0,
+        ),
+  );
 }
 
 /** `WALL_DOCTOR_CHECKIN_LIST_FAILED {json}` on a single line. */

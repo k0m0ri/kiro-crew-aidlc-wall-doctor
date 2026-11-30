@@ -35,7 +35,7 @@ import {
   CHECKIN_SCHEMA as CORE_SCHEMA,
   CHECKIN_SOURCE as CORE_SOURCE,
   checkinListFailedLine,
-  checkinListLine,
+  checkinListLines,
   listCheckins,
   recordCheckin,
 } from "../../core/checkin.ts";
@@ -57,7 +57,7 @@ const TIMES = [
 ];
 
 /** Real records of healthy-mini written by core into a temp home, read back by core's listing. */
-function coreRecords(): { records: CheckinRecord[]; line: string } {
+function coreRecords(): { records: CheckinRecord[]; lines: string[] } {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "wall-doctor-ui-ci-")));
   try {
     const home = join(base, "wd");
@@ -70,7 +70,7 @@ function coreRecords(): { records: CheckinRecord[]; line: string } {
         evaluate: () => ev,
       });
     const l = listCheckins({ home });
-    return { records: l.entries, line: checkinListLine(l, NONCE) };
+    return { records: l.entries, lines: checkinListLines(l, NONCE) };
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -78,17 +78,29 @@ function coreRecords(): { records: CheckinRecord[]; line: string } {
 const CORE = coreRecords();
 const REC = CORE.records[0]!;
 
+/** One listing line: by default part 1 of 2, REC's project (part 0 is INBOX_PART). */
 const listLine = (o: object, nonce = NONCE) =>
   `${CHECKIN_LIST_MARKER} ${JSON.stringify({
     schema: CHECKIN_LIST_SCHEMA,
     nonce,
+    part: { index: 1, of: 2, project: REC.projectKey },
     area: AREA,
     exists: true,
     entries: [],
     skipped: { invalid: 0, symlink: 0, oversized: 0 },
     omitted: 0,
+    rules: [],
+    experiments: [],
+    probes: [],
     ...o,
   })}`;
+const INBOX_PART = { part: { index: 0, of: 2, project: null } };
+const toolRow = (index: number, content: string): HistoryRow => ({
+  index,
+  role: "tool",
+  content,
+  meta: {},
+});
 
 const entryOf = (r: unknown) => {
   const e = parseCheckinRecord(r);
@@ -119,17 +131,26 @@ test("checkins: markers and schemas match core", () => {
 
 // ------------------------------------------------------------------ parse
 
-test("checkins: core's listing line parses, and each diagnosis equals the live diagnosis parser's", () => {
-  const p = parseCheckinListLine(CORE.line);
-  assert.ok(p?.ok);
-  assert.equal(p.nonce, NONCE);
-  assert.equal(p.list.exists, true);
-  assert.equal(p.list.dropped, 0);
+test("checkins: core's listing lines parse and assemble, and each diagnosis equals the live diagnosis parser's", () => {
+  for (const line of CORE.lines) {
+    const p = parseCheckinListLine(line);
+    assert.ok(p?.ok);
+    assert.equal(p.nonce, NONCE);
+    assert.equal(p.part.of, CORE.lines.length);
+  }
+  const list = checkinListFromRows(
+    [toolRow(1, CORE.lines.join("\n"))],
+    NONCE,
+  ).list;
+  assert.ok(list);
+  assert.equal(list.exists, true);
+  assert.equal(list.dropped, 0);
+  assert.equal(list.missingParts, 0);
   assert.deepEqual(
-    p.list.entries.map((e) => e.diagnosis.generatedAt),
+    list.entries.map((e) => e.diagnosis.generatedAt),
     [...TIMES].reverse(),
   );
-  for (const e of p.list.entries) {
+  for (const e of list.entries) {
     const r = CORE.records.find(
       (x) => x.diagnosis.generatedAt === e.diagnosis.generatedAt,
     )!;
@@ -173,15 +194,41 @@ test("checkins: a tampered record is dropped and counted; the others are kept", 
   ];
   const p = parseCheckinListLine(listLine({ entries: [REC, ...tampered] }));
   assert.ok(p?.ok);
-  assert.equal(p.list.entries.length, 1);
-  assert.equal(p.list.dropped, tampered.length);
+  assert.equal(p.part.entries.length, 1);
+  assert.equal(p.part.dropped, tampered.length);
   for (const t of tampered) assert.equal(parseCheckinRecord(t), null);
+  // A valid record of another project in this project's part is dropped too.
+  const elsewhere = withTime(REC, REC.diagnosis.generatedAt, "other-89abcdef");
+  assert.ok(parseCheckinRecord(elsewhere));
+  const q = parseCheckinListLine(listLine({ entries: [REC, elsewhere] }));
+  assert.ok(q?.ok);
+  assert.deepEqual([q.part.entries.length, q.part.dropped], [1, 1]);
 });
 
 test("checkins: the listing envelope must match exactly", () => {
   assert.ok(parseCheckinListLine(listLine({}))?.ok);
+  assert.ok(parseCheckinListLine(listLine(INBOX_PART))?.ok);
   for (const bad of [
-    { schema: "wall-doctor/checkin-list@2" },
+    // The single-line listing before Issue #160.
+    { schema: "wall-doctor/checkin-list@1", part: undefined },
+    { part: undefined },
+    { part: { index: 1, of: 2 } },
+    { part: { index: 1, of: 2, project: REC.projectKey, extra: 1 } },
+    { part: { index: 2, of: 2, project: REC.projectKey } },
+    { part: { index: 0, of: 0, project: null } },
+    { part: { index: -1, of: 2, project: REC.projectKey } },
+    { part: { index: 1.5, of: 2, project: REC.projectKey } },
+    { part: { index: 1, of: 10_001, project: REC.projectKey } },
+    { part: { index: 0, of: 2, project: REC.projectKey } },
+    { part: { index: 1, of: 2, project: null } },
+    { part: { index: 1, of: 2, project: "../../etc" } },
+    // Part 0 carries the counts and no items; a project part no counts.
+    { ...INBOX_PART, entries: [REC] },
+    { omitted: 1 },
+    { skipped: { invalid: 1, symlink: 0, oversized: 0 } },
+    { rules: undefined },
+    { experiments: undefined },
+    { probes: undefined },
     { nonce: 1 },
     { area: "relative/checkins" },
     { area: "/home/u/.wall-doctor/elsewhere" },
@@ -202,7 +249,7 @@ test("checkins: the listing envelope must match exactly", () => {
   assert.equal(parseCheckinListLine(`${CHECKIN_LIST_MARKER} {nope`), null);
 });
 
-test("checkins: the list is read only from tool output with this nonce; two lists conflict", () => {
+test("checkins: the list is read only from tool output with this nonce; two different lines for one part conflict", () => {
   const line = listLine({ entries: [REC] });
   const row = (index: number, role: string, content: string): HistoryRow => ({
     index,
@@ -245,7 +292,7 @@ test("checkins: the list is read only from tool output with this nonce; two list
 test("checkins: dedup by checkin:<projectKey>:<generatedAt>; adopting again is a no-op", () => {
   const p = parseCheckinListLine(listLine({ entries: [REC, REC, { ...REC }] }));
   assert.ok(p?.ok);
-  assert.equal(p.list.entries.length, 1);
+  assert.equal(p.part.entries.length, 1);
 
   const all = CORE.records.map(entryOf);
   const first = adoptCheckins([], all);

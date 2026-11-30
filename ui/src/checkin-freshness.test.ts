@@ -14,12 +14,12 @@ import {
 } from "./checkin-freshness.ts";
 import {
   adoptCheckins,
-  parseCheckinListLine,
+  checkinListFromRows,
   parseCheckinRecord,
   type CheckinEntry,
 } from "./checkins.ts";
 import {
-  checkinListLine,
+  checkinListLines,
   listCheckins,
   recordCheckin,
 } from "../../core/checkin.ts";
@@ -113,22 +113,28 @@ test("no record and an invalid record are 'no check-in yet', never 'overdue'", (
   // An invalid record in the listing is dropped and counted, as before; it
   // never lands, so the project still has no check-in.
   const bad = { ...REC, extra: true };
-  const line = checkinListLine(
+  const lines = checkinListLines(
     {
       area: "/home/u/.wall-doctor/checkins",
       exists: true,
       entries: [bad as unknown as CheckinRecord],
       skipped: { invalid: 2, symlink: 0, oversized: 1 },
       omitted: 0,
-    } as unknown as Parameters<typeof checkinListLine>[0],
+      rules: [],
+      experiments: [],
+      probes: [],
+    },
     NONCE,
   );
-  const p = parseCheckinListLine(line);
-  assert.ok(p && p.ok);
-  assert.equal(p.list.entries.length, 0);
-  assert.equal(p.list.dropped, 1);
-  assert.equal(p.list.skipped.invalid, 2);
-  const ledger = adoptCheckins([], p.list.entries).entries;
+  const list = checkinListFromRows(
+    [{ index: 1, role: "tool", content: lines.join("\n"), meta: {} }],
+    NONCE,
+  ).list;
+  assert.ok(list);
+  assert.equal(list.entries.length, 0);
+  assert.equal(list.dropped, 1);
+  assert.equal(list.skipped.invalid, 2);
+  const ledger = adoptCheckins([], list.entries).entries;
   assert.deepEqual(checkinFreshness(ledger, KEY, at(400)), { state: "none" });
   assert.equal(freshnessText({ state: "none" }).label, "No check-in yet");
 });

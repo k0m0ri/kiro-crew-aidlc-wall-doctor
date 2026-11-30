@@ -35,9 +35,21 @@ import {
   type WatchView,
 } from "./bot-watch.ts";
 import { pinnedCommand, type PinnedRequest } from "./watch.ts";
-import { checkinListLine } from "../../core/checkin.ts";
+import { checkinListLines } from "../../core/checkin.ts";
+import type { CheckinList as CoreCheckinList } from "../../core/checkin.ts";
 import { watchResultLine, type WatchRegistry } from "../../core/watch.ts";
 import { removeImportFailedLine, removeImportLine } from "../../core/import.ts";
+
+/** The CLI's listing lines (one part each, Issue #160) as one tool output text. */
+const listingText = (
+  l: Omit<CoreCheckinList, "rules" | "experiments" | "probes"> &
+    Partial<CoreCheckinList>,
+  nonce: string,
+) =>
+  checkinListLines(
+    { rules: [], experiments: [], probes: [], ...l },
+    nonce,
+  ).join("\n");
 
 const APP = "/work/wall-doctor";
 const AREA = "/home/u/.wall-doctor/wall-doctor-imports";
@@ -300,7 +312,7 @@ test("Check for Bot results: one session, one approval card, adopted into the le
     "checkins",
     () => b.checkForResults(APP),
     (nonce) =>
-      checkinListLine(
+      listingText(
         {
           area: INBOX,
           exists: true,
@@ -339,7 +351,7 @@ test("a check-in listing is voided by a foreign permission row, and a line with 
   h.permission(slot, "cat ~/.wall-doctor/watch.json", "r2");
   h.tool(
     slot,
-    checkinListLine(
+    listingText(
       {
         area: INBOX,
         exists: true,
@@ -367,7 +379,7 @@ test("a check-in listing is voided by a foreign permission row, and a line with 
   h2.permission(slot2, pinnedCommand(APP, { kind: "list-checkins" }, n2));
   await b2.runs.checkins.refresh();
   await b2.runs.checkins.approve(b2.runs.checkins.getState().pending[0]!.key);
-  const line = checkinListLine(
+  const line = listingText(
     {
       area: INBOX,
       exists: true,
@@ -378,7 +390,7 @@ test("a check-in listing is voided by a foreign permission row, and a line with 
     n2,
   );
   h2.reply(slot2, line);
-  h2.tool(slot2, line.replace(n2, "f".repeat(32)));
+  h2.tool(slot2, line.replaceAll(n2, "f".repeat(32)));
   await b2.runs.checkins.refresh();
   assert.equal(b2.getState().checkins.phase, "waiting");
   assert.deepEqual(b2.getState().ledger, []);
@@ -999,7 +1011,7 @@ function botWithRules() {
 }
 
 const listingWith = (rules: ReturnType<typeof obs>[]) => (nonce: string) =>
-  checkinListLine(
+  listingText(
     {
       area: INBOX,
       exists: true,
@@ -1037,6 +1049,51 @@ test("rules observations: reattach reads their cache; each adopted listing repla
   assert.deepEqual(rules.load(), [obs(KEY, 5)]);
   // The ledger is adopted as before, independently of the observations.
   assert.equal(b.getState().ledger.length, 1);
+});
+
+test("an incomplete listing (a part line cut in the history, Issue #160) adds its records but leaves the rules cache as it was", async () => {
+  const { h, b, rules, ledger } = botWithRules();
+  rules.save([obs(OTHER_KEY, 1)]);
+  b.reattach();
+  const cutOtherPart = (nonce: string) =>
+    listingText(
+      {
+        area: INBOX,
+        exists: true,
+        entries: [
+          record(KEY, IMPORT, "2026-11-23T00:01:00.000Z"),
+          record(OTHER_KEY, "/Users/u/src/dead-memo-cli", DIAG),
+        ] as never,
+        skipped: { invalid: 0, symlink: 0, oversized: 0 },
+        omitted: 0,
+        rules: [obs(KEY, 2), obs(OTHER_KEY, 3)],
+      },
+      nonce,
+    )
+      .split("\n")
+      .map((l) =>
+        l.includes(`"project":"${OTHER_KEY}"`) ? l.slice(0, 200) : l,
+      )
+      .join("\n");
+  await runThrough(
+    h,
+    b,
+    "checkins",
+    () => b.checkForResults(APP),
+    cutOtherPart,
+  );
+  const s = b.getState();
+  assert.equal(s.checkins.phase, "done");
+  // KEY's record is adopted; OTHER_KEY's part was unreadable.
+  assert.deepEqual(
+    s.ledger.map((e) => e.projectKey),
+    [KEY],
+  );
+  assert.equal(ledger.load().length, 1);
+  assert.deepEqual([s.lastListing?.parts, s.lastListing?.missingParts], [3, 1]);
+  // The observations are replaced only by a complete listing.
+  assert.deepEqual(s.rules, [obs(OTHER_KEY, 1)]);
+  assert.deepEqual(rules.load(), [obs(OTHER_KEY, 1)]);
 });
 
 test("rules observations: Delete (dropProject) clears the project's observation from the page and its cache", async () => {
@@ -1118,7 +1175,7 @@ function botWithExperiments() {
 
 const listingWithExperiments =
   (experiments: ReturnType<typeof exp>[]) => (nonce: string) =>
-    checkinListLine(
+    listingText(
       {
         area: INBOX,
         exists: true,
@@ -1235,7 +1292,7 @@ function botWithProbes() {
 
 const listingWithProbes =
   (probes: ReturnType<typeof probe>[]) => (nonce: string) =>
-    checkinListLine(
+    listingText(
       {
         area: INBOX,
         exists: true,

@@ -20,7 +20,6 @@ import { runAdoptionEvaluation } from "./adoption.ts";
 import {
   CHECKIN_FILE,
   CHECKIN_LIST_FAILED_MARKER,
-  CHECKIN_LIST_MARKER,
   CHECKIN_LIST_SCHEMA,
   CHECKIN_SCHEMA,
   CHECKIN_SOURCE,
@@ -45,6 +44,7 @@ import type { RulesManifest } from "./rules-manifest.ts";
 import { DIAGNOSIS_MARKER, main as treatMain } from "./treat-cli.ts";
 import { CHECKINS_DIR_NAME } from "./wall-doctor-home.ts";
 import { manualProjectKey } from "./watch.ts";
+import { listingOf } from "./test-helpers.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE = join(ROOT, "fixtures", "healthy-mini");
@@ -343,7 +343,7 @@ test("list-checkins: strict validation skips and counts invalid, symlinked and o
 
     const c = io();
     assert.equal(listMain(["--nonce", NONCE], c.io, { home: s.home }), 0);
-    const line = lineOf(c.o, CHECKIN_LIST_MARKER);
+    const line = listingOf(c.o);
     assert.equal(line.schema, CHECKIN_LIST_SCHEMA);
     assert.equal(line.nonce, NONCE);
     assert.equal(line.entries.length, 4);
@@ -359,11 +359,13 @@ test("list-checkins: a missing inbox is reported, never created; an unsafe inbox
   try {
     const c = io();
     assert.equal(listMain([], c.io, { home: s.home }), 0);
-    const l = lineOf(c.o, CHECKIN_LIST_MARKER);
+    const l = listingOf(c.o);
     assert.deepEqual(
       [l.exists, l.entries, l.area, l.nonce],
       [false, [], s.inbox, ""],
     );
+    // An empty listing is still one line: part 0 with the inbox counts.
+    assert.deepEqual(l.parts, [{ index: 0, of: 1, project: null }]);
     assert.throws(() => statSync(s.home));
 
     mkdirSync(s.home, { mode: 0o700 });
@@ -688,15 +690,10 @@ test("list-checkins: 8 records list 5 entries without manifests, but the observa
     // The listing line carries the observation, never a manifest or a hash.
     const c = io();
     assert.equal(listMain(["--nonce", NONCE], c.io, { home: s.home }), 0);
-    const line = c.o
-      .join("\n")
-      .split("\n")
-      .find((x) => x.startsWith(`${CHECKIN_LIST_MARKER} `))!;
-    assert.deepEqual(
-      JSON.parse(line.slice(CHECKIN_LIST_MARKER.length + 1)).rules,
-      l.rules,
-    );
-    assert.doesNotMatch(line, /sha256|[0-9a-f]{64}/);
+    const listed = listingOf(c.o);
+    assert.deepEqual(listed.rules, l.rules);
+    for (const line of listed.lines)
+      assert.doesNotMatch(line, /sha256|[0-9a-f]{64}/);
     // A shorter history bound marks the observation incomplete.
     const short = listCheckins({ home: s.home, maxRulesHistory: 4 });
     assert.equal(short.rules[0]!.incomplete, true);

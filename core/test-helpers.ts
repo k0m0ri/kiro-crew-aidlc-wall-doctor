@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { openRepo } from "./repo.ts";
 import type { Repo } from "./repo.ts";
 import type { Finding } from "./types.ts";
+import type { CheckinList, CheckinListPartRef } from "./checkin.ts";
 
 /** Build a throwaway repo in the OS temp dir (test-only; never the fixture or a real target). */
 export function makeRepo(files: Record<string, string>): {
@@ -133,3 +134,55 @@ export const EXP001_POST: Record<string, string> = {
   ].join("\n"),
   "src/stats.ts": "export const stats = (n: number) => ({ files: n });\n",
 };
+
+/** A listing as the CLI prints it, joined from its part lines. */
+export interface JoinedListing extends Omit<CheckinList, "area"> {
+  schema: string;
+  nonce: string;
+  area: string;
+  parts: CheckinListPartRef[];
+  lines: string[];
+}
+
+/**
+ * The check-in listing in CLI output, joined from its part lines (Issue #160;
+ * test-only, no validation: the page's parser is ui/src/checkins.ts). The
+ * arrays are concatenated in part order and the counts summed; `parts` lists
+ * each part's `part` field and `lines` the raw lines.
+ */
+export function listingOf(out: string[]): JoinedListing {
+  const marker = "WALL_DOCTOR_CHECKIN_LIST ";
+  const lines = out
+    .join("\n")
+    .split("\n")
+    .filter((l) => l.startsWith(marker));
+  if (lines.length === 0) throw new Error("no listing line in the output");
+  type Line = CheckinList & {
+    schema: string;
+    nonce: string;
+    part: CheckinListPartRef;
+  };
+  const js = lines
+    .map((l) => JSON.parse(l.slice(marker.length)) as Line)
+    .sort((a, b) => a.part.index - b.part.index);
+  const first = js[0]!;
+  const sum = (f: (j: Line) => number) => js.reduce((n, j) => n + f(j), 0);
+  return {
+    schema: first.schema,
+    nonce: first.nonce,
+    area: first.area,
+    exists: first.exists,
+    entries: js.flatMap((j) => j.entries),
+    skipped: {
+      invalid: sum((j) => j.skipped.invalid),
+      symlink: sum((j) => j.skipped.symlink),
+      oversized: sum((j) => j.skipped.oversized),
+    },
+    omitted: sum((j) => j.omitted),
+    rules: js.flatMap((j) => j.rules),
+    experiments: js.flatMap((j) => j.experiments),
+    probes: js.flatMap((j) => j.probes),
+    parts: js.map((j) => j.part),
+    lines,
+  };
+}

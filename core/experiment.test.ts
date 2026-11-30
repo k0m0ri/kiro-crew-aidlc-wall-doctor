@@ -46,7 +46,7 @@ import { HARNESS_MANIFEST_SCHEMA, harnessHash } from "./harness-manifest.ts";
 import type { HarnessFileEntry, HarnessManifest } from "./harness-manifest.ts";
 import { presetParams } from "./rule-checkers.ts";
 import type { RulesRecord } from "./rules-manifest.ts";
-import { EXP001_BASELINE, EXP001_POST } from "./test-helpers.ts";
+import { EXP001_BASELINE, EXP001_POST, listingOf } from "./test-helpers.ts";
 import {
   CHECKINS_DIR_NAME,
   EXPERIMENTS_DIR_NAME,
@@ -1841,10 +1841,7 @@ test("list-checkins: the envelope carries one experiment per freeze, judged per 
       text,
       /experiment .*: segment 1 working, 2 check-in\(s\) since freeze/,
     );
-    const line = text
-      .split("\n")
-      .find((l) => l.startsWith("WALL_DOCTOR_CHECKIN_LIST "))!;
-    const env = JSON.parse(line.slice("WALL_DOCTOR_CHECKIN_LIST ".length));
+    const env = listingOf(o);
     assert.equal(env.experiments.length, 1);
     assert.equal(env.experiments[0].segments[0].verdict.value, "working");
     // The listed check-in entries stay checkin@1 records with five keys.

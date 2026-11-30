@@ -31,11 +31,13 @@ import type { PendingImport } from "./live-import.ts";
 import {
   CHECKIN_LIST_SLOT_PREFIX,
   adoptCheckins,
+  assembleCheckinList,
   dropProject,
   memoryLedgerStore,
   parseCheckinListLine,
   type CheckinEntry,
   type CheckinList,
+  type CheckinListPart,
   type LedgerStore,
 } from "./checkins.ts";
 import {
@@ -190,35 +192,43 @@ export type PinnedOutput =
   | { kind: "remove-import"; result: RemoveImportResult }
   | { kind: "list-checkins"; result: CheckinList };
 
+/**
+ * What one result line is: a whole result, or one part of the check-in
+ * listing (Issue #160), which assemblePinned puts together.
+ */
+export type PinnedPart =
+  | Exclude<PinnedOutput, { kind: "list-checkins" }>
+  | { kind: "list-checkins"; result: CheckinListPart };
+
 const lift =
   <T>(
-    kind: PinnedOutput["kind"],
+    kind: PinnedPart["kind"],
     parse: (line: string) => ResultLine<T> | null,
   ) =>
-  (line: string): ResultLine<PinnedOutput> | null => {
+  (line: string): ResultLine<PinnedPart> | null => {
     const p = parse(line);
     if (!p) return null;
     return p.ok
       ? {
           ok: true,
           nonce: p.nonce,
-          result: { kind, result: p.result } as PinnedOutput,
+          result: { kind, result: p.result } as PinnedPart,
         }
       : p;
   };
 
-const parseListing = (line: string): ResultLine<CheckinList> | null => {
+const parseListing = (line: string): ResultLine<CheckinListPart> | null => {
   const p = parseCheckinListLine(line);
   if (!p) return null;
   return p.ok
-    ? { ok: true, nonce: p.nonce, result: p.list }
+    ? { ok: true, nonce: p.nonce, result: p.part }
     : { ok: false, nonce: p.nonce, error: p.error };
 };
 
 /** The parser of a request's result line. */
 export function parserFor(
   r: PinnedRequest,
-): (line: string) => ResultLine<PinnedOutput> | null {
+): (line: string) => ResultLine<PinnedPart> | null {
   switch (r.kind) {
     case "list-checkins":
       return lift("list-checkins", parseListing);
@@ -227,6 +237,24 @@ export function parserFor(
     default:
       return lift("watch", parseWatchLine);
   }
+}
+
+/**
+ * The result from the distinct lines of a run, or null (a conflict): the
+ * listing's parts are assembled (assembleCheckinList); any other result must
+ * be one line.
+ */
+export function assemblePinned(parts: PinnedPart[]): PinnedOutput | null {
+  const listing = parts.flatMap((p) =>
+    p.kind === "list-checkins" ? [p.result] : [],
+  );
+  if (listing.length > 0) {
+    if (listing.length !== parts.length) return null;
+    const list = assembleCheckinList(listing);
+    return list ? { kind: "list-checkins", result: list } : null;
+  }
+  const only = parts.length === 1 ? parts[0] : undefined;
+  return only && only.kind !== "list-checkins" ? only : null;
 }
 
 const baseName = (p: string) => norm(p).split("/").pop() ?? "";
@@ -357,6 +385,7 @@ export function createPinnedRun(opts: {
       nonce,
       approvedHere,
       parse: parserFor(request),
+      assemble: assemblePinned,
       matches: (o) => resultMatches(request, o),
     });
     switch (r.status) {
@@ -599,6 +628,9 @@ export interface ListingSummary {
   dropped: number;
   omitted: number;
   skipped: { invalid: number; symlink: number; oversized: number };
+  /** Lines the CLI printed for the listing, and how many of them were not readable (Issue #160). */
+  parts: number;
+  missingParts: number;
 }
 
 export interface RemovalNotice {
@@ -696,12 +728,20 @@ export function createBotWatch(opts: {
     if (o.kind === "list-checkins") {
       const { entries, added } = adoptCheckins(state.ledger, o.result.entries);
       store.save(entries);
-      const rules = [...o.result.rules];
-      rulesStore.save(rules);
-      const experiments = [...o.result.experiments];
-      experimentsStore.save(experiments);
-      const probes = [...o.result.probes];
-      probesStore.save(probes);
+      // The rules, experiments and probe caches are replaced wholesale, so
+      // only by a complete listing: an incomplete one (a part not readable,
+      // Issue #160) adds its valid records and leaves them as they were.
+      const complete = o.result.missingParts === 0;
+      const rules = complete ? [...o.result.rules] : state.rules;
+      const experiments = complete
+        ? [...o.result.experiments]
+        : state.experiments;
+      const probes = complete ? [...o.result.probes] : state.probes;
+      if (complete) {
+        rulesStore.save(rules);
+        experimentsStore.save(experiments);
+        probesStore.save(probes);
+      }
       patch({
         ledger: entries,
         rules,
@@ -715,6 +755,8 @@ export function createBotWatch(opts: {
           dropped: o.result.dropped,
           omitted: o.result.omitted,
           skipped: { ...o.result.skipped },
+          parts: o.result.parts,
+          missingParts: o.result.missingParts,
         },
       });
       return;

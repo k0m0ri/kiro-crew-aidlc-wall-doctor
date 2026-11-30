@@ -109,10 +109,10 @@ Run by the Bot's worker in the Wall Doctor checkout, once per watched project pe
 npm run list-checkins -- [--nonce <hex>]
 ```
 
-Read-only; never creates the inbox. It prints one line:
+Read-only; never creates the inbox. After the human summary (unchanged) it prints the listing as one or more part lines (Issue #160), each a complete envelope:
 
 ```
-WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@1","nonce","area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>],"experiments":[<live harness experiments, Issue #51>]}
+WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@2","nonce","part":{"index","of","project"},"area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>],"experiments":[<live harness experiments, Issue #51>],"probes":[<probe tasks>]}
 ```
 
 - Only real directories named like a project key directly in the inbox are read, and in them only files named `YYYYMMDDTHHMMSSZ.json`.
@@ -122,7 +122,27 @@ WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@1","nonce","area","
 - `rules`: one rules observation per project that has a manifest-bearing record (Issue #121). To derive it, the listing also reads the project's older records (at most 520, `MAX_RULES_HISTORY`). This extra read does not change `skipped` or `omitted`, which describe the listed records only. An invalid older record is left out of the observation.
 - A failure prints `WALL_DOCTOR_CHECKIN_LIST_FAILED {"schema","nonce","error"}` and exits 1.
 
-The 5-per-project cap is a guess at what a history row can hold (3+ projects × 5 records × a few KB each). The device test will tell whether it needs to change.
+### Part lines (Issue #160)
+
+What was measured: on device (2026-12-01, Crew 0.13.1) a listing of 6 records (3 projects × 2) printed one marker line of 9,372 characters (12,034 bytes of stdout). The tool output in the Crew UI showed the whole line, but the panel found no parseable line with the nonce in the history rows it reads, and ended with "no result" (`pinnedResult` status `none`). The same bytes fed straight to the parser give 6 entries and 0 dropped. A listing of 3 records was adopted on 2026-11-23. So a history row as the app reads it holds less than the 9,372-character line. Whether the limit is per line or per row, and its exact size, has not been measured. A local reproduction (realistic records, a row cut at 8,192 characters, either the whole text or each line) gives `none` on the single-line listing.
+
+The single line is replaced by part lines. All parts of one run carry the same schema, nonce, `area`, `exists` and `part.of`:
+
+- Part 0 (`project: null`) carries the inbox counts (`skipped`, `omitted`) and no items. An empty inbox is still one line.
+- Every other part carries items of one project only, in key order: its records, then its rules observation, experiments and probe tasks. Its counts are 0. A project's items are packed greedily into parts of at most `CHECKIN_LIST_PART_BYTES` (4,000 UTF-8 bytes per line, marker included), under half the lost line. A single item larger than that gets a part of its own; a record is never split.
+- Measured with real records of the size seen on device (`ui/src/checkin-list-parts.test.ts`): at the design size (3 projects × 5 records) the listing is 10 lines and the largest is 3,533 bytes. One project's 5 records with its rules observation on one line would be 7,454 characters (8,454 bytes), about 80% of the lost line, which is why a project is split rather than printed as one line.
+- Each extra part repeats the envelope, about 400 bytes (the 6-record reproduction prints 4 part lines and 12,619 bytes of stdout, against 1 line and 11,405 bytes before).
+
+The page reassembles the parts (`assembleCheckinList`, used by `pinnedResult` through `assemblePinned` and by `checkinListFromRows`):
+
+- Each line is parsed on its own with the same strict rules as before, plus the part rules: `part` has exactly `index`, `of` and `project`; `index < of ≤ 10,000`; part 0 has no project and no items; any other part has zero counts and a valid project key. A rules observation, experiment or probe task of another project rejects the line. A record that fails `parseCheckinRecord`, or names another project, is dropped and counted; it never voids the other records.
+- Lines are read only from tool-output rows and only with the run's nonce. Exact repeats of a line (content and `meta.output`) count once.
+- Items are united and counts summed. Two parts conflict, and nothing is adopted, when they disagree on `area`, `exists` or `of`, claim the same index with different content, carry the same record id with different content, or put together hold two rules observations of one project or one experiment or probe task twice.
+- A part that is not found or does not parse (a cut line) is counted in `missingParts` and never voids the others. Such a listing is incomplete: its records are added to the ledger, but the rules, experiments and probe caches, which are replaced wholesale, are left as they were until a complete listing comes in. The panel's "Last check" line says how many of the listing lines could not be read.
+- A `WALL_DOCTOR_CHECKIN_LIST_FAILED` line still ends the run with its error when no part was read.
+- `checkin-list@1` lines (the single line) are no longer accepted. The page and the CLI ship from the same checkout, so they change together.
+
+What this does not settle: if the limit is per row (the whole tool output), the parts after the cut are still lost. The panel then adopts the parts before the cut and reports the rest as missing, where it used to report no result at all. The device re-test tells which case applies: all records adopted with 0 missing means a per-line limit; some missing means a per-row limit, and the listing would then need paging across runs.
 
 ## Dashboard delete: `npm run remove-import`
 
@@ -150,7 +170,7 @@ npm run remove-import -- <importPath> [--nonce <hex>]
 
 `ui/src/checkins.ts`:
 
-- `parseCheckinListLine` parses the listing line. A record that fails `parseCheckinRecord` is dropped and counted (`dropped`); it never voids the other records. `parseCheckinRecord` validates the diagnosis by running it through `parseDiagnosisLine`.
+- `parseCheckinListLine` parses one listing line (one part); `assembleCheckinList` puts the parts together ([Part lines](#part-lines-issue-160)). A record that fails `parseCheckinRecord` is dropped and counted (`dropped`); it never voids the other records. `parseCheckinRecord` validates the diagnosis by running it through `parseDiagnosisLine`.
 - The entry id and dedup key is `checkin:<projectKey>:<generatedAt>`. `adoptCheckins` keeps an id it already has, so adopting again is a no-op.
 - The ledger cache lives under `kiro-crew-aidlc-wall-doctor.ledger.v1` (owner decision 1, approved). It stores the records and re-validates each one on load. It keeps 20 per project and 200 in total. The inbox files remain the source of truth.
 - Data intake only: the module imports no command classifier, and its entries carry no command, nonce, slot or approval field. A test feeds record strings to every classifier and checks that none is approvable.
@@ -311,8 +331,8 @@ The observation, one per project in the listing's `rules` field (never the manif
 
 ### On the page
 
-- **Parsing.** `parseCheckinListLine` validates `rules` strictly as a whole, and an invalid observation rejects the line. An envelope without `rules` (an older CLI) still parses, with no observations.
-- **Cache.** The observations are cached under `kiro-crew-aidlc-wall-doctor.rules.v1`, next to the ledger, and re-validated on load. Each adopted listing replaces them wholesale, because core saw the whole inbox. Delete (`dropProject`) clears the project's observation together with its ledger entries.
+- **Parsing.** `parseCheckinListLine` validates `rules` strictly as a whole, and an invalid observation rejects the line. Since `checkin-list@2` (Issue #160) every part carries `rules`, and an observation must belong to its part's project.
+- **Cache.** The observations are cached under `kiro-crew-aidlc-wall-doctor.rules.v1`, next to the ledger, and re-validated on load. Each adopted complete listing replaces them wholesale, because core saw the whole inbox; an incomplete one (a part line missing, Issue #160) leaves them as they were. Delete (`dropProject`) clears the project's observation together with its ledger entries.
 - **The line.** `rulesSinceLine` in `ui/src/recorded-results.ts` builds it, and it is shown in the Bot check-in history panel of the check-in view and of the imported project's recorded result:
 
   `Rules since observation start (2026-11-22): CLAUDE.md added (first seen in the 2026-11-29 check-in). Rule files in the 2026-12-13 check-in: 4.`
@@ -329,4 +349,4 @@ The observation, one per project in the listing's `rules` field (never the manif
 
 - **Owner decision 3:** responsibilities scope (all three, or a subset). There is no per-project `responsibilities` field; a subset would come as `watch@2`.
 - **Bot charter:** the Bot's Goal text in `docs/bot-setup.md` (and its heartbeat and schedules) waits for decision 3. The agent's allowed commands are no longer open ([Issue #118](#agent-allowed-commands-issue-118)). (Decision 2, the approval cost, is settled: one page-side card per command, and manual Bot-thread approval of `record-checkin`, above.)
-- **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; the listing line's size through history; the page-side watch and delete runs on a real Gateway.
+- **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; whether every part line of the listing comes through the history read (Issue #160); the page-side watch and delete runs on a real Gateway.

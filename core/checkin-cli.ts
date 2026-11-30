@@ -1,7 +1,7 @@
 import type { CliIO } from "./cli.ts";
 import {
   checkinListFailedLine,
-  checkinListLine,
+  checkinListLines,
   listCheckins,
   recordCheckin,
 } from "./checkin.ts";
@@ -138,7 +138,7 @@ export function listMain(
               `  skipped: invalid=${s.invalid}, symlink=${s.symlink}, oversized=${s.oversized}; older records not listed: ${l.omitted}`,
             ]
           : []),
-        checkinListLine(l, nonce),
+        ...checkinListLines(l, nonce),
       ].join("\n"),
     );
     return 0;

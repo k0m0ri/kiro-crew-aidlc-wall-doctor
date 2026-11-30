@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import {
   CHECKIN_LIST_MARKER,
   CHECKIN_LIST_SCHEMA,
+  checkinListFromRows,
   dropProject,
   parseCheckinListLine,
   parseCheckinRecord,
@@ -34,7 +35,7 @@ import {
   type RulesObservation,
 } from "./rules-manifest.ts";
 import {
-  checkinListLine,
+  checkinListLines,
   listCheckins,
   recordCheckin,
 } from "../../core/checkin.ts";
@@ -63,7 +64,7 @@ const week = (n: number) =>
 
 /** Four real check-ins of a throwaway patient written and listed by core: CLAUDE.md added, then changed. */
 function coreListing(): {
-  line: string;
+  lines: string[];
   rules: RulesObservation[];
   records: CheckinRecord[];
 } {
@@ -91,7 +92,7 @@ function coreListing(): {
     }
     const l = listCheckins({ home });
     return {
-      line: checkinListLine(l, NONCE),
+      lines: checkinListLines(l, NONCE),
       rules: l.rules as RulesObservation[],
       records,
     };
@@ -102,15 +103,20 @@ function coreListing(): {
 const CORE = coreListing();
 const OBS = CORE.rules[0]!;
 
+/** One listing part of OBS's project (part 1 of 2). */
 const listLine = (o: object) =>
   `${CHECKIN_LIST_MARKER} ${JSON.stringify({
     schema: CHECKIN_LIST_SCHEMA,
     nonce: NONCE,
+    part: { index: 1, of: 2, project: OBS.projectKey },
     area: AREA,
     exists: true,
     entries: [],
     skipped: { invalid: 0, symlink: 0, oversized: 0 },
     omitted: 0,
+    rules: [],
+    experiments: [],
+    probes: [],
     ...o,
   })}`;
 
@@ -209,19 +215,22 @@ test("rules: core's listing line parses with its observation; entries carry no m
     { path: "CLAUDE.md", change: "changed", seenAt: week(3) },
   ]);
   assert.equal(OBS.observedSince, week(0));
-  const p = parseCheckinListLine(CORE.line);
-  assert.ok(p?.ok);
-  assert.deepEqual(p.list.rules, CORE.rules);
-  assert.equal(p.list.entries.length, 4);
-  assert.equal(p.list.dropped, 0);
+  const list = checkinListFromRows(
+    [{ index: 1, role: "tool", content: CORE.lines.join("\n"), meta: {} }],
+    NONCE,
+  ).list;
+  assert.ok(list);
+  assert.deepEqual(list.rules, CORE.rules);
+  assert.equal(list.entries.length, 4);
+  assert.equal(list.dropped, 0);
   assert.deepEqual(parseRulesObservation(OBS), OBS);
-  assert.doesNotMatch(CORE.line, /sha256|[0-9a-f]{64}/);
+  for (const line of CORE.lines)
+    assert.doesNotMatch(line, /sha256|[0-9a-f]{64}/);
 });
 
-test("rules: an envelope without rules (an older CLI) still parses, with no observations", () => {
-  const p = parseCheckinListLine(listLine({}));
-  assert.ok(p?.ok);
-  assert.deepEqual(p.list.rules, []);
+test("rules: a listing part without rules is rejected (checkin-list@2 always carries the array)", () => {
+  assert.ok(parseCheckinListLine(listLine({}))?.ok);
+  assert.equal(parseCheckinListLine(listLine({ rules: undefined })), null);
 });
 
 test("rules: the rules envelope is validated strictly; anything else rejects the line", () => {
@@ -253,6 +262,8 @@ test("rules: the rules envelope is validated strictly; anything else rejects the
     [{ ...OBS, events: [{ ...ev, seenAt: OBS.observedSince }] }],
     [{ ...OBS, events: [{ ...ev, seenAt: week(9) }] }],
     [{ ...OBS, events: [...OBS.events].reverse() }],
+    // Another project's observation in this project's part.
+    [{ ...OBS, projectKey: "other-89abcdef" }],
   ])
     assert.equal(
       parseCheckinListLine(listLine({ rules })),
