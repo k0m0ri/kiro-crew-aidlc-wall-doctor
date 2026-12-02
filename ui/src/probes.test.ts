@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseCheckinListLine } from "./checkins.ts";
+import { checkinListFromRows, parseCheckinListLine } from "./checkins.ts";
 import type { ExperimentObservation, Segment } from "./experiments.ts";
 import {
   DISAGREEMENT_NOTE,
@@ -30,7 +30,7 @@ import {
   type ProbeGroup,
   type ProbeRun,
 } from "./probes.ts";
-import { checkinListLine, listCheckins } from "../../core/checkin.ts";
+import { checkinListLines, listCheckins } from "../../core/checkin.ts";
 import { DEFAULT_THRESHOLDS, freezeRule } from "../../core/experiment.ts";
 import { defineProbe, prepareProbe, scoreProbe } from "../../core/probe.ts";
 import { presetParams } from "../../core/rule-checkers.ts";
@@ -261,30 +261,41 @@ test("parseProbe accepts what the fixtures build and rejects any stray key or in
   assert.deepEqual(parseProbes([entry(), entry({ probeId: "p2" })])!.length, 2);
 });
 
-test("the listing line: probes parse as their own array; an invalid probe entry rejects the line; an older CLI's line has none", () => {
+test("the listing line: probes parse as their own array; an invalid probe entry, another project's, or a missing array rejects the line", () => {
   const env = (extra: Record<string, unknown>) =>
     `WALL_DOCTOR_CHECKIN_LIST ${JSON.stringify({
-      schema: "wall-doctor/checkin-list@1",
+      schema: "wall-doctor/checkin-list@2",
       nonce: "",
+      part: { index: 1, of: 2, project: KEY },
       area: "/Users/u/.wall-doctor/checkins",
       exists: false,
       entries: [],
       skipped: { invalid: 0, symlink: 0, oversized: 0 },
       omitted: 0,
+      rules: [],
+      experiments: [],
+      probes: [],
       ...extra,
     })}`;
   const ok = parseCheckinListLine(
     env({ probes: [entry({ groups: [designGroup()] })] }),
   );
   assert.ok(ok?.ok);
-  assert.equal(ok.ok && ok.list.probes.length, 1);
+  assert.equal(ok.ok && ok.part.probes.length, 1);
   assert.equal(
     parseCheckinListLine(env({ probes: [{ ...entry(), extra: 1 }] })),
     null,
   );
-  const old = parseCheckinListLine(env({}));
-  assert.ok(old?.ok);
-  assert.deepEqual(old.ok && old.list.probes, []);
+  assert.equal(
+    parseCheckinListLine(
+      env({ probes: [entry({ projectKey: "other-1a2b3c4d" })] }),
+    ),
+    null,
+  );
+  assert.equal(parseCheckinListLine(env({ probes: undefined })), null);
+  const none = parseCheckinListLine(env({}));
+  assert.ok(none?.ok);
+  assert.deepEqual(none.ok && none.part.probes, []);
 });
 
 // ------------------------------------------------------- core round trip
@@ -365,15 +376,16 @@ test("core's listing parses on the page unchanged: a scored run, a pending one, 
       { ...loc, now: at("2026-11-25T12:00:00.000Z") },
     );
     const l = listCheckins({ home });
-    const parsed = parseCheckinListLine(checkinListLine(l));
-    assert.ok(parsed?.ok);
-    assert.deepEqual(
-      parsed.ok && parsed.list.probes,
-      JSON.parse(JSON.stringify(l.probes)),
-    );
+    const LINES = checkinListLines(l);
+    const parsed = checkinListFromRows(
+      [{ index: 1, role: "tool", content: LINES.join("\n"), meta: {} }],
+      "",
+    ).list;
+    assert.ok(parsed);
+    assert.deepEqual(parsed.probes, JSON.parse(JSON.stringify(l.probes)));
     const blocks = probeBlocks(
-      parsed.ok ? parsed.list.probes : [],
-      parsed.ok ? parsed.list.experiments : [],
+      parsed.probes,
+      parsed.experiments,
       l.probes[0]!.projectKey,
     );
     const b = blocks[`${l.probes[0]!.projectKey}/${EXP}`]!;

@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import {
   CHECKIN_LIST_MARKER,
   CHECKIN_LIST_SCHEMA,
+  checkinListFromRows,
   parseCheckinListLine,
 } from "./checkins.ts";
 import {
@@ -29,7 +30,7 @@ import {
   type Segment,
 } from "./experiments.ts";
 import {
-  checkinListLine,
+  checkinListLines,
   listCheckins,
   recordCheckin,
 } from "../../core/checkin.ts";
@@ -183,23 +184,27 @@ const envelope = (extra: Record<string, unknown>) =>
   `${CHECKIN_LIST_MARKER} ${JSON.stringify({
     schema: CHECKIN_LIST_SCHEMA,
     nonce: "n1",
+    part: { index: 1, of: 2, project: KEY },
     area: "/Users/u/.wall-doctor/checkins",
     exists: true,
     entries: [],
     skipped: { invalid: 0, symlink: 0, oversized: 0 },
     omitted: 0,
     rules: [],
+    experiments: [],
+    probes: [],
     ...extra,
   })}`;
 
 const listOf = (line: string) => {
   const p = parseCheckinListLine(line);
-  return p && p.ok ? p.list : null;
+  return p && p.ok ? p.part : null;
 };
 
 // --- Parsing -----------------------------------------------------------------
 
-test("listing parser: the experiments key is accepted strictly; an older envelope without it has none", () => {
+test("listing parser: the experiments key is accepted strictly; a part without it is rejected", () => {
+  assert.equal(listOf(envelope({ experiments: undefined })), null);
   assert.deepEqual(listOf(envelope({}))!.experiments, []);
   assert.deepEqual(listOf(envelope({ experiments: [] }))!.experiments, []);
   for (const e of [working(), segmented()])
@@ -380,6 +385,15 @@ test("listing parser: one invalid experiment rejects the whole line", () => {
   // A duplicate experiment, and a non-array.
   assert.equal(parseExperiments([working(), working()]), null);
   assert.equal(parseCheckinListLine(envelope({ experiments: {} })), null);
+  // Another project's experiment in this project's part.
+  assert.equal(
+    parseCheckinListLine(
+      envelope({
+        experiments: [{ ...working(), projectKey: "other-1a2b3c4d" }],
+      }),
+    ),
+    null,
+  );
 });
 
 // --- The block ---------------------------------------------------------------
@@ -687,14 +701,16 @@ test("core's real listing line, after a freeze, check-ins, a harness change and 
     write({ ".kiro/steering/tech.md": "# Tech v2\n" });
     recordCheckin(target, { ...loc, now: at("2026-12-07T00:00:05.123Z") });
     const parsed = () => {
-      const p = parseCheckinListLine(
-        checkinListLine(listCheckins({ home }), "n2"),
-      );
-      assert.ok(p && p.ok);
-      assert.equal(p.list.experiments.length, 1);
+      const LINES = checkinListLines(listCheckins({ home }), "n2");
+      const list = checkinListFromRows(
+        [{ index: 1, role: "tool", content: LINES.join("\n"), meta: {} }],
+        "n2",
+      ).list;
+      assert.ok(list);
+      assert.equal(list.experiments.length, 1);
       return liveObservationRows(
-        p.list.experiments,
-        p.list.experiments[0]!.projectKey,
+        list.experiments,
+        list.experiments[0]!.projectKey,
       )![0]!;
     };
     let row = parsed();

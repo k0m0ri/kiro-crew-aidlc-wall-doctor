@@ -2033,7 +2033,7 @@ function BotResultsBar({
             ? "No Bot check-in results in this dashboard yet. The wall-doctor Bot writes one on its weekly read-only check-in of each project registered for Bot watch (import a project in the Live session, then register it); this button brings them in."
             : `${s.ledger.length} Bot check-in result(s) for ${projects} project(s) in this dashboard's ledger.`}
           {l
-            ? ` Last check: ${l.exists ? `${l.listed} listed, ${l.added} new` : "no check-in inbox on the Crew host yet"}${skipped > 0 ? `, ${skipped} skipped as invalid` : ""}${l.omitted > 0 ? `, ${l.omitted} older not listed` : ""}.`
+            ? ` Last check: ${l.exists ? `${l.listed} listed, ${l.added} new` : "no check-in inbox on the Crew host yet"}${skipped > 0 ? `, ${skipped} skipped as invalid` : ""}${l.omitted > 0 ? `, ${l.omitted} older not listed` : ""}${l.missingParts > 0 ? `; incomplete: ${l.missingParts} of ${l.parts} listing line(s) could not be read from the session history, so some records may be missing and the rules, experiment and probe task results were not refreshed` : ""}.`
             : s.ledger.length > 0
               ? " Shown from the ledger cache; no listing has run on this load."
               : ""}

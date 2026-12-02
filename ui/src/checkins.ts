@@ -35,7 +35,7 @@ export const CHECKIN_SCHEMA = "wall-doctor/checkin@1";
 export const CHECKIN_SOURCE = "bot-checkin";
 export const CHECKIN_LIST_MARKER = "WALL_DOCTOR_CHECKIN_LIST";
 export const CHECKIN_LIST_FAILED_MARKER = "WALL_DOCTOR_CHECKIN_LIST_FAILED";
-export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@1";
+export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@2";
 export const CHECKINS_DIR_NAME = "checkins";
 
 /** Slot name prefix of a check-in listing session (`wall-doctor-checkins-list-<ms>`). */
@@ -127,7 +127,10 @@ export function recordOf(e: CheckinEntry): Record<string, unknown> {
   };
 }
 
-// --- Listing line ------------------------------------------------------------
+// --- Listing lines -----------------------------------------------------------
+
+/** Upper bound of `part.of` the page accepts (core emits one part per few records). */
+export const CHECKIN_LIST_MAX_PARTS = 10_000;
 
 export interface CheckinList {
   area: string;
@@ -139,18 +142,37 @@ export interface CheckinList {
   skipped: { invalid: number; symlink: number; oversized: number };
   /** Records the CLI left out by its per-project cap. */
   omitted: number;
-  /** Records in the line that this parser refused (tampered or malformed). */
+  /** Records in the listing that this parser refused (tampered or malformed). */
   dropped: number;
-  /** One rules observation per project (Issue #121); [] when the line has none (an older CLI). */
+  /** One rules observation per project (Issue #121). */
   rules: RulesObservation[];
-  /** One entry per frozen experiment, judged in core (Issue #51); [] when the line has none (an older CLI). */
+  /** One entry per frozen experiment, judged in core (Issue #51). */
   experiments: ExperimentObservation[];
-  /** One entry per probe task, outcomes derived in core (Issue #51, S3a); [] when the line has none (an older CLI). */
+  /** One entry per probe task, outcomes derived in core (Issue #51, S3a). */
   probes: ProbeEntry[];
+  /** How many lines (parts) the CLI printed for this listing (Issue #160). */
+  parts: number;
+  /**
+   * Parts with this nonce that were not found or did not parse (a line cut
+   * in the history read, Issue #160). Above 0, the listing is incomplete:
+   * what it holds is valid, but projects or counts may be missing.
+   */
+  missingParts: number;
+}
+
+/** One listing line: one part of a CheckinList (core/checkin.ts checkinListLines). */
+export interface CheckinListPart extends Omit<
+  CheckinList,
+  "parts" | "missingParts"
+> {
+  index: number;
+  of: number;
+  /** null for part 0 (the inbox counts); else the one project of its items. */
+  project: string | null;
 }
 
 export type CheckinListLine =
-  | { ok: true; nonce: string; list: CheckinList }
+  | { ok: true; nonce: string; part: CheckinListPart }
   | { ok: false; nonce: string; error: string };
 
 const byNewest = (a: CheckinEntry, b: CheckinEntry) =>
@@ -165,11 +187,15 @@ const byNewest = (a: CheckinEntry, b: CheckinEntry) =>
           : 0;
 
 /**
- * Parse one listing line. The marker must start the line and the rest must be
- * one JSON object with the exact envelope (schema, nonce, an absolute
- * `.../checkins` area, counts, and optional `rules`, `experiments` and
- * `probes` fields that must each validate strictly as a whole). A record that fails parseCheckinRecord is
- * dropped and counted; it never voids the other records.
+ * Parse one listing line (one part). The marker must start the line and the
+ * rest must be one JSON object with the exact envelope: schema, nonce, `part`
+ * ({index, of, project}), an absolute `.../checkins` area, counts, and
+ * `rules`, `experiments` and `probes` that must each validate strictly as a
+ * whole. Part 0 has no project and no items; any other part has zero counts
+ * and items of its project only (a rules observation, experiment or probe
+ * task of another project rejects the line). A record that fails
+ * parseCheckinRecord, or names another project, is dropped and counted; it
+ * never voids the other records.
  */
 export function parseCheckinListLine(line: string): CheckinListLine | null {
   const t = line.trim();
@@ -190,6 +216,21 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
       return typeof j.error === "string"
         ? { ok: false, nonce: j.nonce, error: j.error }
         : null;
+    const part = obj(j.part);
+    if (
+      !part ||
+      Object.keys(part).length !== 3 ||
+      !isCount(part.index) ||
+      !isCount(part.of) ||
+      part.of < 1 ||
+      part.of > CHECKIN_LIST_MAX_PARTS ||
+      part.index >= part.of ||
+      (part.index === 0
+        ? part.project !== null
+        : typeof part.project !== "string" || !PROJECT_KEY.test(part.project))
+    )
+      return null;
+    const project = part.project as string | null;
     const s = obj(j.skipped);
     if (
       typeof j.area !== "string" ||
@@ -206,29 +247,45 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
       (!j.exists && j.entries.length > 0)
     )
       return null;
-    const rules = Object.hasOwn(j, "rules")
-      ? parseRulesObservations(j.rules)
-      : [];
+    const rules = parseRulesObservations(j.rules);
     if (!rules || (!j.exists && rules.length > 0)) return null;
     // Experiments live outside the inbox: they may be listed before it exists.
-    const experiments = Object.hasOwn(j, "experiments")
-      ? parseExperiments(j.experiments)
-      : [];
+    const experiments = parseExperiments(j.experiments);
     if (!experiments) return null;
     // Probe tasks live outside the inbox too; their own array, never inside an experiment.
-    const probes = Object.hasOwn(j, "probes") ? parseProbes(j.probes) : [];
+    const probes = parseProbes(j.probes);
     if (!probes) return null;
+    if (project === null) {
+      // The inbox part: the counts, no items.
+      if (
+        (j.entries as unknown[]).length +
+          rules.length +
+          experiments.length +
+          probes.length >
+        0
+      )
+        return null;
+    } else if (
+      s.invalid + s.symlink + s.oversized + j.omitted > 0 ||
+      [...rules, ...experiments, ...probes].some(
+        (x) => x.projectKey !== project,
+      )
+    )
+      return null;
     const seen = new Map<string, CheckinEntry>();
     let dropped = 0;
     for (const raw of j.entries as unknown[]) {
       const e = parseCheckinRecord(raw);
-      if (!e) dropped++;
+      if (!e || e.projectKey !== project) dropped++;
       else if (!seen.has(e.id)) seen.set(e.id, e);
     }
     return {
       ok: true,
       nonce: j.nonce,
-      list: {
+      part: {
+        index: part.index,
+        of: part.of,
+        project,
         area: j.area,
         exists: j.exists,
         entries: [...seen.values()].sort(byNewest),
@@ -249,11 +306,73 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
 }
 
 /**
- * The listing in the tool-output rows of `rows` carrying `nonce`. Rows that
- * are not tool output are never read. Two different lists are a conflict: no
- * list is returned. A marker with no accepted line sets `unrecognised`.
- * Whether the session may be trusted at all (approval, foreign commands) is
- * pinnedResult's job in watch.ts.
+ * One listing from its parts (Issue #160), or null when they conflict. The
+ * parts must be distinct by content (the caller drops exact repeats of a
+ * line). They conflict when they disagree on `area`, `exists` or `of`, when
+ * two of them claim the same index, when the same record id comes with
+ * different content, or when the union holds two rules observations of one
+ * project, or the same experiment or probe task twice. Items are united,
+ * counts summed; a part that is absent (cut or never read) is only counted
+ * in `missingParts` and never voids the others.
+ */
+export function assembleCheckinList(
+  parts: readonly CheckinListPart[],
+): CheckinList | null {
+  const first = parts[0];
+  if (!first) return null;
+  const byIndex = new Map<number, CheckinListPart>();
+  for (const p of parts) {
+    if (
+      p.area !== first.area ||
+      p.exists !== first.exists ||
+      p.of !== first.of ||
+      byIndex.has(p.index)
+    )
+      return null;
+    byIndex.set(p.index, p);
+  }
+  const ordered = [...byIndex.values()].sort((a, b) => a.index - b.index);
+  const entries = new Map<string, CheckinEntry>();
+  for (const p of ordered)
+    for (const e of p.entries) {
+      const had = entries.get(e.id);
+      if (had && JSON.stringify(had) !== JSON.stringify(e)) return null;
+      entries.set(e.id, e);
+    }
+  // The same whole-array validators as one line: one observation per
+  // project, no experiment or probe task twice, the same caps.
+  const rules = parseRulesObservations(ordered.flatMap((p) => p.rules));
+  const experiments = parseExperiments(ordered.flatMap((p) => p.experiments));
+  const probes = parseProbes(ordered.flatMap((p) => p.probes));
+  if (!rules || !experiments || !probes) return null;
+  const sum = (f: (p: CheckinListPart) => number) =>
+    ordered.reduce((n, p) => n + f(p), 0);
+  return {
+    area: first.area,
+    exists: first.exists,
+    entries: [...entries.values()].sort(byNewest),
+    skipped: {
+      invalid: sum((p) => p.skipped.invalid),
+      symlink: sum((p) => p.skipped.symlink),
+      oversized: sum((p) => p.skipped.oversized),
+    },
+    omitted: sum((p) => p.omitted),
+    dropped: sum((p) => p.dropped),
+    rules,
+    experiments,
+    probes,
+    parts: first.of,
+    missingParts: first.of - ordered.length,
+  };
+}
+
+/**
+ * The listing in the tool-output rows of `rows` carrying `nonce`, assembled
+ * from its parts. Rows that are not tool output are never read. Parts that
+ * conflict (assembleCheckinList) return no list. A marker with no accepted
+ * line sets `unrecognised`. Whether the session may be trusted at all
+ * (approval, foreign commands) is pinnedResult's job in watch.ts, which
+ * assembles the same way.
  */
 export function checkinListFromRows(
   rows: HistoryRow[],
@@ -264,7 +383,7 @@ export function checkinListFromRows(
   conflict?: boolean;
   unrecognised?: boolean;
 } {
-  const lists = new Map<string, CheckinList>();
+  const parts = new Map<string, CheckinListPart>();
   let error: string | undefined;
   let sawMarker = false;
   for (const r of rows) {
@@ -275,13 +394,14 @@ export function checkinListFromRows(
         if (line.includes(CHECKIN_LIST_MARKER)) sawMarker = true;
         const p = parseCheckinListLine(line);
         if (!p || p.nonce !== nonce) continue;
-        if (p.ok) lists.set(JSON.stringify(p.list), p.list);
+        if (p.ok) parts.set(JSON.stringify(p.part), p.part);
         else error ??= p.error;
       }
   }
-  if (lists.size > 1) return { conflict: true };
-  const only = [...lists.values()][0];
-  if (only) return { list: only };
+  if (parts.size > 0) {
+    const list = assembleCheckinList([...parts.values()]);
+    return list ? { list } : { conflict: true };
+  }
   if (error !== undefined) return { error };
   return sawMarker ? { unrecognised: true } : {};
 }

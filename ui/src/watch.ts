@@ -448,14 +448,20 @@ export function parseRemoveImportLine(
  * permission row) and no permission row for any other command is in the
  * history. Two different results are a conflict; `matches` lets the caller
  * require the requested path or key.
+ *
+ * A result printed as several lines (the check-in listing's parts, Issue
+ * #160) is put together by `assemble` from the distinct parsed lines; it
+ * returns null when they conflict. Without it, more than one distinct line is
+ * a conflict.
  */
-export function pinnedResult<T>(opts: {
+export function pinnedResult<P, T = P>(opts: {
   rows: HistoryRow[];
   appDir: string;
   request: PinnedRequest;
   nonce: string;
   approvedHere: boolean;
-  parse: (line: string) => ResultLine<T> | null;
+  parse: (line: string) => ResultLine<P> | null;
+  assemble?: (parts: P[]) => T | null;
   matches?: (r: T) => boolean;
 }):
   | { status: "adopted"; result: T }
@@ -470,7 +476,7 @@ export function pinnedResult<T>(opts: {
     opts.nonce,
   );
   if (perms.foreign) return { status: "foreign" };
-  const found = new Map<string, T>();
+  const found = new Map<string, P>();
   let error: string | undefined;
   for (const r of opts.rows) {
     if (!isToolOutputRow(r)) continue;
@@ -484,9 +490,12 @@ export function pinnedResult<T>(opts: {
   }
   if (found.size === 0 && error === undefined) return { status: "none" };
   if (!opts.approvedHere && !perms.approved) return { status: "not-approved" };
-  if (found.size > 1) return { status: "conflict" };
-  const only = [...found.values()][0];
-  if (only === undefined) return { status: "failed", error: error! };
-  if (opts.matches && !opts.matches(only)) return { status: "mismatch" };
-  return { status: "adopted", result: only };
+  if (found.size === 0) return { status: "failed", error: error! };
+  const assemble =
+    opts.assemble ??
+    ((ps: P[]) => (ps.length === 1 ? (ps[0] as unknown as T) : null));
+  const result = assemble([...found.values()]);
+  if (result === null) return { status: "conflict" };
+  if (opts.matches && !opts.matches(result)) return { status: "mismatch" };
+  return { status: "adopted", result };
 }
