@@ -30,6 +30,7 @@ import {
 import { NONCE, randomNonce } from "./imports-area.ts";
 import type { PendingImport } from "./live-import.ts";
 import {
+  CHECKIN_LIST_MAX_PAGES,
   CHECKIN_LIST_SLOT_PREFIX,
   adoptCheckins,
   assembleCheckinList,
@@ -151,7 +152,11 @@ export function pinnedFromPrompt(
   const tail = (i: number) =>
     a.length === i + 2 && a[i] === "--nonce" ? a[i + 1]! : "";
   if (script === "list-checkins") {
-    const page = a[0] === "--page" && /^(?:0|[1-9]\d*)$/.test(a[1] ?? "");
+    // The CLI's bound (core/checkin-cli.ts) and pinnedArgs': 0-999, no leading zeros.
+    const page =
+      a[0] === "--page" &&
+      /^(?:0|[1-9]\d*)$/.test(a[1] ?? "") &&
+      Number(a[1]) < CHECKIN_LIST_MAX_PAGES;
     nonce = page ? tail(2) : "";
     request = page ? { kind: "list-checkins", page: Number(a[1]) } : null;
   } else if (script === "remove-import") {
@@ -732,7 +737,10 @@ export interface ListingProgress {
   /** The page the current (or last) run reads, 0-based. */
   page: number;
   pages?: number;
-  /** Why the last sequence's pages were not used at all (they conflict). */
+  /**
+   * Why the last sequence adopted nothing: its pages conflict, or page 0's
+   * run ended without a usable result (Issue #168).
+   */
   error?: string;
 }
 
@@ -979,9 +987,20 @@ export function createBotWatch(opts: {
               : {}),
           },
     });
-  const finish = (q: Sequence, stopped?: string) => {
+  const finish = (q: Sequence, stopped?: string, lost?: string) => {
     seq = undefined;
     progress();
+    if (lost !== undefined) {
+      // Page 0 was lost: the page count is unknown, so nothing follows and
+      // nothing is adopted; the listing state still records the check.
+      patch({
+        listing: {
+          ...state.listing,
+          error: `${RUN_LABEL["list-checkins"]}: the check ran, but its first page gave no usable result, so nothing was adopted (${lost}).`,
+        },
+      });
+      return;
+    }
     if (q.parts.length === 0) return;
     const list = assembleCheckinList(q.parts);
     if (!list) {
@@ -1007,6 +1026,7 @@ export function createBotWatch(opts: {
       )
         return;
       let stopped: string | undefined;
+      let lost: string | undefined;
       if (s.phase === "done" && s.output?.kind === "list-checkins") {
         const pg = s.output.result;
         if (q.listing === undefined) {
@@ -1018,6 +1038,8 @@ export function createBotWatch(opts: {
         else q.changedPages++;
       } else if (!s.failure || STOPS.has(s.failure)) {
         stopped = s.error ?? "the run failed";
+      } else if (q.pages === undefined) {
+        lost = s.error ?? "the run failed";
       }
       const next = q.page + 1;
       if (stopped !== undefined || q.pages === undefined || next >= q.pages) {
@@ -1026,6 +1048,7 @@ export function createBotWatch(opts: {
           stopped !== undefined && q.pages !== undefined
             ? `stopped at page ${next} of ${q.pages}: ${stopped}`
             : undefined,
+          lost,
         );
         return;
       }

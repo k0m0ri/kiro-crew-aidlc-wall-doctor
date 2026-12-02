@@ -266,6 +266,23 @@ test("each pinned prompt carries exactly its pinned command and reads back to th
   );
 });
 
+test("a list-checkins prompt is recognised only for pages 0-999, the CLI's bound", () => {
+  const N = "0123456789abcdef0123456789abcdef";
+  const last = buildPinnedPrompt(APP, { kind: "list-checkins", page: 999 }, N);
+  assert.deepEqual(pinnedFromPrompt(last)?.request, {
+    kind: "list-checkins",
+    page: 999,
+  });
+  // The same prompt with page 1000, which the CLI refuses (exit 2).
+  const over = last.replace("--page 999 ", "--page 1000 ");
+  assert.notEqual(over, last);
+  assert.equal(pinnedFromPrompt(over), null);
+  assert.equal(
+    pinnedFromPrompt(last.replace("--page 999 ", "--page 0999 ")),
+    null,
+  );
+});
+
 // --- Mount: reattach without a session ----------------------------------------
 
 test("reattach on mount reads the ledger cache only: nothing is posted, nothing is read from the Gateway", () => {
