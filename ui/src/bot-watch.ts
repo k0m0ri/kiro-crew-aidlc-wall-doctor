@@ -3,7 +3,8 @@
 // Delete. The command shapes, the permission-row rule and the result parsers
 // are part A's (watch.ts, checkins.ts); this module only runs them:
 // - one diagnostician session per pinned command, started by an explicit
-//   click, with one approval card;
+//   click, with one approval card (the check-in listing runs one such
+//   session per page, back to back after one click, Issue #160);
 // - the result read only through pinnedResult (tool-output rows, this run's
 //   nonce, foreign permission rows void it);
 // - what an adopted result changes on the page (the ledger cache, the rules
@@ -98,7 +99,7 @@ const PURPOSE: Record<PinnedRequest["kind"], string> = {
   "watch-list":
     "It only prints Wall Doctor's watch registry; it creates, changes and deletes nothing.",
   "list-checkins":
-    "It only lists the Bot's check-in records in Wall Doctor's check-in inbox (~/.wall-doctor/checkins); it creates, changes and deletes nothing.",
+    "It only prints one page of the listing of the Bot's check-in records in Wall Doctor's check-in inbox (~/.wall-doctor/checkins); it creates, changes and deletes nothing.",
   "remove-import":
     "It deletes the imported project's clone from Wall Doctor's imports area, its check-in records and its watch registry entry. Nothing outside Wall Doctor's area is touched.",
 };
@@ -150,8 +151,9 @@ export function pinnedFromPrompt(
   const tail = (i: number) =>
     a.length === i + 2 && a[i] === "--nonce" ? a[i + 1]! : "";
   if (script === "list-checkins") {
-    nonce = tail(0);
-    request = { kind: "list-checkins" };
+    const page = a[0] === "--page" && /^(?:0|[1-9]\d*)$/.test(a[1] ?? "");
+    nonce = page ? tail(2) : "";
+    request = page ? { kind: "list-checkins", page: Number(a[1]) } : null;
   } else if (script === "remove-import") {
     nonce = tail(1);
     request = { kind: "remove-import", path: a[0]! };
@@ -186,11 +188,24 @@ export function pinnedFromPrompt(
 
 // --- Result of a run ---------------------------------------------------------
 
+/**
+ * One page of the check-in listing as one run read it (Issue #160): the
+ * distinct part lines of that page with this run's nonce. Parts of the page
+ * that were cut in the history row are simply absent; the page sequence
+ * (createBotWatch) puts the pages together and counts what is missing.
+ */
+export interface CheckinListPage {
+  listing: string;
+  page: number;
+  pages: number;
+  parts: CheckinListPart[];
+}
+
 /** What an adopted pinned-command result is, by command. */
 export type PinnedOutput =
   | { kind: "watch"; result: WatchResult }
   | { kind: "remove-import"; result: RemoveImportResult }
-  | { kind: "list-checkins"; result: CheckinList };
+  | { kind: "list-checkins"; result: CheckinListPage };
 
 /**
  * What one result line is: a whole result, or one part of the check-in
@@ -241,8 +256,9 @@ export function parserFor(
 
 /**
  * The result from the distinct lines of a run, or null (a conflict): the
- * listing's parts are assembled (assembleCheckinList); any other result must
- * be one line.
+ * listing's parts must all be on one page of one listing and put together
+ * without a conflict (assembleCheckinList); any other result must be one
+ * line.
  */
 export function assemblePinned(parts: PinnedPart[]): PinnedOutput | null {
   const listing = parts.flatMap((p) =>
@@ -250,8 +266,26 @@ export function assemblePinned(parts: PinnedPart[]): PinnedOutput | null {
   );
   if (listing.length > 0) {
     if (listing.length !== parts.length) return null;
-    const list = assembleCheckinList(listing);
-    return list ? { kind: "list-checkins", result: list } : null;
+    const first = listing[0]!;
+    if (
+      listing.some(
+        (p) =>
+          p.listing !== first.listing ||
+          p.page !== first.page ||
+          p.pages !== first.pages,
+      ) ||
+      !assembleCheckinList(listing)
+    )
+      return null;
+    return {
+      kind: "list-checkins",
+      result: {
+        listing: first.listing,
+        page: first.page,
+        pages: first.pages,
+        parts: [...listing].sort((a, b) => a.index - b.index),
+      },
+    };
   }
   const only = parts.length === 1 ? parts[0] : undefined;
   return only && only.kind !== "list-checkins" ? only : null;
@@ -263,7 +297,7 @@ const baseName = (p: string) => norm(p).split("/").pop() ?? "";
 export function resultMatches(r: PinnedRequest, o: PinnedOutput): boolean {
   switch (r.kind) {
     case "list-checkins":
-      return o.kind === "list-checkins";
+      return o.kind === "list-checkins" && o.result.page === r.page;
     case "remove-import":
       return (
         o.kind === "remove-import" &&
@@ -309,8 +343,27 @@ export function closingReply(
 
 // --- One pinned-command run --------------------------------------------------
 
+/**
+ * Why a run failed: the page sequence of the check-in listing stops on
+ * "rejected", "foreign", "cli-failed" and "not-started", and counts any
+ * other failure as one page that could not be read.
+ */
+export type PinnedFailure =
+  | "rejected"
+  | "foreign"
+  | "cli-failed"
+  | "not-started"
+  | "conflict"
+  | "mismatch"
+  | "not-approved"
+  | "no-result"
+  | "timeout"
+  | "unreadable";
+
 export interface PinnedRunState {
   phase: "idle" | "starting" | "waiting" | "done" | "failed";
+  /** Set with phase "failed". */
+  failure?: PinnedFailure;
   request?: PinnedRequest;
   appDir?: string;
   /** The run's own session (never the treatment, import or listing session). */
@@ -376,6 +429,7 @@ export function createPinnedRun(opts: {
     if (foreignSeen)
       return {
         phase: "failed",
+        failure: "foreign",
         error: `${label()} not used: the session ${slot} holds a permission request (pending or decided) for a command other than the pinned one. Reject it in the Crew chat if it is still open.`,
       };
     const r = pinnedResult({
@@ -392,20 +446,30 @@ export function createPinnedRun(opts: {
       case "adopted":
         return { phase: "done", output: r.result, error: undefined };
       case "failed":
-        return { phase: "failed", error: `${label()} failed: ${r.error}` };
+        return {
+          phase: "failed",
+          failure: "cli-failed",
+          error: `${label()} failed: ${r.error}`,
+        };
       case "conflict":
         return {
           phase: "failed",
+          failure: "conflict",
           error: `${label()}: conflicting results in the session; none was used.`,
         };
       case "mismatch":
         return {
           phase: "failed",
-          error: `${label()}: the result names another action, project or path than the one requested; it was not used.`,
+          failure: "mismatch",
+          error: `${label()}: the result names another action, project, path or page than the one requested; it was not used.`,
         };
       case "foreign":
         // (covered above)
-        return { phase: "failed", error: `${label()} not used.` };
+        return {
+          phase: "failed",
+          failure: "foreign",
+          error: `${label()} not used.`,
+        };
     }
     if (pending > 0) {
       waitingSince = now().getTime();
@@ -414,11 +478,16 @@ export function createPinnedRun(opts: {
     }
     const reply = closingReply(rows);
     if (reply === "rejected")
-      return { phase: "failed", error: `${label()} rejected.` };
+      return {
+        phase: "failed",
+        failure: "rejected",
+        error: `${label()} rejected.`,
+      };
     if (reply === "done") {
       if (++finishedReads >= 2)
         return {
           phase: "failed",
+          failure: r.status === "not-approved" ? "not-approved" : "no-result",
           error:
             r.status === "not-approved"
               ? `${label()}: the result in session ${slot} was not approved from this page, so it was not used.`
@@ -430,6 +499,7 @@ export function createPinnedRun(opts: {
     return timedOut()
       ? {
           phase: "failed",
+          failure: "timeout",
           error: `${label()}: no result appeared in session ${slot} within ${PINNED_TIMEOUT_MS / 60_000} minutes.`,
         }
       : null;
@@ -449,6 +519,7 @@ export function createPinnedRun(opts: {
       if (timedOut())
         set({
           phase: "failed",
+          failure: "unreadable",
           pending: [],
           error: `${label()}: could not read session ${slot}: ${message(e)}`,
         });
@@ -521,7 +592,12 @@ export function createPinnedRun(opts: {
     });
     if (state.phase !== "waiting") return;
     if (decision === "rejected") {
-      set({ phase: "failed", pending: [], error: `${label()} rejected.` });
+      set({
+        phase: "failed",
+        failure: "rejected",
+        pending: [],
+        error: `${label()} rejected.`,
+      });
       return;
     }
     approvedHere = true;
@@ -549,6 +625,7 @@ export function createPinnedRun(opts: {
       if (!prompt) {
         set({
           phase: "failed",
+          failure: "not-started",
           request,
           appDir: undefined,
           slot: undefined,
@@ -561,6 +638,7 @@ export function createPinnedRun(opts: {
       }
       set({
         phase: "starting",
+        failure: undefined,
         request,
         appDir: norm(appDir),
         slot: undefined,
@@ -591,6 +669,7 @@ export function createPinnedRun(opts: {
         ) {
           set({
             phase: "failed",
+            failure: "not-started",
             pending: [],
             error: `${RUN_LABEL[request.kind]}: session not started: ${message(e)}`,
           });
@@ -631,6 +710,30 @@ export interface ListingSummary {
   /** Lines the CLI printed for the listing, and how many of them were not readable (Issue #160). */
   parts: number;
   missingParts: number;
+  /** Pages (runs) of the listing, and how many of them gave no readable line. */
+  pages: number;
+  missingPages: number;
+  /**
+   * Page runs whose lines belong to another listing than page 1's (the inbox
+   * changed during the check); they were not used and are in missingPages.
+   */
+  changedPages: number;
+  /** Why the page sequence stopped before its last page (a rejection, a foreign command, a CLI failure), if it did. */
+  stopped?: string;
+}
+
+/**
+ * The page sequence of one "Check for Bot results" (Issue #160): one pinned
+ * run per page of the listing, each with its own session, nonce and
+ * approval card. `pages` is known once a page run was read.
+ */
+export interface ListingProgress {
+  active: boolean;
+  /** The page the current (or last) run reads, 0-based. */
+  page: number;
+  pages?: number;
+  /** Why the last sequence's pages were not used at all (they conflict). */
+  error?: string;
 }
 
 export interface RemovalNotice {
@@ -673,6 +776,8 @@ export interface BotWatchState {
   /** Import paths whose registration offer was dismissed in this page session. */
   dismissedOffers: string[];
   lastRemoval?: RemovalNotice;
+  /** The check-in listing's page sequence. */
+  listing: ListingProgress;
   checkins: PinnedRunState;
   watchRun: PinnedRunState;
   removeRun: PinnedRunState;
@@ -683,7 +788,10 @@ export interface BotWatch {
   subscribe(fn: () => void): () => void;
   /** On mount: read the ledger cache. Never starts a session, never calls the Gateway. */
   reattach(): void;
-  /** "Check for Bot results": the pinned list-checkins command (one approval card). */
+  /**
+   * "Check for Bot results": the pinned list-checkins command, one run (one
+   * session, one approval card) per page of the listing, back to back.
+   */
   checkForResults(appDir: string): Promise<void>;
   /** The pinned `watch list` (one approval card). */
   loadWatch(appDir: string): Promise<void>;
@@ -724,43 +832,52 @@ export function createBotWatch(opts: {
   const now = opts.now ?? (() => new Date());
   const subs = new Set<() => void>();
   let removals = 0;
-  const onOutput = (o: PinnedOutput, r: PinnedRequest) => {
-    if (o.kind === "list-checkins") {
-      const { entries, added } = adoptCheckins(state.ledger, o.result.entries);
-      store.save(entries);
-      // The rules, experiments and probe caches are replaced wholesale, so
-      // only by a complete listing: an incomplete one (a part not readable,
-      // Issue #160) adds its valid records and leaves them as they were.
-      const complete = o.result.missingParts === 0;
-      const rules = complete ? [...o.result.rules] : state.rules;
-      const experiments = complete
-        ? [...o.result.experiments]
-        : state.experiments;
-      const probes = complete ? [...o.result.probes] : state.probes;
-      if (complete) {
-        rulesStore.save(rules);
-        experimentsStore.save(experiments);
-        probesStore.save(probes);
-      }
-      patch({
-        ledger: entries,
-        rules,
-        experiments,
-        probes,
-        lastListing: {
-          at: now().toISOString(),
-          exists: o.result.exists,
-          listed: o.result.entries.length,
-          added,
-          dropped: o.result.dropped,
-          omitted: o.result.omitted,
-          skipped: { ...o.result.skipped },
-          parts: o.result.parts,
-          missingParts: o.result.missingParts,
-        },
-      });
-      return;
+  /**
+   * Adopt a listing put together from its pages. Its records merge into the
+   * ledger. The rules, experiments and probe caches are replaced wholesale,
+   * so only by a complete listing: an incomplete one (a part or a page not
+   * readable, Issue #160) adds its valid records and leaves them as they were.
+   */
+  const adoptListing = (
+    list: CheckinList,
+    extra: { changedPages: number; stopped?: string },
+  ) => {
+    const { entries, added } = adoptCheckins(state.ledger, list.entries);
+    store.save(entries);
+    const complete = list.missingParts === 0 && list.missingPages === 0;
+    const rules = complete ? [...list.rules] : state.rules;
+    const experiments = complete ? [...list.experiments] : state.experiments;
+    const probes = complete ? [...list.probes] : state.probes;
+    if (complete) {
+      rulesStore.save(rules);
+      experimentsStore.save(experiments);
+      probesStore.save(probes);
     }
+    patch({
+      ledger: entries,
+      rules,
+      experiments,
+      probes,
+      lastListing: {
+        at: now().toISOString(),
+        exists: list.exists,
+        listed: list.entries.length,
+        added,
+        dropped: list.dropped,
+        omitted: list.omitted,
+        skipped: { ...list.skipped },
+        parts: list.parts,
+        missingParts: list.missingParts,
+        pages: list.pages,
+        missingPages: list.missingPages,
+        changedPages: extra.changedPages,
+        ...(extra.stopped !== undefined ? { stopped: extra.stopped } : {}),
+      },
+    });
+  };
+  const onOutput = (o: PinnedOutput, r: PinnedRequest) => {
+    // A listing page is collected by the page sequence below.
+    if (o.kind === "list-checkins") return;
     if (o.kind === "watch") {
       patch({
         watch: { loaded: true, registry: o.result.registry },
@@ -824,8 +941,140 @@ export function createBotWatch(opts: {
       makeNonce: opts.makeNonce,
       onOutput,
     });
+  const listingRun = mk(CHECKIN_LIST_SLOT_PREFIX);
+
+  // --- The listing's page sequence (Issue #160) ---------------------------
+  // Page 0 tells how many pages the listing has; each further page is its
+  // own pinned run, started when the previous one has ended. Pages are kept
+  // in memory only and adopted once, when the sequence ends.
+  interface Sequence {
+    appDir: string;
+    page: number;
+    listing?: string;
+    pages?: number;
+    parts: CheckinListPart[];
+    changedPages: number;
+  }
+  let seq: Sequence | undefined;
+  let advancing: Promise<void> | undefined;
+  const STOPS = new Set<PinnedFailure>([
+    "rejected",
+    "foreign",
+    "cli-failed",
+    "not-started",
+  ]);
+  const progress = () =>
+    patch({
+      listing: seq
+        ? {
+            active: true,
+            page: seq.page,
+            ...(seq.pages !== undefined ? { pages: seq.pages } : {}),
+          }
+        : {
+            page: state.listing.page,
+            active: false,
+            ...(state.listing.pages !== undefined
+              ? { pages: state.listing.pages }
+              : {}),
+          },
+    });
+  const finish = (q: Sequence, stopped?: string) => {
+    seq = undefined;
+    progress();
+    if (q.parts.length === 0) return;
+    const list = assembleCheckinList(q.parts);
+    if (!list) {
+      patch({
+        listing: {
+          ...state.listing,
+          error: `${RUN_LABEL["list-checkins"]}: the pages put together conflict; none was used.`,
+        },
+      });
+      return;
+    }
+    adoptListing(list, { changedPages: q.changedPages, stopped });
+  };
+  const step = async () => {
+    for (;;) {
+      const q = seq;
+      if (!q) return;
+      const s = listingRun.getState();
+      if (
+        (s.phase !== "done" && s.phase !== "failed") ||
+        s.request?.kind !== "list-checkins" ||
+        s.request.page !== q.page
+      )
+        return;
+      let stopped: string | undefined;
+      if (s.phase === "done" && s.output?.kind === "list-checkins") {
+        const pg = s.output.result;
+        if (q.listing === undefined) {
+          q.listing = pg.listing;
+          q.pages = pg.pages;
+        }
+        if (pg.listing === q.listing && pg.pages === q.pages)
+          q.parts.push(...pg.parts);
+        else q.changedPages++;
+      } else if (!s.failure || STOPS.has(s.failure)) {
+        stopped = s.error ?? "the run failed";
+      }
+      const next = q.page + 1;
+      if (stopped !== undefined || q.pages === undefined || next >= q.pages) {
+        finish(
+          q,
+          stopped !== undefined && q.pages !== undefined
+            ? `stopped at page ${next} of ${q.pages}: ${stopped}`
+            : undefined,
+        );
+        return;
+      }
+      q.page = next;
+      progress();
+      await listingRun.start(q.appDir, { kind: "list-checkins", page: next });
+      const r = listingRun.getState().request;
+      if (r?.kind !== "list-checkins" || r.page !== next) {
+        // The run refused to start (it cannot, with a Gateway and no run
+        // going): end the sequence rather than wait for it.
+        finish(
+          q,
+          `stopped at page ${next + 1} of ${q.pages}: the page run did not start`,
+        );
+        return;
+      }
+    }
+  };
+  const advance = (): Promise<void> => {
+    advancing ??= step().finally(() => {
+      advancing = undefined;
+    });
+    return advancing;
+  };
+  const checkinsRun: PinnedRun = {
+    getState: listingRun.getState,
+    subscribe: listingRun.subscribe,
+    async start(appDir) {
+      if (!opts.gateway || seq || running(listingRun.getState())) return;
+      seq = { appDir, page: 0, parts: [], changedPages: 0 };
+      progress();
+      await listingRun.start(appDir, { kind: "list-checkins", page: 0 });
+      await advance();
+    },
+    async refresh() {
+      await listingRun.refresh();
+      await advance();
+    },
+    async approve(key) {
+      await listingRun.approve(key);
+      await advance();
+    },
+    async reject(key) {
+      await listingRun.reject(key);
+      await advance();
+    },
+  };
   const runs = {
-    checkins: mk(CHECKIN_LIST_SLOT_PREFIX),
+    checkins: checkinsRun,
     watch: mk(WATCH_SLOT_PREFIX),
     remove: mk(REMOVE_SLOT_PREFIX),
   };
@@ -838,6 +1087,7 @@ export function createBotWatch(opts: {
     watch: { loaded: false },
     registeredHere: [],
     dismissedOffers: [],
+    listing: { active: false, page: 0 },
     checkins: runs.checkins.getState(),
     watchRun: runs.watch.getState(),
     removeRun: runs.remove.getState(),
@@ -873,7 +1123,7 @@ export function createBotWatch(opts: {
       });
     },
     checkForResults: (appDir) =>
-      runs.checkins.start(appDir, { kind: "list-checkins" }),
+      runs.checkins.start(appDir, { kind: "list-checkins", page: 0 }),
     loadWatch: (appDir) => runs.watch.start(appDir, { kind: "watch-list" }),
     setWatched: (appDir, projectKey, watched) =>
       runs.watch.start(appDir, { kind: "watch-set", projectKey, watched }),

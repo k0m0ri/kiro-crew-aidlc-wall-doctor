@@ -1339,9 +1339,11 @@ function useBotWatch(): { bot: BotWatch; state: BotWatchState } {
   }, [bot]);
   useAppEvents("approval", refresh);
   useAppEvents("slots", refresh);
-  const running = [state.checkins, state.watchRun, state.removeRun].some(
-    (r) => r.phase === "starting" || r.phase === "waiting",
-  );
+  const running =
+    state.listing.active ||
+    [state.checkins, state.watchRun, state.removeRun].some(
+      (r) => r.phase === "starting" || r.phase === "waiting",
+    );
   useEffect(() => {
     if (!running) return;
     const t = setInterval(refresh, 2000);
@@ -2024,7 +2026,12 @@ function BotResultsBar({
       >
         <Btn
           onClick={() => void bp.bot.checkForResults(bp.appDir)}
-          disabled={!connected || !bp.appDir || isRunning(s.checkins)}
+          disabled={
+            !connected ||
+            !bp.appDir ||
+            s.listing.active ||
+            isRunning(s.checkins)
+          }
         >
           Check for Bot results
         </Btn>
@@ -2033,7 +2040,7 @@ function BotResultsBar({
             ? "No Bot check-in results in this dashboard yet. The wall-doctor Bot writes one on its weekly read-only check-in of each project registered for Bot watch (import a project in the Live session, then register it); this button brings them in."
             : `${s.ledger.length} Bot check-in result(s) for ${projects} project(s) in this dashboard's ledger.`}
           {l
-            ? ` Last check: ${l.exists ? `${l.listed} listed, ${l.added} new` : "no check-in inbox on the Crew host yet"}${skipped > 0 ? `, ${skipped} skipped as invalid` : ""}${l.omitted > 0 ? `, ${l.omitted} older not listed` : ""}${l.missingParts > 0 ? `; incomplete: ${l.missingParts} of ${l.parts} listing line(s) could not be read from the session history, so some records may be missing and the rules, experiment and probe task results were not refreshed` : ""}.`
+            ? ` Last check: ${l.exists ? `${l.listed} listed, ${l.added} new` : "no check-in inbox on the Crew host yet"}${skipped > 0 ? `, ${skipped} skipped as invalid` : ""}${l.omitted > 0 ? `, ${l.omitted} older not listed` : ""}${l.missingParts > 0 || l.missingPages > 0 ? `; incomplete: ${l.missingParts} of ${l.parts} listing line(s) could not be read from the session history${l.missingPages > 0 ? ` (${l.missingPages} of ${l.pages} page run(s) gave no readable line${l.changedPages > 0 ? `, ${l.changedPages} of them because the inbox changed during the check` : ""})` : ""}, so some records may be missing and the rules, experiment and probe task results were not refreshed` : ""}${l.stopped ? `; the check ${l.stopped}` : ""}.`
             : s.ledger.length > 0
               ? " Shown from the ledger cache; no listing has run on this load."
               : ""}
@@ -2044,10 +2051,11 @@ function BotResultsBar({
               : ""}
         </span>
       </div>
+      {s.listing.error && <Note tone="red">{s.listing.error}</Note>}
       <PinnedRunCards
         run={bp.bot.runs.checkins}
         s={s.checkins}
-        title="Bot check-in listing (read-only)"
+        title={`Bot check-in listing (read-only), page ${s.listing.page + 1}${s.listing.pages !== undefined ? ` of ${s.listing.pages}` : ""}`}
       />
     </div>
   );

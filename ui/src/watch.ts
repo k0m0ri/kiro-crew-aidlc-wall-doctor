@@ -17,6 +17,7 @@ import {
   type HistoryRow,
 } from "./gateway.ts";
 import { IMPORTS_DIR_NAME, NONCE, PROJECT_KEY } from "./imports-area.ts";
+import { CHECKIN_LIST_MAX_PAGES } from "./checkins.ts";
 
 /** Must match core/watch.ts WATCH_MARKER / WATCH_FAILED_MARKER / WATCH_RESULT_SCHEMA / WATCH_SCHEMA. */
 export const WATCH_MARKER = "WALL_DOCTOR_WATCH";
@@ -56,7 +57,8 @@ export type PinnedRequest =
   | { kind: "watch-add"; path: string; diagnosedAt: string }
   | { kind: "watch-set"; projectKey: string; watched: boolean }
   | { kind: "watch-list" }
-  | { kind: "list-checkins" }
+  /** One page of the check-in listing (Issue #160): one run per page. */
+  | { kind: "list-checkins"; page: number }
   | { kind: "remove-import"; path: string };
 
 /**
@@ -88,7 +90,11 @@ export function pinnedArgs(
     case "watch-list":
       return { script: "watch", args: ["list", ...n] };
     case "list-checkins":
-      return { script: "list-checkins", args: n };
+      return Number.isInteger(r.page) &&
+        r.page >= 0 &&
+        r.page < CHECKIN_LIST_MAX_PAGES
+        ? { script: "list-checkins", args: ["--page", String(r.page), ...n] }
+        : null;
     case "remove-import": {
       const p = cleanPath(r.path) ? norm(r.path) : "";
       const parts = p.split("/");

@@ -1,4 +1,4 @@
-// CLI entry: npm run list-checkins -- [--nonce <hex>] (read-only)
+// CLI entry: npm run list-checkins -- [--page <n>] [--nonce <hex>] (read-only)
 import { listMain } from "./checkin-cli.ts";
 
 process.exitCode = listMain(process.argv.slice(2), {

@@ -19,9 +19,10 @@
  * under `observations/`. The check-in record is unchanged by them, and their
  * failure never fails the check-in.
  *
- * Reader: `npm run list-checkins -- [--nonce <hex>]` prints the newest records
- * per project as `WALL_DOCTOR_CHECKIN_LIST` lines for the dashboard (one
- * part per line, each under a byte budget, Issue #160), plus
+ * Reader: `npm run list-checkins -- [--page <n>] [--nonce <hex>]` prints the
+ * newest records per project as `WALL_DOCTOR_CHECKIN_LIST` lines for the
+ * dashboard (one part per line, each under a byte budget, grouped into
+ * pages of which one run prints one, Issue #160), plus
  * one rules observation per project derived from all its manifest-bearing
  * records (the listed records never carry the manifests), and one entry per
  * frozen experiment with its harness-change segments and their verdicts
@@ -48,6 +49,7 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { isInside } from "./cli.ts";
 import { runAdoptionEvaluation } from "./adoption.ts";
@@ -98,8 +100,14 @@ export const CHECKIN_SOURCE = "bot-checkin";
 export const CHECKIN_LIST_MARKER = "WALL_DOCTOR_CHECKIN_LIST";
 /** Prefix of the one-line JSON printed when the inbox cannot be listed. */
 export const CHECKIN_LIST_FAILED_MARKER = "WALL_DOCTOR_CHECKIN_LIST_FAILED";
-/** @2 (Issue #160): the listing is split into parts, one line each (checkinListLines). */
-export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@2";
+/**
+ * @2 (Issue #160): the listing is split into parts, one line each.
+ * @3 (Issue #160 follow-up): the parts are grouped into pages, one page per
+ * run (`--page N`), and every line names its page and the listing it belongs
+ * to (checkinListPages). A device re-test showed the limit is per history
+ * row (the whole tool output), so one run cannot carry the whole listing.
+ */
+export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@3";
 /**
  * Byte budget of one listing line (UTF-8, marker included). A line over it
  * holds a single item that cannot be split. On device a 9,372-character
@@ -107,6 +115,19 @@ export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@2";
  * (Issue #160); a part stays under half the size of the lost line.
  */
 export const CHECKIN_LIST_PART_BYTES = 4000;
+/**
+ * Byte budget of one page run's whole stdout (UTF-8): the page header plus
+ * the page's part lines, each with its line feed. On device (2026-12-02) the
+ * history row the panel reads kept summary + 4 part lines (about 8.6K
+ * characters) and cut inside the 5th, so a row holds roughly 9-10K
+ * characters; a page stays well under that. Bytes are never fewer than
+ * characters, so a byte budget is also a character budget.
+ */
+export const CHECKIN_LIST_PAGE_BYTES = 6000;
+/** Room kept on every page for its header line (checkinPageHeader), line feed included. */
+export const CHECKIN_LIST_HEADER_BYTES = 400;
+/** The listing has at most this many pages (the page accepts no more either). */
+export const CHECKIN_LIST_MAX_PAGES = 1000;
 
 /** Record file names: the diagnosis time to the second, UTC. */
 export const CHECKIN_FILE = /^\d{8}T\d{6}Z\.json$/;
@@ -701,28 +722,81 @@ export interface CheckinListPartRef {
   project: string | null;
 }
 
+/** Which page (run) of the listing a line belongs to. */
+export interface CheckinListPageRef {
+  index: number;
+  of: number;
+}
+
+/** One page as its run prints it: a short human header, then its part lines. */
+export interface CheckinListPage {
+  header: string;
+  lines: string[];
+}
+
 /**
- * The listing as `WALL_DOCTOR_CHECKIN_LIST {json}` lines, one part per line
- * (Issue #160). Every line is a complete envelope with the same schema,
- * nonce, `area` and `exists`, plus `part: {index, of, project}`:
+ * The listing's identity across runs: 16 hex characters of the SHA-256 of
+ * its content (not the nonce). Every line carries it, so the page can tell
+ * when the inbox changed between two page runs of one check (the pages then
+ * belong to different listings and are not put together).
+ */
+export function checkinListingId(l: CheckinList): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        area: l.area,
+        exists: l.exists,
+        entries: l.entries,
+        skipped: l.skipped,
+        omitted: l.omitted,
+        rules: l.rules,
+        experiments: l.experiments,
+        probes: l.probes,
+      }),
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
+export interface CheckinPageBudget {
+  /** Per line (CHECKIN_LIST_PART_BYTES). */
+  partBytes?: number;
+  /** Per run's whole stdout (CHECKIN_LIST_PAGE_BYTES). */
+  pageBytes?: number;
+  /** Kept for the header (CHECKIN_LIST_HEADER_BYTES). */
+  headerBytes?: number;
+}
+
+const utf8 = (s: string) => Buffer.byteLength(s, "utf8");
+
+/**
+ * The listing as pages of `WALL_DOCTOR_CHECKIN_LIST {json}` lines (Issue
+ * #160). Every line is a complete envelope with the same schema, nonce,
+ * `listing` (checkinListingId), `area` and `exists`, plus
+ * `page: {index, of}` and `part: {index, of, project}`:
  *
- * - part 0 (`project: null`) carries the inbox counts (`skipped`,
- *   `omitted`) and no items, so an empty inbox is still one line;
+ * - part 0 (`project: null`, always on page 0) carries the inbox counts
+ *   (`skipped`, `omitted`) and no items, so an empty inbox is still one
+ *   line on one page;
  * - every other part carries items of one project only (its records, rules
  *   observation, experiments and probe tasks, in that order) and zero counts.
- *   A project's items are packed greedily into parts of at most `budget`
- *   UTF-8 bytes per line; an item that alone exceeds the budget gets a part
- *   of its own (a record is never split).
+ *   Items are packed greedily: a part line stays within `partBytes` UTF-8
+ *   bytes, and a page's header plus lines (line feeds included) within
+ *   `pageBytes`. An item that alone exceeds a budget gets a part (and, past
+ *   the page room, a page) of its own; a record is never split.
  *
- * Projects come in key order and items keep their order, so concatenating the
- * parts in index order gives back `l`'s arrays. The page reassembles the
- * parts that carry its nonce and counts the ones it could not read.
+ * Projects come in key order and items keep their order, so concatenating
+ * the parts in index order gives back `l`'s arrays. Part indexes run across
+ * pages; a page holds consecutive parts.
  */
-export function checkinListLines(
+export function checkinListPages(
   l: CheckinList,
   nonce = "",
-  budget = CHECKIN_LIST_PART_BYTES,
-): string[] {
+  budget: CheckinPageBudget = {},
+): CheckinListPage[] {
+  const partBytes = budget.partBytes ?? CHECKIN_LIST_PART_BYTES;
+  const headerBytes = budget.headerBytes ?? CHECKIN_LIST_HEADER_BYTES;
+  const room = (budget.pageBytes ?? CHECKIN_LIST_PAGE_BYTES) - headerBytes;
   type Items = Pick<
     CheckinList,
     "entries" | "rules" | "experiments" | "probes"
@@ -736,7 +810,9 @@ export function checkinListLines(
     probes: [],
   });
   const noSkips: CheckinSkips = { invalid: 0, symlink: 0, oversized: 0 };
+  const listing = checkinListingId(l);
   const line = (
+    page: CheckinListPageRef,
     part: CheckinListPartRef,
     items: Items,
     skipped: CheckinSkips,
@@ -745,6 +821,8 @@ export function checkinListLines(
     `${CHECKIN_LIST_MARKER} ${JSON.stringify({
       schema: CHECKIN_LIST_SCHEMA,
       nonce,
+      listing,
+      page,
       part,
       area: l.area,
       exists: l.exists,
@@ -755,7 +833,6 @@ export function checkinListLines(
       experiments: items.experiments,
       probes: items.probes,
     })}`;
-  const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
   const byProject = new Map<string, Items>();
   for (const k of KINDS)
@@ -768,48 +845,128 @@ export function checkinListLines(
     a < b ? -1 : a > b ? 1 : 0,
   );
 
-  const parts: { project: string | null; items: Items }[] = [
-    { project: null, items: empty() },
-  ];
-  for (const project of keys) {
-    const g = byProject.get(project)!;
-    // The envelope of an empty part of this project, with room for the
-    // widest index and count, plus one comma per item.
-    const wide = { index: 99_999, of: 99_999, project };
-    const base = bytes(line(wide, empty(), noSkips, 0));
-    let cur = empty();
-    let size = base;
-    let n = 0;
-    for (const k of KINDS)
-      for (const item of g[k] as unknown[]) {
-        const add = bytes(JSON.stringify(item)) + 1;
-        if (n > 0 && size + add > budget) {
-          parts.push({ project, items: cur });
-          cur = empty();
-          size = base;
-          n = 0;
-        }
-        (cur[k] as unknown[]).push(item);
-        size += add;
-        n++;
-      }
-    if (n > 0) parts.push({ project, items: cur });
-  }
-  return parts.map((p, index) =>
-    index === 0
-      ? line(
-          { index, of: parts.length, project: null },
-          p.items,
+  // Sizes are measured with room for the widest page and part refs.
+  const WIDE = 99_999;
+  const widePage = { index: WIDE, of: WIDE };
+  type Part = { project: string | null; items: Items };
+  type Page = { parts: Part[]; used: number };
+  const pages: Page[] = [];
+  let page: Page = {
+    parts: [{ project: null, items: empty() }],
+    used:
+      utf8(
+        line(
+          widePage,
+          { index: WIDE, of: WIDE, project: null },
+          empty(),
           l.skipped,
           l.omitted,
-        )
-      : line(
-          { index, of: parts.length, project: p.project },
-          p.items,
-          noSkips,
-          0,
         ),
+      ) + 1,
+  };
+  for (const project of keys) {
+    const g = byProject.get(project)!;
+    // An empty part of this project, plus one comma per item.
+    const base = utf8(
+      line(widePage, { index: WIDE, of: WIDE, project }, empty(), noSkips, 0),
+    );
+    let cur: Part | undefined;
+    let size = 0;
+    for (const k of KINDS)
+      for (const item of g[k] as unknown[]) {
+        const add = utf8(JSON.stringify(item)) + 1;
+        if (cur && size + add <= partBytes && page.used + add <= room) {
+          (cur.items[k] as unknown[]).push(item);
+          size += add;
+          page.used += add;
+          continue;
+        }
+        if (page.parts.length > 0 && page.used + base + 1 + add > room) {
+          pages.push(page);
+          page = { parts: [], used: 0 };
+        }
+        cur = { project, items: empty() };
+        (cur.items[k] as unknown[]).push(item);
+        page.parts.push(cur);
+        size = base + add;
+        page.used += base + 1 + add;
+      }
+  }
+  pages.push(page);
+  if (pages.length > CHECKIN_LIST_MAX_PAGES)
+    throw new Error(
+      `the check-in listing needs ${pages.length} pages, over the cap of ${CHECKIN_LIST_MAX_PAGES}`,
+    );
+  const of = pages.reduce((n, p) => n + p.parts.length, 0);
+  let index = 0;
+  return pages.map((p, k) => {
+    const ref = { index: k, of: pages.length };
+    const lines = p.parts.map((part) => {
+      const i = index++;
+      return i === 0
+        ? line(
+            ref,
+            { index: 0, of, project: null },
+            part.items,
+            l.skipped,
+            l.omitted,
+          )
+        : line(
+            ref,
+            { index: i, of, project: part.project },
+            part.items,
+            noSkips,
+            0,
+          );
+    });
+    const header = checkinPageHeader(
+      l,
+      ref,
+      p.parts.map((x) => x.items),
+    );
+    if (utf8(header) + 1 > headerBytes)
+      throw new Error(
+        `the check-in listing page header is over its ${headerBytes}-byte room`,
+      );
+    return { header, lines };
+  });
+}
+
+/**
+ * The human line a page run prints before its part lines. Page 1 states the
+ * whole listing's counts (the full listing's per-record lines do not fit a
+ * page); every page states what it carries. Bounded: numbers only, no path
+ * or name.
+ */
+export function checkinPageHeader(
+  l: CheckinList,
+  page: CheckinListPageRef,
+  parts: Pick<CheckinList, "entries" | "rules" | "experiments" | "probes">[],
+): string {
+  const records = parts.reduce((n, p) => n + p.entries.length, 0);
+  const others = parts.reduce(
+    (n, p) => n + p.rules.length + p.experiments.length + p.probes.length,
+    0,
   );
+  const at = `page ${page.index + 1} of ${page.of}`;
+  const here = `this page: ${parts.length} line(s), ${records} record(s), ${others} other item(s)`;
+  if (page.index > 0)
+    return `Wall Doctor - check-in listing ${at}; ${here}. Read-only.`;
+  const s = l.skipped;
+  const projects = new Set(l.entries.map((e) => e.projectKey)).size;
+  const whole = l.exists
+    ? `${l.entries.length} check-in record(s) of ${projects} project(s), ${l.rules.length} rules observation(s), ${l.experiments.length} experiment(s), ${l.probes.length} probe task(s)${s.invalid + s.symlink + s.oversized + l.omitted > 0 ? `; skipped: invalid=${s.invalid}, symlink=${s.symlink}, oversized=${s.oversized}; older records not listed: ${l.omitted}` : ""}`
+    : `no check-in inbox yet; ${l.experiments.length} experiment(s), ${l.probes.length} probe task(s)`;
+  return `Wall Doctor - check-in listing ${at}: ${whole}; ${here}. Read-only.`;
+}
+
+/** Every page's lines in order: the whole listing (the CLI without --page). */
+export function checkinListLines(
+  l: CheckinList,
+  nonce = "",
+  budget: CheckinPageBudget = {},
+): string[] {
+  return checkinListPages(l, nonce, budget).flatMap((p) => p.lines);
 }
 
 /** `WALL_DOCTOR_CHECKIN_LIST_FAILED {json}` on a single line. */

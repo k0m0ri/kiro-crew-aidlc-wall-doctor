@@ -1,7 +1,9 @@
 import type { CliIO } from "./cli.ts";
 import {
+  CHECKIN_LIST_MAX_PAGES,
   checkinListFailedLine,
   checkinListLines,
+  checkinListPages,
   listCheckins,
   recordCheckin,
 } from "./checkin.ts";
@@ -10,7 +12,10 @@ import { WatchInputError } from "./watch.ts";
 import { NONCE, oneLine } from "./wall-doctor-home.ts";
 
 export const RECORD_USAGE = "Usage: npm run record-checkin -- <targetRepoPath>";
-export const LIST_USAGE = "Usage: npm run list-checkins -- [--nonce <hex>]";
+export const LIST_USAGE =
+  "Usage: npm run list-checkins -- [--page <n>] [--nonce <hex>]";
+/** A page number: 0-999, no leading zeros (CHECKIN_LIST_MAX_PAGES). */
+const PAGE = /^(?:0|[1-9]\d{0,2})$/;
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -73,8 +78,12 @@ export function recordMain(
 }
 
 /**
- * List the check-in records (read-only). Exit code: 0 = listed (also when the
- * inbox does not exist yet), 2 = usage, 1 = the inbox cannot be read safely.
+ * List the check-in records (read-only). Without `--page` it prints the
+ * human summary and every page's lines (for a terminal); with `--page N` only
+ * page N's header and lines, within CHECKIN_LIST_PAGE_BYTES (what the
+ * dashboard runs, one page per pinned run). Exit code: 0 = listed (also when
+ * the inbox does not exist yet), 2 = usage, 1 = the inbox cannot be read
+ * safely or the page does not exist.
  */
 export function listMain(
   argv: string[],
@@ -85,20 +94,46 @@ export function listMain(
     io.out(LIST_USAGE);
     return 0;
   }
-  const ok = argv.length === 0 || (argv.length === 2 && argv[0] === "--nonce");
-  if (!ok) {
-    io.err(`error: expected only an optional --nonce\n${LIST_USAGE}`);
-    return 2;
+  const opts = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 2) {
+    const k = argv[i]!;
+    const v = argv[i + 1];
+    if ((k !== "--nonce" && k !== "--page") || v === undefined || opts.has(k)) {
+      io.err(
+        `error: expected only an optional --page and an optional --nonce\n${LIST_USAGE}`,
+      );
+      return 2;
+    }
+    opts.set(k, v);
   }
-  const nonce = argv[1] ?? "";
+  const nonce = opts.get("--nonce") ?? "";
   if (nonce !== "" && !NONCE.test(nonce)) {
     io.err(
       `error: --nonce must be 16-64 lowercase hex characters\n${LIST_USAGE}`,
     );
     return 2;
   }
+  const pageArg = opts.get("--page");
+  if (pageArg !== undefined && !PAGE.test(pageArg)) {
+    io.err(
+      `error: --page must be a page number from 0 to ${CHECKIN_LIST_MAX_PAGES - 1}\n${LIST_USAGE}`,
+    );
+    return 2;
+  }
   try {
     const l = listCheckins(deps);
+    if (pageArg !== undefined) {
+      // One page per run (Issue #160): its header and its part lines, under
+      // the page budget, so the history row the panel reads holds it whole.
+      const pages = checkinListPages(l, nonce);
+      const page = pages[Number(pageArg)];
+      if (!page)
+        throw new Error(
+          `the check-in listing has ${pages.length} page(s), so there is no page ${pageArg} (the inbox may have changed since the first page was read)`,
+        );
+      io.out([page.header, ...page.lines].join("\n"));
+      return 0;
+    }
     const s = l.skipped;
     io.out(
       [

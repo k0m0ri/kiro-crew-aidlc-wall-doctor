@@ -83,7 +83,7 @@ test("every pinned command the page builds is in the agent's allowed commands", 
     },
     { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: false },
     { kind: "watch-list" },
-    { kind: "list-checkins" },
+    { kind: "list-checkins", page: 0 },
     {
       kind: "remove-import",
       path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
@@ -250,7 +250,7 @@ for (const [script, entry, sample, mentions] of OWNER_ONLY)
     assert.match(cmd, mentions);
     const requests: PinnedRequest[] = [
       { kind: "watch-list" },
-      { kind: "list-checkins" },
+      { kind: "list-checkins", page: 0 },
       { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: true },
       {
         kind: "watch-add",

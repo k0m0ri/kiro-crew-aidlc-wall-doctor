@@ -108,6 +108,8 @@ const listLine = (o: object) =>
   `${CHECKIN_LIST_MARKER} ${JSON.stringify({
     schema: CHECKIN_LIST_SCHEMA,
     nonce: NONCE,
+    listing: "0123456789abcdef",
+    page: { index: 0, of: 1 },
     part: { index: 1, of: 2, project: OBS.projectKey },
     area: AREA,
     exists: true,
@@ -228,7 +230,7 @@ test("rules: core's listing line parses with its observation; entries carry no m
     assert.doesNotMatch(line, /sha256|[0-9a-f]{64}/);
 });
 
-test("rules: a listing part without rules is rejected (checkin-list@2 always carries the array)", () => {
+test("rules: a listing part without rules is rejected (the listing always carries the array)", () => {
   assert.ok(parseCheckinListLine(listLine({}))?.ok);
   assert.equal(parseCheckinListLine(listLine({ rules: undefined })), null);
 });

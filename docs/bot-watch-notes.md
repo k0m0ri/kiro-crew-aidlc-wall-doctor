@@ -106,14 +106,17 @@ Run by the Bot's worker in the Wall Doctor checkout, once per watched project pe
 ## Check-in listing: `npm run list-checkins`
 
 ```
-npm run list-checkins -- [--nonce <hex>]
+npm run list-checkins -- [--page <n>] [--nonce <hex>]
 ```
 
-Read-only; never creates the inbox. After the human summary (unchanged) it prints the listing as one or more part lines (Issue #160), each a complete envelope:
+Read-only; never creates the inbox. The listing is printed as part lines grouped into pages (Issue #160), each line a complete envelope:
 
 ```
-WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@2","nonce","part":{"index","of","project"},"area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>],"experiments":[<live harness experiments, Issue #51>],"probes":[<probe tasks>]}
+WALL_DOCTOR_CHECKIN_LIST {"schema":"wall-doctor/checkin-list@3","nonce","listing","page":{"index","of"},"part":{"index","of","project"},"area","exists","entries":[<checkin@1 records>],"skipped":{"invalid","symlink","oversized"},"omitted","rules":[<rules observations>],"experiments":[<live harness experiments, Issue #51>],"probes":[<probe tasks>]}
 ```
+
+- With `--page N` (what the dashboard runs, one page per pinned run) it prints only page N: one short header line, then that page's part lines, within the page budget ([Paging across runs](#paging-across-runs-issue-160-2026-12-02)). A page past the last one prints `WALL_DOCTOR_CHECKIN_LIST_FAILED` and exits 1. `N` is 0 to 999 without leading zeros.
+- Without `--page` (for a terminal) it prints the human summary (verdicts per record, experiments, probe tasks, skip counts) and then every page's lines in order.
 
 - Only real directories named like a project key directly in the inbox are read, and in them only files named `YYYYMMDDTHHMMSSZ.json`.
 - Each file is read without following a symlink and within 256 KiB. It must parse strictly (the diagnosis with the same rules as the dashboard's `parseDiagnosisLine`), name its own directory's key and match its file name.
@@ -142,7 +145,48 @@ The page reassembles the parts (`assembleCheckinList`, used by `pinnedResult` th
 - A `WALL_DOCTOR_CHECKIN_LIST_FAILED` line still ends the run with its error when no part was read.
 - `checkin-list@1` lines (the single line) are no longer accepted. The page and the CLI ship from the same checkout, so they change together.
 
-What this does not settle: if the limit is per row (the whole tool output), the parts after the cut are still lost. The panel then adopts the parts before the cut and reports the rest as missing, where it used to report no result at all. The device re-test tells which case applies: all records adopted with 0 missing means a per-line limit; some missing means a per-row limit, and the listing would then need paging across runs.
+What this left open (PR #161): if the limit is per row (the whole tool output), the parts after the cut are still lost. The device re-test was to tell: all records adopted with 0 missing would mean a per-line limit; some missing, a per-row limit that needs paging across runs. The re-test below found a per-row limit.
+
+### Device re-test: the limit is per row (2026-12-02, Crew 0.14.0)
+
+The part lines (`checkin-list@2`, app at main `19ee502`) were re-tested on device with the same 6 inbox records. Pinned session `wall-doctor-checkins-list-1796217277174`; the command was approved in the panel and completed. The panel reported "3 listed, 2 new; incomplete: 2 of 6 listing line(s) could not be read" and did not refresh the rules, experiments and probe caches (as designed for an incomplete listing). The ledger then held 5 Bot check-in results, so 5 of the 6 inbox records had been adopted over all checks, and one was still missing.
+
+Measured off-device with the same code and records: the human summary was about 950 characters, the 6 part lines 331 / 2,228 / 2,527 / 2,550 / 2,849 / 2,869 characters (13,354 in total), and the whole stdout about 14,000. The summary and parts 0 to 3 (about 8.6K characters) were readable; the cut fell inside the 5th part. So the history row the panel reads holds roughly 9-10K characters of the whole tool output, and the marker lines alone are over that: no trimming of the summary can make one run complete.
+
+### Paging across runs (Issue #160, 2026-12-02)
+
+`checkin-list@3` groups the parts into pages and the panel reads one page per pinned run. It is a new schema version because every line gains two required fields (`listing`, `page`) and the page rejects `@2` lines, which carry neither. As before, the page and the CLI ship from the same checkout and change together.
+
+Core (`checkinListPages` in `core/checkin.ts`):
+
+- **Page budget.** One run's whole stdout, header and line feeds included, stays within `CHECKIN_LIST_PAGE_BYTES` (6,000 UTF-8 bytes; bytes are never fewer than characters). That is under two thirds of the observed row. 400 bytes of it are kept for the header (`CHECKIN_LIST_HEADER_BYTES`); the header is numbers only (no path or name), so it always fits.
+- **Line budget (unchanged).** A part line stays within 4,000 bytes. Items are packed greedily so that both budgets hold: a project's next item joins the current part when the line and the page still fit, else it starts a new part, on a new page when the page is full. Projects stay in key order and items in order, and a page holds consecutive parts, so the pages in order are exactly the unpaged parts.
+- **Oversized items.** An item larger than a budget is never split: it gets a part of its own and, when it does not fit the page room, a page of its own. That page is then over the page budget; nothing smaller is possible without splitting a record. Such a page may still be cut on device, and the panel then reports it as missing like any lost page.
+- **Discovery.** Every line carries `page: {index, of}`, so the first run (page 0) tells the panel how many runs follow. Part 0 (the inbox counts) is always on page 0.
+- **Listing id.** Every line carries `listing`, 16 hex characters of the SHA-256 of the listing's content (not the nonce). Pages of one check that carry another id come from a changed inbox (a Bot check-in landed between two runs) and are not put together with page 0's.
+- **Header.** Page 1 states the whole listing truthfully (records, projects, rules observations, experiments, probe tasks and skip counts) and every page states what it carries ("this page: N line(s), R record(s), O other item(s)"). The per-record summary lines do not fit a page; they are printed by the CLI without `--page`.
+- At most `CHECKIN_LIST_MAX_PAGES` (1,000) pages; the CLI fails rather than print more.
+
+Measured (`ui/src/checkin-list-parts.test.ts`, records of the device's size, every project with a rules observation):
+
+| Inbox | Unpaged part lines | Page runs | stdout bytes per run |
+| --- | --- | --- | --- |
+| 3 projects × 2 (device) | 7 lines, 14,254 characters | 3 | 5,625 / 5,129 / 5,138 |
+| 3 projects × 5 (design size) | 16 lines, 33,629 characters | 8 | 5,300 / 4,829 / 5,146 / 4,805 / 5,132 / 4,815 / 4,815 / 2,788 |
+
+A record of this size is about 1,700 characters (1,900 UTF-8 bytes; the diagnosis text has non-ASCII characters), so two do not fit one 4,000-byte line, and each line repeats an envelope of about 450 bytes. A page therefore carries two records (plus a rules observation where one fits), and the number of runs grows with the records, not with the projects. At the design size that is 8 runs and 8 approvals per check. Fewer runs would need a larger page budget (closer to the measured row) or smaller records.
+
+The panel (`createBotWatch` in `ui/src/bot-watch.ts`):
+
+- **One click, one run per page.** "Check for Bot results" starts page 0 (`npm run list-checkins -- --page 0 --nonce N`). When a page run ends, the next page's run starts at once, up to the page count page 0 reported. Each page is its own diagnostician session with its own nonce and its own approval card, approved in the panel exactly as before; the card names the page ("page 2 of 3"). The button stays disabled until the sequence ends. `PinnedRequest` `list-checkins` carries the page, and the classifier approves only the exact `--page P --nonce N` of that run.
+- **One page per run.** A run's result is its page: the distinct part lines with its nonce, all on the requested page of one listing (`assemblePinned`, `resultMatches`). Lines of another page are a mismatch; lines of several pages in one run, or two different lines for one part, are a conflict. Everything else about a run is unchanged: tool-output rows only, the run's nonce only, a foreign permission row voids it, an unapproved run is not used.
+- **Accumulation.** Pages are kept in memory only, and nothing is adopted until the sequence ends. Then the parts of all pages read are put together with `assembleCheckinList` (which now also requires one `listing` id and one page count) and adopted once.
+- **Adoption rule (unchanged).** Records merge into the ledger. The rules, experiments and probe caches are replaced wholesale only when the listing is complete: no part missing and no page missing. Otherwise the valid records are added and the caches stay as they were.
+- **Lost pages.** A page run that ends without a usable result (no result line found, cut beyond reading, timeout, a conflict or mismatch in its session, not approved) counts as a lost page and the sequence goes on with the next page. A page whose lines carry another listing id counts as lost and as changed. The sequence stops early on a rejection, a foreign command, a `WALL_DOCTOR_CHECKIN_LIST_FAILED` line (its error is shown, as before) or a session that did not start; the pages read until then are adopted under the same rule, and the "Last check" line says where and why the check stopped. If page 0 itself gives nothing, nothing is adopted and the run's error is shown, as before.
+- **Accounting.** `missingParts` counts the part lines not read across the whole listing (`part.of` minus those read) and `missingPages` the pages of which no line was read. The "Last check" line reports both ("incomplete: X of N listing line(s) could not be read (Y of K page run(s) gave no readable line)") and how many pages came from a changed inbox.
+- **Regression test for the per-row limit.** Every page run's output, cut at 8,192 characters, still reads completely (the pages are never longer than the cut), at both sizes above; the unpaged output cut the same way loses lines.
+
+Acceptance on device: with the current 6-record inbox, one "Check for Bot results" (3 page runs, 3 approvals) adopts all 6 records with 0 missing parts and refreshes the rules, experiments and probe caches.
 
 ## Dashboard delete: `npm run remove-import`
 
@@ -170,7 +214,7 @@ npm run remove-import -- <importPath> [--nonce <hex>]
 
 `ui/src/checkins.ts`:
 
-- `parseCheckinListLine` parses one listing line (one part); `assembleCheckinList` puts the parts together ([Part lines](#part-lines-issue-160)). A record that fails `parseCheckinRecord` is dropped and counted (`dropped`); it never voids the other records. `parseCheckinRecord` validates the diagnosis by running it through `parseDiagnosisLine`.
+- `parseCheckinListLine` parses one listing line (one part); `assembleCheckinList` puts the parts together, from one page or from several page runs ([Part lines](#part-lines-issue-160), [Paging across runs](#paging-across-runs-issue-160-2026-12-02)). A record that fails `parseCheckinRecord` is dropped and counted (`dropped`); it never voids the other records. `parseCheckinRecord` validates the diagnosis by running it through `parseDiagnosisLine`.
 - The entry id and dedup key is `checkin:<projectKey>:<generatedAt>`. `adoptCheckins` keeps an id it already has, so adopting again is a no-op.
 - The ledger cache lives under `kiro-crew-aidlc-wall-doctor.ledger.v1` (owner decision 1, approved). It stores the records and re-validates each one on load. It keeps 20 per project and 200 in total. The inbox files remain the source of truth.
 - Data intake only: the module imports no command classifier, and its entries carry no command, nonce, slot or approval field. A test feeds record strings to every classifier and checks that none is approvable.
@@ -201,7 +245,7 @@ Every page-side command (`list-checkins`, `watch list`, `watch set`, `watch add`
 ### Mount and "Check for Bot results"
 
 - On mount, after the live entry has reattached (`live.connect()`), the page reads the ledger cache (`kiro-crew-aidlc-wall-doctor.ledger.v1`) into the pulldown. This starts no session, approves nothing and calls nothing on the Gateway. The bar under the header says the entries come from the cache and that no listing ran on this load.
-- **Check for Bot results** runs the pinned `list-checkins` (one approval card). The adopted list is merged into the ledger with `adoptCheckins` (an id already held is a no-op; caps 20 per project, 200 in total) and the cache is saved. The bar then shows how many were listed, how many were new, and how many the CLI or the parser skipped or left out.
+- **Check for Bot results** runs the pinned `list-checkins`, one run and one approval card per page of the listing ([Paging across runs](#paging-across-runs-issue-160-2026-12-02)). The adopted list is merged into the ledger with `adoptCheckins` (an id already held is a no-op; caps 20 per project, 200 in total) and the cache is saved. The bar then shows how many were listed, how many were new, and how many the CLI or the parser skipped or left out.
 - Adopting a listing is data intake only: it never starts a session, never fills the Live form, never approves anything and never changes the watch state.
 
 ### Watch state and opt-out per imported project
@@ -258,7 +302,7 @@ The prompt now lists every Wall Doctor npm script the product can ask the agent 
 | `npm run treat -- <target> --copy-to <copyDir> --approve <ids>` | Live panel (applies to the copy) |
 | `npm run import-repo -- <https-url> --nonce <hex>` | Live panel import |
 | `npm run list-imports -- --nonce <hex>` | Live panel imports listing |
-| `npm run list-checkins -- --nonce <hex>` | Check for Bot results |
+| `npm run list-checkins -- --page <n> --nonce <hex>` | Check for Bot results (one run per page) |
 | `npm run record-checkin -- <targetRepoPath>` | the Bot's weekly check-in (approved in the Bot thread) |
 | `npm run watch -- list --nonce <hex>` | Load watch state |
 | `npm run watch -- add <path> --diagnosed-at <iso> --nonce <hex>` | Register for Bot watch |
@@ -331,8 +375,8 @@ The observation, one per project in the listing's `rules` field (never the manif
 
 ### On the page
 
-- **Parsing.** `parseCheckinListLine` validates `rules` strictly as a whole, and an invalid observation rejects the line. Since `checkin-list@2` (Issue #160) every part carries `rules`, and an observation must belong to its part's project.
-- **Cache.** The observations are cached under `kiro-crew-aidlc-wall-doctor.rules.v1`, next to the ledger, and re-validated on load. Each adopted complete listing replaces them wholesale, because core saw the whole inbox; an incomplete one (a part line missing, Issue #160) leaves them as they were. Delete (`dropProject`) clears the project's observation together with its ledger entries.
+- **Parsing.** `parseCheckinListLine` validates `rules` strictly as a whole, and an invalid observation rejects the line. Since `checkin-list@2` (Issue #160; paged as `@3`) every part carries `rules`, and an observation must belong to its part's project.
+- **Cache.** The observations are cached under `kiro-crew-aidlc-wall-doctor.rules.v1`, next to the ledger, and re-validated on load. Each adopted complete listing replaces them wholesale, because core saw the whole inbox; an incomplete one (a part line or a page missing, Issue #160) leaves them as they were. Delete (`dropProject`) clears the project's observation together with its ledger entries.
 - **The line.** `rulesSinceLine` in `ui/src/recorded-results.ts` builds it, and it is shown in the Bot check-in history panel of the check-in view and of the imported project's recorded result:
 
   `Rules since observation start (2026-11-22): CLAUDE.md added (first seen in the 2026-11-29 check-in). Rule files in the 2026-12-13 check-in: 4.`
@@ -349,4 +393,4 @@ The observation, one per project in the listing's `rules` field (never the manif
 
 - **Owner decision 3:** responsibilities scope (all three, or a subset). There is no per-project `responsibilities` field; a subset would come as `watch@2`.
 - **Bot charter:** the Bot's Goal text in `docs/bot-setup.md` (and its heartbeat and schedules) waits for decision 3. The agent's allowed commands are no longer open ([Issue #118](#agent-allowed-commands-issue-118)). (Decision 2, the approval cost, is settled: one page-side card per command, and manual Bot-thread approval of `record-checkin`, above.)
-- **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; whether every part line of the listing comes through the history read (Issue #160); the page-side watch and delete runs on a real Gateway.
+- **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; whether every page of the listing comes through the history read, one page per run (Issue #160); the page-side watch and delete runs on a real Gateway.
