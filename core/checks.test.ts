@@ -278,6 +278,29 @@ describe("H2 auto-conversion patterns", () => {
     );
   });
 
+  test("a top-level toolsSettings is a sign apart from the allowedTools info (Issue #156)", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": JSON.stringify({
+          name: "a",
+          allowedTools: ["read"],
+          toolsSettings: { shell: { deniedCommands: ["rm -rf"] } },
+        }),
+      },
+      (repo) => {
+        const fs = checkH2(repo);
+        assert.deepEqual(
+          fs.map((f) => [f.severity, f.evidence.map((e) => e.value)]),
+          [
+            ["info", ['top-level key "allowedTools"']],
+            ["sign", ['top-level key "toolsSettings"']],
+          ],
+        );
+        assert.match(fs[1]?.detail ?? "", /deny ルールを持ちうる/);
+      },
+    );
+  });
+
   test("clean agent yields a single info finding", () => {
     withRepo(
       { ".kiro/agents/a.json": JSON.stringify({ name: "a", tools: ["read"] }) },

@@ -63,7 +63,7 @@ C2 の補足: package.json が無い、または規約ファイル（steering / 
 | ID | 内容 | 重大度 |
 | --- | --- | --- |
 | H1 | `.kiro/agents/*.json` の JSON parse | 失敗=死因濃厚 |
-| H2 | `allowedTools` の `web_*`、`useLegacyMcpJson`、v2風トップレベルキー（`allowedTools` / `toolsSettings`）。いずれも「v3自動変換が警告を残しうるパターン」であり欠陥断定ではない旨を所見に明記 | web_* / useLegacyMcpJson=兆候 / v2キー=info |
+| H2 | `allowedTools` の `web_*`、`useLegacyMcpJson`、v2風トップレベルキー（`allowedTools` / `toolsSettings`）。いずれも「v3自動変換が警告を残しうるパターン」であり欠陥断定ではない旨を所見に明記。Markdown の front matter の legacy フィールド（`allowedTools` / `toolsSettings` / `useLegacyMcpJson`）も見る。`toolsSettings` は deny ルールを持つことがあり、V3 はこれを無視する（落ちると fail-open）ので、ほかの legacy フィールドとは別の所見にして一段上げる（Issue #156、オーナー判断 option B）。Markdown の legacy フィールドを V3 がどう扱うかは公式文書に記載が無く、所見の文言もそれ以上を言わない | web_* / useLegacyMcpJson=兆候 / JSON の v2キー: allowedTools=info・toolsSettings=兆候 / Markdown: allowedTools・useLegacyMcpJson=兆候・toolsSettings=死因濃厚 |
 | H3 | `.kiro/hooks/*.json` を v1 スキーマ（`version:"v1"` + `hooks[]`、`name/trigger/matcher?/action`）で検査。PascalCase 標準トリガーはOK。camelCase別名（agentSpawn / userPromptSubmit / preToolUse / postToolUse / stop）は「legacy alias — migration recommended」（info、非発火とは断定しない）。旧IDEの `when.type`（fileEdited 等）・未知トリガー・`hooks` 配列なしは「legacy format / likely non-firing in the current schema」（兆候、実値を根拠に記載、候補のv1トリガーを併記）。`userTriggered` は「legacy, no v1 equivalent」（info） | 上記 |
 | H4 | `.kiro/settings/*.json` の parse と `mcpServers.*.command` の実在確認。よく知られたランタイム（node, npx, npm, pnpm, yarn, bun, bunx, deno, python, python3, uv, uvx, pipx, docker）は除外。相対パスで存在しない=死因濃厚、PATH上の名前かもしれない未知コマンド・絶対パス（検証不能）=兆候。`url` 型・`disabled:true` は対象外 | 左記 |
 | H5 | agent定義と settings 内の `deny`/`denied` を含むキー（再帰）を検索。空の配列/オブジェクトは未定義扱い | どこにも無い=兆候 |

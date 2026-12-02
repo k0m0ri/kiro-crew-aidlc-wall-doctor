@@ -207,6 +207,22 @@ const AUTO_CONV_NOTE =
 /** CLI 2.x fields looked for in Markdown front matter (H2). */
 const MD_LEGACY_KEYS = ["allowedTools", "toolsSettings", "useLegacyMcpJson"];
 
+// Issue #156 (owner decision, option B): a legacy toolsSettings is reported
+// one level above the other legacy fields in the same place, in a finding of
+// its own. It can carry deny rules (shell deniedCommands, path denies), and
+// the Configuration reference says CLI V3 ignores toolsSettings, so those
+// restrictions disappear without a warning unless they are rewritten as
+// permissions deny rules (fail-open). A dropped allowedTools only makes V3
+// ask more often (fail-safe), so it keeps its level.
+
+/** What is at stake with a legacy toolsSettings, shared by the JSON and Markdown findings. */
+const TOOLS_SETTINGS_STAKE =
+  "公式の設定リファレンスは toolsSettings を「CLI V3 では無視される」CLI 2.x のフィールドとしている。toolsSettings は shell の deniedCommands やパスの deny などの deny ルールを持ちうるため、それが permissions.rules の effect: deny に写っていなければ、その制限は V3 では効かず、警告なしに外れる（fail-open）。allowedTools が落ちても確認が増えるだけ（安全側）なのとは違うため、ほかの legacy フィールドとは分けて一段上の重大度で報告する。";
+
+/** Docs status for legacy fields in Markdown front matter (not documented). */
+const MD_LEGACY_DOCS =
+  "公式文書は、Markdown の front matter には現行の設定フィールドを置くとだけ述べ、そこにある CLI 2.x の legacy フィールドを V3 がどう扱うか（無視する・警告する・定義ごと読まない）は記載していない。CLI 2.x のフィールドを permissions へ写す自動アップグレード（/upgrade-agent・kiro-cli agent upgrade）は *.json だけを対象にし、Markdown は変換しない。";
+
 /**
  * Where the automatic upgrade does not reach: it scans only the top-level
  * *.json of .kiro/agents (and ~/.kiro/agents).
@@ -246,7 +262,9 @@ export function checkH2(repo: Repo): Finding[] {
   const webEv: Evidence[] = [];
   const legacyEv: Evidence[] = [];
   const v2Ev: Evidence[] = [];
+  const toolsSettingsEv: Evidence[] = [];
   const mdEv: Evidence[] = [];
+  const mdToolsSettingsEv: Evidence[] = [];
   const ev = (d: AgentDefinition, value: string): Evidence => {
     const note = upgradeNote(d);
     return note === undefined
@@ -267,15 +285,18 @@ export function checkH2(repo: Repo): Finding[] {
         ev(a, `useLegacyMcpJson: ${JSON.stringify(obj.useLegacyMcpJson)}`),
       );
     }
-    for (const k of ["allowedTools", "toolsSettings"]) {
-      if (k in obj) v2Ev.push(ev(a, `top-level key "${k}"`));
-    }
+    if ("allowedTools" in obj) v2Ev.push(ev(a, 'top-level key "allowedTools"'));
+    if ("toolsSettings" in obj)
+      toolsSettingsEv.push(ev(a, 'top-level key "toolsSettings"'));
   }
   for (const a of md) {
     const obj = a.parse.value as Record<string, unknown>;
     for (const k of MD_LEGACY_KEYS)
       if (k in obj)
-        mdEv.push({ file: a.path, value: `front matter key "${k}"` });
+        (k === "toolsSettings" ? mdToolsSettingsEv : mdEv).push({
+          file: a.path,
+          value: `front matter key "${k}"`,
+        });
   }
   const out: Finding[] = [];
   if (webEv.length > 0) {
@@ -306,10 +327,22 @@ export function checkH2(repo: Repo): Finding[] {
       id: "H2",
       severity: "info",
       title:
-        "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
+        "v2形式のトップレベルキー（allowedTools）あり — 自動変換で警告が出る可能性が高い",
       meaning,
       evidence: v2Ev,
       detail: `欠陥と断定するものではなく、${AUTO_CONV_NOTE}。${detail}`,
+    });
+  }
+  if (toolsSettingsEv.length > 0) {
+    out.push({
+      axis: AXIS,
+      id: "H2",
+      severity: "sign",
+      title:
+        "v2形式のトップレベルキー toolsSettings あり — 持ちうる deny ルールは permissions に写るまで V3 に届かない",
+      meaning,
+      evidence: toolsSettingsEv,
+      detail: `${TOOLS_SETTINGS_STAKE}自動アップグレードは .kiro/agents 直下の *.json の toolsSettings を permissions.rules に変換するが、サブディレクトリの定義には及ばず、Crew app の定義に及ぶかは未確認。permissions キーが既にあるファイルでは、CLI 3.5.0 以降、permissions に写っていない deny が deny-dropped として通知される。変換された場合も、deny が漏れなく写ったかは人が確かめる。${detail}`,
     });
   }
   if (mdEv.length > 0) {
@@ -318,10 +351,22 @@ export function checkH2(repo: Repo): Finding[] {
       id: "H2",
       severity: "sign",
       title:
-        "Markdown の front matter に CLI 2.x の legacy フィールドがある（自動アップグレードは *.json だけが対象で変換されない）",
+        "Markdown の front matter に CLI 2.x の legacy フィールドがある（自動アップグレードは *.json だけが対象で変換されない。V3 での扱いは公式文書に記載なし）",
       meaning,
       evidence: mdEv,
-      detail: `Markdown の front matter は現行の設定フィールドを置く場所で、CLI 2.x のフィールドを V3 の permissions へ写す自動アップグレードは *.json だけを対象にする。${detail}`,
+      detail: `${MD_LEGACY_DOCS}${detail}`,
+    });
+  }
+  if (mdToolsSettingsEv.length > 0) {
+    out.push({
+      axis: AXIS,
+      id: "H2",
+      severity: "death-cause-likely",
+      title:
+        "Markdown の front matter に CLI 2.x の toolsSettings がある — 持ちうる deny ルールが V3 に届かない（fail-open）",
+      meaning,
+      evidence: mdToolsSettingsEv,
+      detail: `${TOOLS_SETTINGS_STAKE}${MD_LEGACY_DOCS}V3 がこのフィールドを無視する場合も定義ごと読まない場合も、Markdown の toolsSettings の deny ルールが V3 に届く経路は公式文書に無い。deny は permissions.rules（effect: deny）に書き直す必要がある。${detail}`,
     });
   }
   if (out.length === 0) {
