@@ -63,7 +63,7 @@ const OPT_OUT: PinnedRequest = {
   watched: false,
 };
 const LIST: PinnedRequest = { kind: "watch-list" };
-const CHECKINS: PinnedRequest = { kind: "list-checkins" };
+const CHECKINS: PinnedRequest = { kind: "list-checkins", page: 2 };
 const REMOVE: PinnedRequest = { kind: "remove-import", path: IMPORT };
 const ALL = [ADD, OPT_OUT, LIST, CHECKINS, REMOVE];
 
@@ -112,7 +112,7 @@ test("watch: the exact pinned command shapes", () => {
       `npm --prefix ${APP} run watch -- add ${IMPORT} --diagnosed-at ${DIAG} --nonce ${NONCE}`,
       `npm --prefix ${APP} run watch -- set patient-0123abcd --watched false --nonce ${NONCE}`,
       `npm --prefix ${APP} run watch -- list --nonce ${NONCE}`,
-      `npm --prefix ${APP} run list-checkins -- --nonce ${NONCE}`,
+      `npm --prefix ${APP} run list-checkins -- --page 2 --nonce ${NONCE}`,
       `npm --prefix ${APP} run remove-import -- ${IMPORT} --nonce ${NONCE}`,
     ],
   );
@@ -130,7 +130,10 @@ test("watch: the exact pinned command shapes", () => {
     /set <projectKey> --watched true\|false \[--nonce <hex>\]/,
   );
   assert.match(WATCH_USAGE, /list \[--nonce <hex>\]/);
-  assert.match(CHECKIN_LIST_USAGE, /list-checkins -- \[--nonce <hex>\]/);
+  assert.match(
+    CHECKIN_LIST_USAGE,
+    /list-checkins -- \[--page <n>\] \[--nonce <hex>\]/,
+  );
   assert.match(REMOVE_USAGE, /remove-import -- <importPath> \[--nonce <hex>\]/);
 });
 
@@ -149,6 +152,9 @@ test("watch: requests with an unacceptable field have no command", () => {
     [{ ...REMOVE, path: AREA }, NONCE],
     [LIST, "XYZ"],
     [CHECKINS, ""],
+    [{ kind: "list-checkins", page: -1 }, NONCE],
+    [{ kind: "list-checkins", page: 1.5 }, NONCE],
+    [{ kind: "list-checkins", page: 1000 }, NONCE],
   ] as [PinnedRequest, string][]) {
     assert.equal(pinnedArgs(r, nonce), null, JSON.stringify(r));
     assert.equal(pinnedCommand(APP, r, nonce), "");
@@ -201,6 +207,15 @@ test("watch: only the exact pinned commands are approvable", () => {
       `${cmd} | tee /tmp/x`,
       cmd.replace(" -- ", " "),
       cmd.replace(/ --nonce \S+$/, ""),
+      ...(r.kind === "list-checkins"
+        ? [
+            cmd.replace("--page 2", "--page 3"),
+            cmd.replace(" --page 2", ""),
+            cmd
+              .replace("--page 2 --nonce", "--nonce")
+              .replace(/$/, " --page 2"),
+          ]
+        : []),
       `npx ${cmd.slice(4)}`,
     ];
     for (const bad of no)

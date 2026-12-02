@@ -184,6 +184,8 @@ const envelope = (extra: Record<string, unknown>) =>
   `${CHECKIN_LIST_MARKER} ${JSON.stringify({
     schema: CHECKIN_LIST_SCHEMA,
     nonce: "n1",
+    listing: "0123456789abcdef",
+    page: { index: 0, of: 1 },
     part: { index: 1, of: 2, project: KEY },
     area: "/Users/u/.wall-doctor/checkins",
     exists: true,

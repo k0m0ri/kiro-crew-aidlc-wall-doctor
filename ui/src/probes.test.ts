@@ -264,8 +264,10 @@ test("parseProbe accepts what the fixtures build and rejects any stray key or in
 test("the listing line: probes parse as their own array; an invalid probe entry, another project's, or a missing array rejects the line", () => {
   const env = (extra: Record<string, unknown>) =>
     `WALL_DOCTOR_CHECKIN_LIST ${JSON.stringify({
-      schema: "wall-doctor/checkin-list@2",
+      schema: "wall-doctor/checkin-list@3",
       nonce: "",
+      listing: "0123456789abcdef",
+      page: { index: 0, of: 1 },
       part: { index: 1, of: 2, project: KEY },
       area: "/Users/u/.wall-doctor/checkins",
       exists: false,

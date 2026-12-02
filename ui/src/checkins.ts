@@ -3,8 +3,9 @@
 //
 // The wall-doctor Bot's worker writes one record per watched project to the
 // check-in inbox on the Crew host (`npm run record-checkin`). The page reads
-// the inbox through the pinned, read-only `npm run list-checkins -- --nonce N`
-// (see watch.ts for the command pin) and keeps what it adopted in a validated
+// the inbox through the pinned, read-only
+// `npm run list-checkins -- --page P --nonce N`, one page per run (see
+// watch.ts for the command pin and bot-watch.ts for the page sequence), and keeps what it adopted in a validated
 // cache, `kiro-crew-aidlc-wall-doctor.ledger.v1`, so the entries render on
 // mount before any listing. The inbox files stay the source of truth.
 //
@@ -35,7 +36,7 @@ export const CHECKIN_SCHEMA = "wall-doctor/checkin@1";
 export const CHECKIN_SOURCE = "bot-checkin";
 export const CHECKIN_LIST_MARKER = "WALL_DOCTOR_CHECKIN_LIST";
 export const CHECKIN_LIST_FAILED_MARKER = "WALL_DOCTOR_CHECKIN_LIST_FAILED";
-export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@2";
+export const CHECKIN_LIST_SCHEMA = "wall-doctor/checkin-list@3";
 export const CHECKINS_DIR_NAME = "checkins";
 
 /** Slot name prefix of a check-in listing session (`wall-doctor-checkins-list-<ms>`). */
@@ -131,6 +132,10 @@ export function recordOf(e: CheckinEntry): Record<string, unknown> {
 
 /** Upper bound of `part.of` the page accepts (core emits one part per few records). */
 export const CHECKIN_LIST_MAX_PARTS = 10_000;
+/** Upper bound of `page.of`; must match core/checkin.ts CHECKIN_LIST_MAX_PAGES. */
+export const CHECKIN_LIST_MAX_PAGES = 1000;
+/** core/checkin.ts checkinListingId: 16 hex characters. */
+const LISTING_ID = /^[0-9a-f]{16}$/;
 
 export interface CheckinList {
   area: string;
@@ -153,22 +158,31 @@ export interface CheckinList {
   /** How many lines (parts) the CLI printed for this listing (Issue #160). */
   parts: number;
   /**
-   * Parts with this nonce that were not found or did not parse (a line cut
-   * in the history read, Issue #160). Above 0, the listing is incomplete:
-   * what it holds is valid, but projects or counts may be missing.
+   * Parts that were not found or did not parse (a line cut in the history
+   * read, or a page never read, Issue #160). Above 0, the listing is
+   * incomplete: what it holds is valid, but projects or counts may be missing.
    */
   missingParts: number;
+  /** How many pages (runs) the listing has. */
+  pages: number;
+  /** Pages of which not one part was read (their parts are in missingParts). */
+  missingPages: number;
 }
 
-/** One listing line: one part of a CheckinList (core/checkin.ts checkinListLines). */
+/** One listing line: one part of a CheckinList (core/checkin.ts checkinListPages). */
 export interface CheckinListPart extends Omit<
   CheckinList,
-  "parts" | "missingParts"
+  "parts" | "missingParts" | "pages" | "missingPages"
 > {
   index: number;
   of: number;
   /** null for part 0 (the inbox counts); else the one project of its items. */
   project: string | null;
+  /** The listing's identity (core checkinListingId): equal on every page of one listing. */
+  listing: string;
+  /** The page (run) the part is on, and how many pages the listing has. */
+  page: number;
+  pages: number;
 }
 
 export type CheckinListLine =
@@ -188,8 +202,9 @@ const byNewest = (a: CheckinEntry, b: CheckinEntry) =>
 
 /**
  * Parse one listing line (one part). The marker must start the line and the
- * rest must be one JSON object with the exact envelope: schema, nonce, `part`
- * ({index, of, project}), an absolute `.../checkins` area, counts, and
+ * rest must be one JSON object with the exact envelope: schema, nonce,
+ * `listing` (16 hex), `page` ({index, of}), `part` ({index, of, project}),
+ * an absolute `.../checkins` area, counts, and
  * `rules`, `experiments` and `probes` that must each validate strictly as a
  * whole. Part 0 has no project and no items; any other part has zero counts
  * and items of its project only (a rules observation, experiment or probe
@@ -217,7 +232,17 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
         ? { ok: false, nonce: j.nonce, error: j.error }
         : null;
     const part = obj(j.part);
+    const page = obj(j.page);
     if (
+      typeof j.listing !== "string" ||
+      !LISTING_ID.test(j.listing) ||
+      !page ||
+      Object.keys(page).length !== 2 ||
+      !isCount(page.index) ||
+      !isCount(page.of) ||
+      page.of < 1 ||
+      page.of > CHECKIN_LIST_MAX_PAGES ||
+      page.index >= page.of ||
       !part ||
       Object.keys(part).length !== 3 ||
       !isCount(part.index) ||
@@ -225,6 +250,10 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
       part.of < 1 ||
       part.of > CHECKIN_LIST_MAX_PARTS ||
       part.index >= part.of ||
+      // Every page holds at least one part, consecutive; part 0 is on page 0.
+      page.of > part.of ||
+      page.index > part.index ||
+      (part.index === 0 && page.index !== 0) ||
       (part.index === 0
         ? part.project !== null
         : typeof part.project !== "string" || !PROJECT_KEY.test(part.project))
@@ -286,6 +315,9 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
         index: part.index,
         of: part.of,
         project,
+        listing: j.listing,
+        page: page.index,
+        pages: page.of,
         area: j.area,
         exists: j.exists,
         entries: [...seen.values()].sort(byNewest),
@@ -306,14 +338,16 @@ export function parseCheckinListLine(line: string): CheckinListLine | null {
 }
 
 /**
- * One listing from its parts (Issue #160), or null when they conflict. The
- * parts must be distinct by content (the caller drops exact repeats of a
- * line). They conflict when they disagree on `area`, `exists` or `of`, when
+ * One listing from its parts (Issue #160), from one page or from several
+ * page runs, or null when they conflict. The parts must be distinct by
+ * content (the caller drops exact repeats of a line). They conflict when
+ * they disagree on `listing`, `pages`, `area`, `exists` or `of`, when
  * two of them claim the same index, when the same record id comes with
  * different content, or when the union holds two rules observations of one
  * project, or the same experiment or probe task twice. Items are united,
- * counts summed; a part that is absent (cut or never read) is only counted
- * in `missingParts` and never voids the others.
+ * counts summed; a part that is absent (cut, or on a page never read) is
+ * only counted in `missingParts` (and its page in `missingPages` when no
+ * part of that page was read) and never voids the others.
  */
 export function assembleCheckinList(
   parts: readonly CheckinListPart[],
@@ -323,6 +357,8 @@ export function assembleCheckinList(
   const byIndex = new Map<number, CheckinListPart>();
   for (const p of parts) {
     if (
+      p.listing !== first.listing ||
+      p.pages !== first.pages ||
       p.area !== first.area ||
       p.exists !== first.exists ||
       p.of !== first.of ||
@@ -363,6 +399,8 @@ export function assembleCheckinList(
     probes,
     parts: first.of,
     missingParts: first.of - ordered.length,
+    pages: first.pages,
+    missingPages: first.pages - new Set(ordered.map((p) => p.page)).size,
   };
 }
 

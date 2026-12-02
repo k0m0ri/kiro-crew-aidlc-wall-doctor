@@ -78,11 +78,14 @@ function coreRecords(): { records: CheckinRecord[]; lines: string[] } {
 const CORE = coreRecords();
 const REC = CORE.records[0]!;
 
-/** One listing line: by default part 1 of 2, REC's project (part 0 is INBOX_PART). */
+const LISTING = "0123456789abcdef";
+/** One listing line: by default part 1 of 2 on page 1 of 1, REC's project (part 0 is INBOX_PART). */
 const listLine = (o: object, nonce = NONCE) =>
   `${CHECKIN_LIST_MARKER} ${JSON.stringify({
     schema: CHECKIN_LIST_SCHEMA,
     nonce,
+    listing: LISTING,
+    page: { index: 0, of: 1 },
     part: { index: 1, of: 2, project: REC.projectKey },
     area: AREA,
     exists: true,
@@ -209,8 +212,28 @@ test("checkins: the listing envelope must match exactly", () => {
   assert.ok(parseCheckinListLine(listLine({}))?.ok);
   assert.ok(parseCheckinListLine(listLine(INBOX_PART))?.ok);
   for (const bad of [
-    // The single-line listing before Issue #160.
+    // The single-line listing before Issue #160, and the unpaged parts.
     { schema: "wall-doctor/checkin-list@1", part: undefined },
+    { schema: "wall-doctor/checkin-list@2" },
+    { listing: undefined },
+    { page: undefined },
+    // The listing id and the page ref (Issue #160 paging).
+    { listing: "0123456789ABCDEF" },
+    { listing: "0123456789abcde" },
+    { listing: 1 },
+    { page: { index: 0 } },
+    { page: { index: 0, of: 1, extra: 1 } },
+    { page: { index: 1, of: 1 } },
+    { page: { index: 0, of: 0 } },
+    { page: { index: 0, of: 1001 } },
+    { page: { index: -1, of: 1 } },
+    // More pages than parts, a page after its part, part 0 off page 0.
+    { page: { index: 0, of: 3 } },
+    {
+      page: { index: 2, of: 3 },
+      part: { index: 1, of: 3, project: REC.projectKey },
+    },
+    { ...INBOX_PART, page: { index: 1, of: 2 } },
     { part: undefined },
     { part: { index: 1, of: 2 } },
     { part: { index: 1, of: 2, project: REC.projectKey, extra: 1 } },
@@ -438,7 +461,7 @@ test("checkins: inbox strings never reach the command classifiers", () => {
     },
     { kind: "watch-set", projectKey: e.projectKey, watched: false },
     { kind: "remove-import", path: e.diagnosis.target },
-    { kind: "list-checkins" },
+    { kind: "list-checkins", page: 0 },
   ];
   for (const r of requests)
     for (const s of [

@@ -243,7 +243,7 @@ async function runThrough(
 test("each pinned prompt carries exactly its pinned command and reads back to the same request", () => {
   const N = "0123456789abcdef0123456789abcdef";
   const reqs: PinnedRequest[] = [
-    { kind: "list-checkins" },
+    { kind: "list-checkins", page: 0 },
     { kind: "watch-list" },
     { kind: "watch-set", projectKey: KEY, watched: false },
     { kind: "watch-add", path: IMPORT, diagnosedAt: DIAG },
@@ -345,7 +345,10 @@ test("a check-in listing is voided by a foreign permission row, and a line with 
   await b.checkForResults(APP);
   const slot = b.runs.checkins.getState().slot!;
   const nonce = h.nonceOf(slot);
-  h.permission(slot, pinnedCommand(APP, { kind: "list-checkins" }, nonce));
+  h.permission(
+    slot,
+    pinnedCommand(APP, { kind: "list-checkins", page: 0 }, nonce),
+  );
   await b.runs.checkins.refresh();
   await b.runs.checkins.approve(b.runs.checkins.getState().pending[0]!.key);
   h.permission(slot, "cat ~/.wall-doctor/watch.json", "r2");
@@ -376,7 +379,10 @@ test("a check-in listing is voided by a foreign permission row, and a line with 
   await b2.checkForResults(APP);
   const slot2 = b2.runs.checkins.getState().slot!;
   const n2 = h2.nonceOf(slot2);
-  h2.permission(slot2, pinnedCommand(APP, { kind: "list-checkins" }, n2));
+  h2.permission(
+    slot2,
+    pinnedCommand(APP, { kind: "list-checkins", page: 0 }, n2),
+  );
   await b2.runs.checkins.refresh();
   await b2.runs.checkins.approve(b2.runs.checkins.getState().pending[0]!.key);
   const line = listingText(
@@ -403,7 +409,7 @@ test("a rejected listing ends the run and adopts nothing", async () => {
   const slot = run.getState().slot!;
   h.permission(
     slot,
-    pinnedCommand(APP, { kind: "list-checkins" }, h.nonceOf(slot)),
+    pinnedCommand(APP, { kind: "list-checkins", page: 0 }, h.nonceOf(slot)),
   );
   await run.refresh();
   await run.reject(run.getState().pending[0]!.key);
@@ -916,7 +922,7 @@ test("the page's runs never request record-checkin or watch remove", () => {
   assert.doesNotMatch(src, /record-checkin|"watch-remove"/);
   for (const n of ["0123456789abcdef0123456789abcdef"])
     for (const r of [
-      { kind: "list-checkins" },
+      { kind: "list-checkins", page: 0 },
       { kind: "watch-list" },
       { kind: "watch-set", projectKey: KEY, watched: true },
       { kind: "watch-add", path: IMPORT, diagnosedAt: DIAG },
