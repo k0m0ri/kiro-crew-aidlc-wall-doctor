@@ -10,8 +10,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-memo-cli",
     measurement: {
-      generatedAt: "2026-11-28",
-      engineCommit: "30d14c7",
+      generatedAt: "2026-12-02",
+      engineCommit: "030b8ff",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -21,7 +21,7 @@ export const DATASETS: Dataset[] = [
       "Diagnosis: untreated",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-11-28",
+      "Diagnosed read-only on 2026-12-02",
     ],
     status: "Untreated",
     counts: {
@@ -798,7 +798,7 @@ export const DATASETS: Dataset[] = [
         id: "H2",
         severity: "info",
         title:
-          "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
+          "v2形式のトップレベルキー（allowedTools）あり — 自動変換で警告が出る可能性が高い",
         meaning:
           "Kiro CLI v3 の自動変換で写せないキー/値は、変換後に警告や機能欠落を残し、手動の再設定が必要になる。",
         scoring: "scored",
@@ -10837,8 +10837,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-link-cli",
     measurement: {
-      generatedAt: "2026-11-28",
-      engineCommit: "30d14c7",
+      generatedAt: "2026-12-02",
+      engineCommit: "030b8ff",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -10849,7 +10849,7 @@ export const DATASETS: Dataset[] = [
       "Treatment: revival verified",
       "1 spec",
       "Last commit: 2026-11-11",
-      "Diagnosed read-only on 2026-11-28",
+      "Diagnosed read-only on 2026-12-02",
     ],
     status: "Revival verified",
     counts: {
@@ -11631,8 +11631,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "healthy-mini",
     measurement: {
-      generatedAt: "2026-11-28",
-      engineCommit: "30d14c7",
+      generatedAt: "2026-12-02",
+      engineCommit: "030b8ff",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",
@@ -11642,7 +11642,7 @@ export const DATASETS: Dataset[] = [
       "Source: fixtures/healthy-mini in this repository",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-11-28",
+      "Diagnosed read-only on 2026-12-02",
     ],
     status: "Self-check fixture",
     counts: {
