@@ -10,8 +10,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-memo-cli",
     measurement: {
-      generatedAt: "2026-12-02",
-      engineCommit: "030b8ff",
+      generatedAt: "2026-12-03",
+      engineCommit: "d5605ac",
       targetCommit: "b59c49a",
     },
     tabLabel: "dead-memo-cli (demo)",
@@ -21,7 +21,7 @@ export const DATASETS: Dataset[] = [
       "Diagnosis: untreated",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-12-02",
+      "Diagnosed read-only on 2026-12-03",
     ],
     status: "Untreated",
     counts: {
@@ -10837,8 +10837,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "dead-link-cli",
     measurement: {
-      generatedAt: "2026-12-02",
-      engineCommit: "030b8ff",
+      generatedAt: "2026-12-03",
+      engineCommit: "d5605ac",
       targetCommit: "12b0933",
     },
     tabLabel: "dead-link-cli (revived)",
@@ -10849,7 +10849,7 @@ export const DATASETS: Dataset[] = [
       "Treatment: revival verified",
       "1 spec",
       "Last commit: 2026-11-11",
-      "Diagnosed read-only on 2026-12-02",
+      "Diagnosed read-only on 2026-12-03",
     ],
     status: "Revival verified",
     counts: {
@@ -11631,8 +11631,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "healthy-mini",
     measurement: {
-      generatedAt: "2026-12-02",
-      engineCommit: "030b8ff",
+      generatedAt: "2026-12-03",
+      engineCommit: "d5605ac",
       targetCommit: "588f92a",
     },
     tabLabel: "healthy-mini (fixture)",
@@ -11642,7 +11642,7 @@ export const DATASETS: Dataset[] = [
       "Source: fixtures/healthy-mini in this repository",
       "1 spec",
       "Last commit: 2026-11-10",
-      "Diagnosed read-only on 2026-12-02",
+      "Diagnosed read-only on 2026-12-03",
     ],
     status: "Self-check fixture",
     counts: {

@@ -7,8 +7,8 @@ var f = [
 	{
 		id: "dead-memo-cli",
 		measurement: {
-			generatedAt: "2026-12-02",
-			engineCommit: "030b8ff",
+			generatedAt: "2026-12-03",
+			engineCommit: "d5605ac",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -18,7 +18,7 @@ var f = [
 			"Diagnosis: untreated",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-12-02"
+			"Diagnosed read-only on 2026-12-03"
 		],
 		status: "Untreated",
 		counts: {
@@ -9815,8 +9815,8 @@ var f = [
 	{
 		id: "dead-link-cli",
 		measurement: {
-			generatedAt: "2026-12-02",
-			engineCommit: "030b8ff",
+			generatedAt: "2026-12-03",
+			engineCommit: "d5605ac",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -9827,7 +9827,7 @@ var f = [
 			"Treatment: revival verified",
 			"1 spec",
 			"Last commit: 2026-11-11",
-			"Diagnosed read-only on 2026-12-02"
+			"Diagnosed read-only on 2026-12-03"
 		],
 		status: "Revival verified",
 		counts: {
@@ -10475,8 +10475,8 @@ var f = [
 	{
 		id: "healthy-mini",
 		measurement: {
-			generatedAt: "2026-12-02",
-			engineCommit: "030b8ff",
+			generatedAt: "2026-12-03",
+			engineCommit: "d5605ac",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",
@@ -10486,7 +10486,7 @@ var f = [
 			"Source: fixtures/healthy-mini in this repository",
 			"1 spec",
 			"Last commit: 2026-11-10",
-			"Diagnosed read-only on 2026-12-02"
+			"Diagnosed read-only on 2026-12-03"
 		],
 		status: "Self-check fixture",
 		counts: {
