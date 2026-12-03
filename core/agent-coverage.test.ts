@@ -591,7 +591,7 @@ describe("H2 over every population", () => {
           fs.map((f) => [f.severity, f.evidence.map((e) => e.value)]),
           [
             ["sign", ['front matter key "allowedTools"']],
-            ["death-cause-likely", ['front matter key "toolsSettings"']],
+            ["sign", ['front matter key "toolsSettings"']],
           ],
         );
         assert.match(fs[0]?.title ?? "", /Markdown の front matter に CLI 2.x/);
@@ -626,11 +626,15 @@ describe("H2 over every population", () => {
   });
 });
 
-// Issue #156, owner decision (option B, split per field): a legacy
-// toolsSettings can carry deny rules, and losing them under V3 fails open, so
-// it is reported one level above the other legacy fields, in a finding of its
-// own. allowedTools (fail-safe when dropped) and useLegacyMcpJson keep their
-// level. Raising or lowering any of these has to edit these tests on purpose.
+// Issue #156, owner decisions (option B, split per field; PR #170 review): a
+// legacy toolsSettings can carry deny rules that do not reach V3, so it is
+// reported in a finding of its own. In JSON it is one level above the
+// allowedTools info (sign). In Markdown it stays a sign like the other
+// front-matter legacy fields, because how V3 treats them is not documented;
+// its title must not assert fail-open, since the detail also allows that the
+// whole definition is skipped. allowedTools (fail-safe when dropped) and
+// useLegacyMcpJson keep their level. Changing any of these levels has to edit
+// these tests on purpose.
 describe("H2 legacy fields, per field (Issue #156)", () => {
   const mdFinding = (body: string): Finding[] =>
     withRepo({ ".kiro/agents/m.md": fm(`name: m\n${body}`) }, (repo) =>
@@ -647,17 +651,33 @@ describe("H2 legacy fields, per field (Issue #156)", () => {
     }
   });
 
-  test("Markdown toolsSettings alone is death-cause-likely, and the evidence says its deny rules would not reach V3", () => {
+  test("Markdown toolsSettings alone is a sign of its own (not death-cause-likely); title and detail say its deny rules have no route to V3, without asserting fail-open", () => {
     const fs = mdFinding("toolsSettings:\n  shell:\n    deniedCommands: [rm]");
     assert.equal(fs.length, 1);
     const f = fs[0] as Finding;
-    assert.equal(f.severity, "death-cause-likely");
+    assert.equal(f.severity, "sign");
+    assert.notEqual(f.severity, "death-cause-likely");
     assert.deepEqual(files(f), [".kiro/agents/m.md"]);
     assert.equal(f.evidence[0]?.value, 'front matter key "toolsSettings"');
     assert.match(f.title, /toolsSettings/);
-    assert.match(f.title, /deny ルールが V3 に届かない/);
+    assert.match(f.title, /deny ルールが V3 に届く経路が無い/);
+    assert.match(f.title, /V3 での扱いは公式文書に記載なし/);
+    // The title does not assert fail-open: the detail allows a skipped definition.
+    assert.doesNotMatch(f.title, /fail-open/);
     assert.match(f.detail ?? "", /CLI V3 では無視される/);
-    assert.match(f.detail ?? "", /fail-open/);
+    assert.match(
+      f.detail ?? "",
+      /toolsSettings だけを無視するなら、その deny ルールは効かず、警告なしに外れる（fail-open）/,
+    );
+    assert.match(
+      f.detail ?? "",
+      /定義ごと読まないなら、エージェント自体が使われない/,
+    );
+    assert.match(
+      f.detail ?? "",
+      /重大度はほかの legacy フィールドと同じ兆候にとどめる/,
+    );
+    assert.doesNotMatch(f.detail ?? "", /一段上/);
     assert.match(
       f.detail ?? "",
       /permissions\.rules（effect: deny）に書き直す/,
@@ -680,7 +700,8 @@ describe("H2 legacy fields, per field (Issue #156)", () => {
         /作成されていない|定義ごと読まれない|読み込まれない|無効になる/,
       );
     }
-    const benign = all.find((f) => f.severity === "sign");
+    assert.ok(all.every((f) => f.severity === "sign"));
+    const benign = all.find((f) => !/toolsSettings/.test(f.title));
     assert.match(benign?.title ?? "", /V3 での扱いは公式文書に記載なし/);
     assert.deepEqual(
       benign?.evidence.map((e) => e.value),

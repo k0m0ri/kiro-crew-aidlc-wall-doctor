@@ -207,21 +207,31 @@ const AUTO_CONV_NOTE =
 /** CLI 2.x fields looked for in Markdown front matter (H2). */
 const MD_LEGACY_KEYS = ["allowedTools", "toolsSettings", "useLegacyMcpJson"];
 
-// Issue #156 (owner decision, option B): a legacy toolsSettings is reported
-// one level above the other legacy fields in the same place, in a finding of
-// its own. It can carry deny rules (shell deniedCommands, path denies), and
-// the Configuration reference says CLI V3 ignores toolsSettings, so those
-// restrictions disappear without a warning unless they are rewritten as
-// permissions deny rules (fail-open). A dropped allowedTools only makes V3
-// ask more often (fail-safe), so it keeps its level.
+// Issue #156 (owner decisions, option B and the PR #170 review): a legacy
+// toolsSettings is reported in a finding of its own, apart from the other
+// legacy fields. It can carry deny rules (shell deniedCommands, path denies),
+// and the Configuration reference says CLI V3 ignores toolsSettings, so those
+// restrictions do not reach V3 unless they are rewritten as permissions deny
+// rules. A dropped allowedTools only makes V3 ask more often (fail-safe).
+// - JSON: one level above the allowedTools info (sign).
+// - Markdown: the same sign as the other front-matter legacy fields. How V3
+//   treats legacy fields in front matter is not documented (it may ignore
+//   the field, or skip the whole definition), so a death-cause rung would
+//   claim more than the docs carry, and the wording stays conditional.
 
-/** What is at stake with a legacy toolsSettings, shared by the JSON and Markdown findings. */
-const TOOLS_SETTINGS_STAKE =
-  "公式の設定リファレンスは toolsSettings を「CLI V3 では無視される」CLI 2.x のフィールドとしている。toolsSettings は shell の deniedCommands やパスの deny などの deny ルールを持ちうるため、それが permissions.rules の effect: deny に写っていなければ、その制限は V3 では効かず、警告なしに外れる（fail-open）。allowedTools が落ちても確認が増えるだけ（安全側）なのとは違うため、ほかの legacy フィールドとは分けて一段上の重大度で報告する。";
+/** What a legacy toolsSettings can carry, shared by the JSON and Markdown findings. */
+const TOOLS_SETTINGS_CARRIES =
+  "公式の設定リファレンスは toolsSettings を「CLI V3 では無視される」CLI 2.x のフィールドとしている。toolsSettings は shell の deniedCommands やパスの deny などの deny ルールを持ちうる";
+
+/** JSON: what is at stake and why the level is one above allowedTools. */
+const TOOLS_SETTINGS_STAKE = `${TOOLS_SETTINGS_CARRIES}ため、それが permissions.rules の effect: deny に写っていなければ、その制限は V3 では効かず、警告なしに外れる（fail-open）。allowedTools が落ちても確認が増えるだけ（安全側）なのとは違うため、ほかの legacy フィールドとは分けて一段上の重大度で報告する。`;
 
 /** Docs status for legacy fields in Markdown front matter (not documented). */
 const MD_LEGACY_DOCS =
   "公式文書は、Markdown の front matter には現行の設定フィールドを置くとだけ述べ、そこにある CLI 2.x の legacy フィールドを V3 がどう扱うか（無視する・警告する・定義ごと読まない）は記載していない。CLI 2.x のフィールドを permissions へ写す自動アップグレード（/upgrade-agent・kiro-cli agent upgrade）は *.json だけを対象にし、Markdown は変換しない。";
+
+/** Markdown: what is at stake, conditional on the undocumented V3 behaviour, and why it stays a sign. */
+const MD_TOOLS_SETTINGS_STAKE = `${TOOLS_SETTINGS_CARRIES}。${MD_LEGACY_DOCS}V3 がこの定義を読んで toolsSettings だけを無視するなら、その deny ルールは効かず、警告なしに外れる（fail-open）。定義ごと読まないなら、エージェント自体が使われない。どちらの場合も、Markdown の toolsSettings の deny ルールが V3 に届く経路は公式文書に無い。allowedTools が落ちても確認が増えるだけ（安全側）なのとは違うため、ほかの legacy フィールドとは分けて報告する。重大度はほかの legacy フィールドと同じ兆候にとどめる（V3 が Markdown の legacy フィールドをどう扱うかは文書化されておらず、死因濃厚とする根拠が無い）。deny は permissions.rules（effect: deny）に書き直す必要がある。`;
 
 /**
  * Where the automatic upgrade does not reach: it scans only the top-level
@@ -361,12 +371,12 @@ export function checkH2(repo: Repo): Finding[] {
     out.push({
       axis: AXIS,
       id: "H2",
-      severity: "death-cause-likely",
+      severity: "sign",
       title:
-        "Markdown の front matter に CLI 2.x の toolsSettings がある — 持ちうる deny ルールが V3 に届かない（fail-open）",
+        "Markdown の front matter に CLI 2.x の toolsSettings がある — 持ちうる deny ルールが V3 に届く経路が無い（V3 での扱いは公式文書に記載なし）",
       meaning,
       evidence: mdToolsSettingsEv,
-      detail: `${TOOLS_SETTINGS_STAKE}${MD_LEGACY_DOCS}V3 がこのフィールドを無視する場合も定義ごと読まない場合も、Markdown の toolsSettings の deny ルールが V3 に届く経路は公式文書に無い。deny は permissions.rules（effect: deny）に書き直す必要がある。${detail}`,
+      detail: `${MD_TOOLS_SETTINGS_STAKE}${detail}`,
     });
   }
   if (out.length === 0) {
