@@ -1114,8 +1114,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "third-party-dataset-a",
     measurement: {
-      generatedAt: "2026-11-29",
-      engineCommit: "30d14c7",
+      generatedAt: "2026-12-03",
+      engineCommit: "d5605ac",
       targetCommit:
         "recorded commit (kept in the maintainer's local audit records)",
     },
@@ -1124,7 +1124,7 @@ export const DATASETS: Dataset[] = [
     meta: [
       "1 spec",
       "Last commit: 2026-04-05",
-      "Diagnosed read-only on 2026-11-29",
+      "Diagnosed read-only on 2026-12-03",
     ],
     status: "Real repository",
     counts: {
@@ -3932,8 +3932,8 @@ export const DATASETS: Dataset[] = [
   {
     id: "third-party-dataset-b",
     measurement: {
-      generatedAt: "2026-11-29",
-      engineCommit: "30d14c7",
+      generatedAt: "2026-12-03",
+      engineCommit: "d5605ac",
       targetCommit:
         "recorded commit (kept in the maintainer's local audit records)",
     },
@@ -3943,7 +3943,7 @@ export const DATASETS: Dataset[] = [
       "Active control repository",
       "28 specs",
       "Last commit: 2026-11-01",
-      "Diagnosed read-only on 2026-11-29",
+      "Diagnosed read-only on 2026-12-03",
     ],
     status: "Real repository",
     counts: {
