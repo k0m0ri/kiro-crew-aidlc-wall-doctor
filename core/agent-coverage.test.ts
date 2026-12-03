@@ -578,7 +578,7 @@ describe("H2 over every population", () => {
     );
   });
 
-  test("Markdown: CLI 2.x fields in the front matter are a sign; the JSON-only patterns do not apply", () => {
+  test("Markdown: CLI 2.x fields in the front matter are reported; toolsSettings apart from the others; the JSON-only patterns do not apply", () => {
     withRepo(
       {
         ".kiro/agents/m.md": fm(
@@ -587,16 +587,14 @@ describe("H2 over every population", () => {
       },
       (repo) => {
         const fs = checkH2(repo);
-        assert.equal(fs.length, 1);
-        assert.equal(fs[0]?.severity, "sign");
-        assert.match(fs[0]?.title ?? "", /Markdown の front matter に CLI 2.x/);
         assert.deepEqual(
-          fs[0]?.evidence.map((e) => e.value),
+          fs.map((f) => [f.severity, f.evidence.map((e) => e.value)]),
           [
-            'front matter key "allowedTools"',
-            'front matter key "toolsSettings"',
+            ["sign", ['front matter key "allowedTools"']],
+            ["sign", ['front matter key "toolsSettings"']],
           ],
         );
+        assert.match(fs[0]?.title ?? "", /Markdown の front matter に CLI 2.x/);
       },
     );
     withRepo({ ".kiro/agents/m.md": fm("name: m\ntools: [read]") }, (repo) => {
@@ -623,6 +621,162 @@ describe("H2 over every population", () => {
         );
         for (const p of ["agents/bot.json", ".kiro/agents/sub/b.json"])
           assert.equal(classifyAsset(p, all).classification, "keep", p);
+      },
+    );
+  });
+});
+
+// Issue #156, owner decisions (option B, split per field; PR #170 review): a
+// legacy toolsSettings can carry deny rules that do not reach V3, so it is
+// reported in a finding of its own. In JSON it is one level above the
+// allowedTools info (sign). In Markdown it stays a sign like the other
+// front-matter legacy fields, because how V3 treats them is not documented;
+// its title must not assert fail-open, since the detail also allows that the
+// whole definition is skipped. allowedTools (fail-safe when dropped) and
+// useLegacyMcpJson keep their level. Changing any of these levels has to edit
+// these tests on purpose.
+describe("H2 legacy fields, per field (Issue #156)", () => {
+  const mdFinding = (body: string): Finding[] =>
+    withRepo({ ".kiro/agents/m.md": fm(`name: m\n${body}`) }, (repo) =>
+      checkH2(repo),
+    );
+
+  test("Markdown allowedTools alone stays a sign; useLegacyMcpJson alone too", () => {
+    for (const body of ["allowedTools: [read]", "useLegacyMcpJson: true"]) {
+      const fs = mdFinding(body);
+      assert.equal(fs.length, 1, body);
+      assert.equal(fs[0]?.severity, "sign", body);
+      assert.notEqual(fs[0]?.severity, "death-cause-likely", body);
+      assert.doesNotMatch(fs[0]?.title ?? "", /toolsSettings/, body);
+    }
+  });
+
+  test("Markdown toolsSettings alone is a sign of its own (not death-cause-likely); title and detail say its deny rules have no route to V3, without asserting fail-open", () => {
+    const fs = mdFinding("toolsSettings:\n  shell:\n    deniedCommands: [rm]");
+    assert.equal(fs.length, 1);
+    const f = fs[0] as Finding;
+    assert.equal(f.severity, "sign");
+    assert.notEqual(f.severity, "death-cause-likely");
+    assert.deepEqual(files(f), [".kiro/agents/m.md"]);
+    assert.equal(f.evidence[0]?.value, 'front matter key "toolsSettings"');
+    assert.match(f.title, /toolsSettings/);
+    assert.match(f.title, /deny ルールが V3 に届く経路が無い/);
+    assert.match(f.title, /V3 での扱いは公式文書に記載なし/);
+    // The title does not assert fail-open: the detail allows a skipped definition.
+    assert.doesNotMatch(f.title, /fail-open/);
+    assert.match(f.detail ?? "", /CLI V3 では無視される/);
+    assert.match(
+      f.detail ?? "",
+      /toolsSettings だけを無視するなら、その deny ルールは効かず、警告なしに外れる（fail-open）/,
+    );
+    assert.match(
+      f.detail ?? "",
+      /定義ごと読まないなら、エージェント自体が使われない/,
+    );
+    assert.match(
+      f.detail ?? "",
+      /重大度はほかの legacy フィールドと同じ兆候にとどめる/,
+    );
+    assert.doesNotMatch(f.detail ?? "", /一段上/);
+    assert.match(
+      f.detail ?? "",
+      /permissions\.rules（effect: deny）に書き直す/,
+    );
+  });
+
+  test("Markdown wording does not claim how V3 treats front-matter legacy fields", () => {
+    const all = mdFinding(
+      "allowedTools: [read]\nuseLegacyMcpJson: true\ntoolsSettings: {}",
+    );
+    assert.equal(all.length, 2);
+    for (const f of all) {
+      assert.match(
+        f.detail ?? "",
+        /legacy フィールドを V3 がどう扱うか（無視する・警告する・定義ごと読まない）は記載していない/,
+      );
+      // No statement that V3 drops, rejects or does not create the agent.
+      assert.doesNotMatch(
+        `${f.title}${f.detail ?? ""}`,
+        /作成されていない|定義ごと読まれない|読み込まれない|無効になる/,
+      );
+    }
+    assert.ok(all.every((f) => f.severity === "sign"));
+    const benign = all.find((f) => !/toolsSettings/.test(f.title));
+    assert.match(benign?.title ?? "", /V3 での扱いは公式文書に記載なし/);
+    assert.deepEqual(
+      benign?.evidence.map((e) => e.value),
+      [
+        'front matter key "allowedTools"',
+        'front matter key "useLegacyMcpJson"',
+      ],
+    );
+  });
+
+  test("JSON toolsSettings is a sign of its own; JSON allowedTools stays info", () => {
+    withRepo(
+      {
+        "app.json": json({ agents: ["agents/bot.json"] }),
+        "agents/bot.json": json({ toolsSettings: { shell: {} } }),
+        ".kiro/agents/sub/b.json": json({ toolsSettings: {} }),
+        ".kiro/agents/top.json": json({
+          allowedTools: ["read"],
+          toolsSettings: { shell: { deniedCommands: ["rm"] } },
+        }),
+      },
+      (repo) => {
+        const fs = checkH2(repo);
+        const v2 = fs.filter((f) => /^v2形式/.test(f.title));
+        assert.deepEqual(
+          v2.map((f) => [f.severity, f.evidence.map((e) => e.value)]),
+          [
+            ["info", ['top-level key "allowedTools"']],
+            [
+              "sign",
+              [
+                'top-level key "toolsSettings"',
+                'top-level key "toolsSettings"',
+                'top-level key "toolsSettings"',
+              ],
+            ],
+          ],
+        );
+        const ts = v2[1] as Finding;
+        assert.doesNotMatch(v2[0]?.title ?? "", /toolsSettings/);
+        assert.match(
+          ts.title,
+          /deny ルールは permissions に写るまで V3 に届かない/,
+        );
+        assert.match(ts.detail ?? "", /CLI V3 では無視される/);
+        assert.match(ts.detail ?? "", /fail-open/);
+        // The upgrade scope is noted per definition, as for the other JSON patterns.
+        assert.match(
+          ts.evidence.find((e) => e.file === ".kiro/agents/sub/b.json")?.note ??
+            "",
+          /サブディレクトリは走査されない/,
+        );
+        assert.match(
+          ts.evidence.find((e) => e.file === "agents/bot.json")?.note ?? "",
+          /Crew app の定義/,
+        );
+      },
+    );
+  });
+
+  test("classification: toolsSettings makes the definition 手作業が要る; allowedTools alone keeps 自動変換可", () => {
+    withRepo(
+      {
+        ".kiro/agents/ts.json": json({ toolsSettings: {} }),
+        ".kiro/agents/at.json": json({ allowedTools: ["read"] }),
+        ".kiro/agents/ts.md": fm("name: ts\ntoolsSettings: {}"),
+        ".kiro/agents/at.md": fm("name: at\nallowedTools: [read]"),
+      },
+      (repo) => {
+        const all = checkH2(repo);
+        const cls = (p: string) => classifyAsset(p, all).classification;
+        assert.equal(cls(".kiro/agents/ts.json"), "manual");
+        assert.equal(cls(".kiro/agents/at.json"), "auto");
+        assert.equal(cls(".kiro/agents/ts.md"), "manual");
+        assert.equal(cls(".kiro/agents/at.md"), "manual");
       },
     );
   });

@@ -19,7 +19,7 @@
       {
         "id": "H2",
         "severity": "info",
-        "title": "v2形式のトップレベルキー（allowedTools / toolsSettings）あり — 自動変換で警告が出る可能性が高い",
+        "title": "v2形式のトップレベルキー（allowedTools）あり — 自動変換で警告が出る可能性が高い",
         "evidence": [
           {
             "file": "agents/watcher.json",
