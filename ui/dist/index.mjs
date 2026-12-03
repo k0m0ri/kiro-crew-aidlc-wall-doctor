@@ -8,7 +8,7 @@ var f = [
 		id: "dead-memo-cli",
 		measurement: {
 			generatedAt: "2026-12-03",
-			engineCommit: "d5605ac",
+			engineCommit: "eeac475",
 			targetCommit: "b59c49a"
 		},
 		tabLabel: "dead-memo-cli (demo)",
@@ -9816,7 +9816,7 @@ var f = [
 		id: "dead-link-cli",
 		measurement: {
 			generatedAt: "2026-12-03",
-			engineCommit: "d5605ac",
+			engineCommit: "eeac475",
 			targetCommit: "12b0933"
 		},
 		tabLabel: "dead-link-cli (revived)",
@@ -10476,7 +10476,7 @@ var f = [
 		id: "healthy-mini",
 		measurement: {
 			generatedAt: "2026-12-03",
-			engineCommit: "d5605ac",
+			engineCommit: "eeac475",
 			targetCommit: "588f92a"
 		},
 		tabLabel: "healthy-mini (fixture)",
