@@ -81,7 +81,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 
 実機で確認済み（Kiro Crew 0.13.0、2026-11-21）: 自動承認 0/39 で Bot を作成し、`dead-memo-cli` の読み取り専用の診断を完了し、その判定はダッシュボードの判定と一致しました。
 
-**Bot の見守りとチェックイン受け箱。** Bot は見守り登録簿（Crew ホスト上の `~/.wall-doctor/watch.json`）に対する週次のチェックインも行います。登録簿はダッシュボードが固定コマンド（Register for Bot watch、オプトアウト / オプトイン、Delete）で書き、Bot は読むだけです。見守り対象のプロジェクトごとに Bot は `npm run record-checkin` を実行し、プロジェクトを読み取り専用で評価して、チェックイン受け箱（`~/.wall-doctor/checkins/`）に 1 件の記録を書きます。このコマンドは Bot のスレッドで手で承認し、見守り対象 1 件につき 1 回の承認です。Bot に自動承認はありません。Bot の役割（charter）は読み取り専用です。対象を変更せず、治療をせず、結果をどこにも送りません。セットアップ手順では Heartbeat はオフ、スケジュールはなしのままで、スケジュールと役割の最終的な文面はオーナーの判断待ちです。治療はダッシュボードの Live session パネルからだけ、人間が承認した後に、コピーの中でだけ実行されます。ダッシュボードでは **Check for Bot results** が受け箱を一覧し（承認カード 1 枚）、記録をダッシュボードの台帳に加え、記録は **Bot check-ins** の下に表示されます。オプトアウトしたプロジェクトは見守りをオフにして登録簿に残ります。Delete は見守り登録も削除します。設計と制限: [docs/bot-watch-notes.md](./docs/bot-watch-notes.md)。
+**Bot の見守りとチェックイン受け箱。** Bot は見守り登録簿（Crew ホスト上の `~/.wall-doctor/watch.json`）に対する週次のチェックインも行います。登録簿はダッシュボードが固定コマンド（Register for Bot watch、オプトアウト / オプトイン、Delete）で書き、Bot は読むだけです。見守り対象のプロジェクトごとに Bot は `npm run record-checkin` を実行し、プロジェクトを読み取り専用で評価して、チェックイン受け箱（`~/.wall-doctor/checkins/`）に 1 件の記録を書きます。このコマンドは Bot のスレッドで手で承認し、見守り対象 1 件につき 1 回の承認です。Bot に自動承認はありません。Bot の役割（charter）は読み取り専用です。対象を変更せず、治療をせず、結果をどこにも送りません。セットアップ手順では Heartbeat はオフのままです。本番スケジュールの 7 日間隔への切り替えは 2026-11-29 に決定済みで、実機テスト（Issue #157）待ちです。治療はダッシュボードの Live session パネルからだけ、人間が承認した後に、コピーの中でだけ実行されます。ダッシュボードでは **Check for Bot results** が受け箱を一覧し（承認カード 1 枚）、記録をダッシュボードの台帳に加え、記録は **Bot check-ins** の下に表示されます。オプトアウトしたプロジェクトは見守りをオフにして登録簿に残ります。Delete は見守り登録も削除します。設計と制限: [docs/bot-watch-notes.md](./docs/bot-watch-notes.md)。
 
 実機で確認済み（2026-11-23）: Bot のチェックイン結果のダッシュボードへの取り込みと、プロジェクトの Bot 見守りへの登録。実機で未確認: エージェントの許可コマンドを直した後の、Delete の連鎖削除（クローン、チェックイン記録、見守り登録）の再テスト。
 
@@ -102,7 +102,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 
 全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、オフラインのスナップショット検証（`npm run verify:snapshot`: 絶対パスなし、生成データの整合、エンジンの鮮度）、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。PR では Claude Code による自動レビューも走ります。その指摘は手がかりとして扱い、対応する前に生差分と照合して確かめます。
 
-テスト（`npm test`）: 907 tests (905 pass, 2 skipped) at `e771b0c`。
+テスト（`npm test`）: 997 tests (995 pass, 2 skipped) at `9da8365`。
 
 `verify:snapshot` が確かめるのは内部の整合性（絶対パスなし、生成データの一致、エンジンの鮮度）で、再計測ではありません。第三者データセットは名前とコミットを伏せているため、再計測はメンテナの手元のコピーからしかできません。
 
