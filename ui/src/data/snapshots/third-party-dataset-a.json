@@ -1,8 +1,8 @@
 {
   "provenance": {
     "repository": "Third-party dataset A",
-    "measuredOn": "2026-11-29",
-    "engineCommit": "30d14c7530a5fc1e63168128d1d28e73fc68d28b",
+    "measuredOn": "2026-12-03",
+    "engineCommit": "d5605ac616218e68fbf70e0ffc4c09582e1de035",
     "targetCommit": "recorded commit (kept in the maintainer's local audit records)",
     "targetCommitDate": "2026-04-05",
     "method": "npm run diagnose / npm run evaluate -- --json (legacy 5-axis + adoption layer) on a checkout of main (read-only; the target was never modified)",
@@ -25,7 +25,7 @@
   },
   "evaluation": {
     "target": "<target>",
-    "timestamp": "2026-11-29T00:00:00.000Z",
+    "timestamp": "2026-12-03T00:00:00.000Z",
     "axes": [
       {
         "key": "conventions",
