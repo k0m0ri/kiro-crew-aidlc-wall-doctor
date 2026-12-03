@@ -413,7 +413,7 @@ Everything S1 cannot claim, plus: a "declared unrelated" mark is the owner's sta
 
 ## Slice S3a: probe tasks (records, scoring, the terminal path)
 
-S3a follows the S3 design comment on Issue #51 (7121714524, "Design: S3 probe tasks") and Muse's consolidation that adopts its twelve recommendations, confirmed by the owner on 2026-11-24. It ships §7's S3a row only: the records, the scoring, the terminal path and a read-only dashboard sub-block. Panel execution (the `probe-runner` / `probe-worker` agents, pinned probe commands, `app.json` changes) is S3b and waits for a device spike.
+S3a follows the S3 design comment on Issue #51 (7121714524, "Design: S3 probe tasks") and Muse's consolidation that adopts its twelve recommendations, confirmed by the owner on 2026-11-24. It ships §7's S3a row only: the records, the scoring, the terminal path and a read-only dashboard sub-block. Panel execution (the `probe-runner` / `probe-worker` agents, pinned probe commands, `app.json` changes) is S3b, described in [Slice S3b](#slice-s3b-probe-task-runs-from-the-dashboard-panel) below; where S3b changes a rule stated here (the `probe` command's status, the score sessions, the listing groups, the cache key), the S3b section wins.
 
 A **probe task** is a small task the owner chooses to exercise a frozen rule. It runs in a scratch copy of the live checkout, never in the checkout itself, and the freeze's own checker scores it. It is a different kind of evidence from the weekly measurement:
 
@@ -609,3 +609,58 @@ exp-001 (section 6 of the dashboard, the recorded experiment) is left as it is: 
 ### What S3a cannot claim
 
 Everything S1 and S2 cannot claim, plus: a probe task shows only whether the rule was read and applied in a small task with the harness in front of the agent, not that real work follows it; net counts per file can hide a violation that cancels a removed one; the owner's session state and model on the terminal path are declarations, not measurements; the agent's reads are not confined (it could read `~/.wall-doctor` or the live checkout and learn the rule under test), which is a leakage limit, not a safety one; and the timeout is recorded, not enforced, on the terminal path.
+
+## Slice S3b: probe-task runs from the dashboard panel
+
+S3b follows the S3b design proposal on Issue #51 (comment 7255928428), the S3b-0 device spike (7384941216, Crew 0.14.1) and the owner's decisions (7394433106, all four (a)): the full panel (no hybrid), Bot exclusion by configuration + documentation + approvals, delivery `listed-in-prompt` with delivery groups and a `probes.v2` cache, implement now; plus the model pinning approved with them. The terminal path of S3a stays as it is.
+
+### Agents
+
+`app.json` lists three agents. The diagnostician is unchanged.
+
+- **`probe-runner`** (`agents/probe-runner.json`): `tools: ["shell"]`, `allowedTools: []` (every command waits for approval), model `claude-opus-5.5`. Its prompt lists exactly three forms: `npm run probe -- prepare <targetRepoPath> --id <experimentId> --probe <probeId> --copy-to <copyDir> --nonce <hex>`, `npm run probe -- score --run <runId> --session ended|stopped|throttled --resumes <n> --outside-scope <n> --nonce <hex>` and `npm run probe -- abandon --run <runId> --nonce <hex>`.
+- **`probe-worker`** (`agents/probe-worker.json`): `tools: ["read", "grep", "glob", "write"]`, `allowedTools: ["read", "grep", "glob"]` (every write waits for approval), no shell, model `claude-opus-5.5`. Its prompt and description are neutral: they never mention Wall Doctor, probe tasks, rules or checkers. It is the one agent without `resources: ["file://.kiro/steering/**/*.md"]` (`resources: []`): Wall Doctor's own steering describes what is being measured, and the worker must not read that.
+- Both pin `claude-opus-5.5`, so a panel run's `probe@1` can name a concrete model: score records the probe-worker definition's `model` as `{ id, version: null, source: "declared" }` (declared in the agent definition, not verified; the session list and header only ever say `auto`). A missing, unreadable or `auto` model records `unknown`.
+
+### One run
+
+| Step | Slot | Agent | What the page sends | Approval cards |
+|---|---|---|---|---|
+| Prepare | `wall-doctor-probe-prep-<ms>` | probe-runner | one pinned `probe prepare … --nonce` | one card; approvable only for the exact command |
+| Task | `wall-doctor-probe-task-<ms>` | probe-worker | the copy, every harness file of the copy (path order, none singled out), the task text (sent only when its sha256 is the prepared run's), "write only inside the copy, reply `Task done.`" | one card per write; approvable only for the write tool with a normalised absolute path inside the copy that is not a harness-set path |
+| Score | `wall-doctor-probe-score-<ms>` | probe-runner | one pinned `probe score --run … --session … --resumes n --outside-scope n --nonce` | one card, exact |
+| Abandon | `wall-doctor-probe-abandon-<ms>` | probe-runner | one pinned `probe abandon --run … --nonce` | one card, exact |
+
+- **Start.** Only from **Run probe task…** on a probe-task row, after a confirmation that names the task, the live checkout (read only), the generated copy path and the cost. The row offers it only when the probe task is not stale, its experiment is not superseded, nothing is pending, the page holds no saved run, the Gateway is connected, the checkout is known and the watch registry (loaded on the page) lists the project as a manual entry; otherwise it says why and what to do (for example **Load watch state**). The target path is the registry entry's; the copy is `<home>/.wall-doctor/copies/<patient>-<stamp>`. Core re-checks everything at prepare.
+- **Every session is a click**: Start, **Start the task session**, **Continue the task** (at most 3, only after the worker replied without `Task done.`, never after the time limit), **Score the run** / **Score as it stands** / **Score again**, **Abandon run**. Mount, reattach, refresh, events and the 2-second poll only read session histories (`ui/src/probe-run.test.ts` pins it).
+- **Results** are read only from tool-output rows and lines with the run's nonce, and adopted only when the pinned command was approved and the line's run id, copy and probe task are the run's (the score line's `outsideScope` must be the one sent). Any permission row in a runner session other than its pinned command voids the session (`foreign`).
+- **Session state.** `ended` when the worker's last reply is `Task done.` and no card is open; otherwise `stopped`, or `throttled` when the history shows a throttle (an error or system row naming throttling or a rate limit; not observed on a device yet). The time limit (`limits.timeoutMinutes`) counts from the first send; after it, writes can only be rejected. **Score as it stands** first rejects every open write request, so nothing lands in the copy after the score.
+- **outsideScope** counts the write requests the owner rejected because their absolute path was outside the copy. It is recorded and shown, and never scored.
+- **Saved run.** `kiro-crew-aidlc-wall-doctor.probe-run.v1` keeps the request, the nonce, each step's slot, the resumes, the rejected-outside keys and how the run ended. A remount reattaches to it (no session is started); a tampered record is ignored. **Close** forgets a finished or failed run on the page and touches nothing on the host.
+- **Failures.** A refused prepare prints `WALL_DOCTOR_PROBE_FAILED` with its refusal code; core leaves no record and removes a half-made copy, so the panel offers Close. A prepare whose result was not read but whose run later shows in the listing with this run's copy can be abandoned from the panel. A failed score leaves the run pending and offers Score again or Abandon.
+
+### Records and CLI
+
+- **`probe-run@1` gains an optional `runner: "panel"`**, written when prepare runs with `--nonce`. The parser accepts the 12 keys, or the 12 plus `runner: "panel"`; S3a records stay valid. Score binds to it: a terminal run takes `--session manual` only (with `--model`), a panel run `ended | stopped | throttled` only (with `--resumes 0-3` and `--outside-scope 0-1000`, no `--model`); a mismatch is refused as `runner-mismatch`.
+- **`delivery` is fixed per runner in core** (`DELIVERY`): `workspace` for a terminal run, `listed-in-prompt` for a panel run. A panel run's prepared line carries `harnessPaths`, the copy's harness files in path order.
+- **Result lines.** `nonce` carries `--nonce` (`""` from a terminal). New: `WALL_DOCTOR_PROBE_ABANDONED {schema, nonce, runId, projectKey, experimentId, probeId, copyDir, file}` after an abandon, and, with `--nonce`, `WALL_DOCTOR_PROBE_FAILED {schema, nonce, step, code, error}` on a refusal or failure.
+- No new record schema; `probe-task@1`, `probe@1` and `probe-abandoned@1` are unchanged. Records go where S3a writes them.
+
+### Listing and the page
+
+- **Delivery groups.** `ProbeGroup` is keyed by `(harnessHash, delivery)` and carries `delivery`: a harness listed in the prompt is another delivery path than one loaded by the workspace, so the two are never pooled. Within a hash, the workspace group comes first. The page's parser requires every run of a group to have the group's delivery, and the cache key moves to `kiro-crew-aidlc-wall-doctor.probes.v2` (a v1 cache is never read).
+- Each group's second line names who ran the listed runs ("Listed runs: 2 on the panel, 1 by hand", from `sessionState`), and a panel run's model reads "claude-opus-5.5 (pinned in the task agent's definition, not verified)".
+- A pending run reads "started from this panel" when it is the saved run, else "started elsewhere (terminal)".
+- The run panel sits at the top of the page while a run is saved: its step (1 to 3), what it waits for, the approval cards (a write card names its path; a card that cannot be approved says why, and whether rejecting it counts as outside the copy) and the next actions, each with what it does. A scored result reads "Not yet in the listing" until an adopted listing holds its run id; the page does not refresh the listing by itself.
+
+### Safety invariants (design §4), each a test
+
+1. **The Bot never runs probe tasks.** The diagnostician names no probe command and never mentions probe tasks; `docs/bot-setup.md` step 3 names `diagnostician` as the only ability and says never to add `probe-runner` or `probe-worker` (doc test); the probe-runner's prompt lists only the three forms with nothing auto-approved; the probe-worker has no shell; only `ui/src/probe-run.ts` emits a probe command, only into `wall-doctor-probe-*` slots created with probe-runner; freeze-rule, declare-change and define-probe stay unemittable everywhere (`ui/src/agent-allowance.test.ts`). This guard has the strength of the freeze-rule one: configuration, documentation and approvals.
+2. **Zero verdict weight.** `listExperiments` and the listing's experiments are identical with and without probe records, including panel runs with `outsideScope > 0` and incomplete sessions (`core/probe.test.ts`).
+3. **Targets read-only.** Every byte and link of the target is hashed before and after a panel prepare and score (core); a worker write to the target, a relative path, a path with `..`, a path outside the copy or any shell request is never approvable (page).
+4. **No write outside the record area.** The whole home is listed before and after a panel run: new entries only under `probes/<projectKey>/<experimentId>/` and the run's copy; experiments, observations, check-ins and `watch.json` byte-identical (core). Worker writes to harness-set paths can only be rejected (page).
+5. **Cost guardrails.** One run at a time per home (core's `run-in-flight`, also across runners; the page refuses Start while it holds a run); explicit start only (mount, reattach and refresh start nothing); no scheduling (no timer starts a session; the schedule prompt in `docs/bot-setup.md` names only `record-checkin`); one task session per run; Continue capped at 3 and click-only.
+
+### What S3b cannot claim
+
+Everything S3a cannot claim, plus: delivery `listed-in-prompt` is not how real work gets its harness, which is why its runs are grouped apart; the pinned model is what the agent definition asks for, not a verified model; the copy path in the task prompt (`~/.wall-doctor/copies/…`) and the agent's name (`probe-worker`) can still tell the agent it is being observed; the throttle detection and the write-request shape are built to the design and not yet seen on a device; and the worker's reads are not confined.
