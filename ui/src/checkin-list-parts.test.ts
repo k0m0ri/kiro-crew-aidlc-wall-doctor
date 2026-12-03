@@ -538,6 +538,40 @@ test("one page lost mid-sequence: the check goes on, reports it incomplete with 
   assert.equal(b.getState().rules.length, 3);
 });
 
+test("page 0 lost: the check ends at once, adopts nothing, and the listing state records that it ran and failed", async () => {
+  const { h, b, stores } = panel();
+  // A complete check first, so there are a ledger, caches and a "Last check".
+  await check(b, h, DEVICE);
+  const before = b.getState();
+  assert.equal(before.ledger.length, 6);
+  assert.equal(before.rules.length, 3);
+  assert.equal(before.listing.error, undefined);
+
+  const runs = await check(b, h, DEVICE, { lose: [0] });
+  assert.equal(runs.length, 1, "no page follows a lost page 0");
+  const s = b.getState();
+  assert.equal(s.listing.active, false);
+  assert.equal(s.checkins.phase, "failed");
+  assert.equal(s.checkins.failure, "no-result");
+  assert.equal(
+    s.listing.error,
+    `Bot check-in listing: the check ran, but its first page gave no usable result, so nothing was adopted (${s.checkins.error}).`,
+  );
+  // Nothing adopted: ledger, caches and the last adopted listing are as they were.
+  assert.equal(s.lastListing, before.lastListing);
+  assert.equal(s.ledger, before.ledger);
+  assert.deepEqual(
+    [s.rules, s.experiments, s.probes],
+    [before.rules, before.experiments, before.probes],
+  );
+  assert.equal(stores.ledger.load().length, 6);
+  assert.equal(stores.rules.load().length, 3);
+
+  // The next check clears the error as it starts.
+  await b.checkForResults(APP);
+  assert.equal(b.getState().listing.error, undefined);
+});
+
 test("a page cut inside its row: its complete lines count, the rest are missing; the caches are not refreshed", async () => {
   const { h, b } = panel();
   const pages = checkinListPages(DEVICE.list(), NONCE);
