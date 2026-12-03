@@ -854,6 +854,45 @@ function findDeny(v: unknown, path: string, out: DenyHit[]): void {
   }
 }
 
+// Issue #171: H2 says the deny rules of a legacy toolsSettings do not reach V3
+// unless they are rewritten as permissions.rules with effect: deny. H5 still
+// counts them (they are written down, and H2 already carries the sign), but
+// each such hit says so in its evidence, and when every deny rule H5 found
+// sits in a legacy toolsSettings the title and detail say that none of them
+// reaches V3 as written.
+
+/** A deny hit inside the top-level toolsSettings of an agent definition. */
+const IN_TOOLS_SETTINGS = /^toolsSettings[.[]/;
+
+const H5_TOOLS_SETTINGS_NOTE_JSON =
+  "legacy toolsSettings の中（CLI V3 では無視される。permissions.rules の effect: deny に写るまで V3 に届かない）";
+const H5_TOOLS_SETTINGS_NOTE_MD =
+  "front matter の legacy toolsSettings の中（V3 に届く経路が公式文書に無い。permissions.rules の effect: deny に書き直す必要がある）";
+
+/** H5 detail for deny hits inside a legacy toolsSettings, mirroring H2's wording. */
+function h5ToolsSettingsDetail(
+  n: number,
+  total: number,
+  json: boolean,
+  md: boolean,
+): string {
+  const head =
+    n === total
+      ? `ここで数えた deny ルール ${n} 箇所はすべて legacy toolsSettings の中にある。`
+      : `ここで数えた deny ルール ${total} 箇所のうち ${n} 箇所は legacy toolsSettings の中にある。`;
+  const jsonPart = json
+    ? "JSON 定義の toolsSettings の deny ルールは、permissions.rules の effect: deny に写っていなければ V3 では効かず、警告なしに外れる（fail-open）。"
+    : "";
+  const mdPart = md
+    ? "Markdown の front matter の toolsSettings の deny ルールが V3 に届く経路は公式文書に無く、permissions.rules（effect: deny）に書き直す必要がある。"
+    : "";
+  const tail =
+    n === total
+      ? "書き直されるまで、V3 に届く deny ルールはこのリポジトリで見つかっていない。重大度は info のままとし、toolsSettings そのものは H2 が兆候として報告する。"
+      : "toolsSettings の中のものは、書き直されるまで V3 に届かない（H2 が兆候として報告する）。";
+  return `${TOOLS_SETTINGS_CARRIES}。${head}${jsonPart}${mdPart}${tail}`;
+}
+
 /** H5: deny rules defined anywhere in agent definitions / settings. */
 export function checkH5(repo: Repo): Finding[] {
   const meaning = CHECK_DEFINITIONS.H5.meaning;
@@ -863,13 +902,24 @@ export function checkH5(repo: Repo): Finding[] {
   const settings = parseAll(repo, jsonFiles(repo, SETTINGS_DIR)).filter(
     (p) => p.error === undefined,
   );
-  const parsed: { file: string; value: unknown; md: boolean }[] = [
+  const parsed: {
+    file: string;
+    value: unknown;
+    md: boolean;
+    agent: boolean;
+  }[] = [
     ...agents.map((d) => ({
       file: d.path,
       value: d.parse.value,
       md: d.format === "markdown",
+      agent: true,
     })),
-    ...settings.map((p) => ({ file: p.file, value: p.value, md: false })),
+    ...settings.map((p) => ({
+      file: p.file,
+      value: p.value,
+      md: false,
+      agent: false,
+    })),
   ];
   const crewNote = defs.some((d) => d.sources.includes("crew"))
     ? "Crew の deny 設定（Settings → Security）はリポジトリの外にあり、ここでは検査できない。"
@@ -893,23 +943,41 @@ export function checkH5(repo: Repo): Finding[] {
   }
   const skipped = notExamined(disc, "deny ルールの有無");
   const hits: Evidence[] = [];
+  let legacyJson = 0;
+  let legacyMd = 0;
   for (const p of parsed) {
     const found: DenyHit[] = [];
     findDeny(p.value, "", found);
     for (const h of found) {
-      if (!h.empty) hits.push({ file: p.file, value: h.path });
+      if (h.empty) continue;
+      if (p.agent && IN_TOOLS_SETTINGS.test(h.path)) {
+        if (p.md) legacyMd++;
+        else legacyJson++;
+        hits.push({
+          file: p.file,
+          value: h.path,
+          note: p.md ? H5_TOOLS_SETTINGS_NOTE_MD : H5_TOOLS_SETTINGS_NOTE_JSON,
+        });
+      } else hits.push({ file: p.file, value: h.path });
     }
   }
   if (hits.length > 0) {
+    const legacy = legacyJson + legacyMd;
+    const onlyLegacy = legacy === hits.length;
     return [
       {
         axis: AXIS,
         id: "H5",
         severity: "info",
-        title: `denyルールが定義されている（${hits.length} 箇所）`,
+        title: onlyLegacy
+          ? `denyルールが定義されている（${hits.length} 箇所）— ただしすべて legacy toolsSettings の中にあり、permissions.rules の effect: deny に書き直すまで V3 に届かない`
+          : `denyルールが定義されている（${hits.length} 箇所）`,
         meaning,
         evidence: [...hits, ...skipped],
-        detail,
+        detail:
+          legacy > 0
+            ? `${h5ToolsSettingsDetail(legacy, hits.length, legacyJson > 0, legacyMd > 0)}${detail}`
+            : detail,
       },
     ];
   }

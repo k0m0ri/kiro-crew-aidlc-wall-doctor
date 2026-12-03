@@ -11,7 +11,7 @@ Adoptable once the listed barriers are removed and confirmed.
 
 ## Provenance
 
-- Snapshot: measured 2026-12-03 · engine commit `d5605ac` · target: recorded commit (kept in the maintainer's local audit records)
+- Snapshot: measured 2026-12-03 · engine commit `eeac475` · target: recorded commit (kept in the maintainer's local audit records)
 - Dataset: `third-party-dataset-a` · 1 spec · Last commit: 2026-04-05 · Diagnosed read-only on 2026-12-03
 
 ## Why this verdict

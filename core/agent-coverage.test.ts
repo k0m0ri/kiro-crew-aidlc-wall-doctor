@@ -949,6 +949,162 @@ describe("H5 over every population", () => {
   });
 });
 
+describe("H5 deny rules inside a legacy toolsSettings (Issue #171)", () => {
+  const CAVEAT =
+    /すべて legacy toolsSettings の中にあり、permissions\.rules の effect: deny に書き直すまで V3 に届かない/;
+
+  test("JSON: deny rules only inside toolsSettings are counted, with the V3 caveat in title, evidence and detail", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({
+          toolsSettings: {
+            shell: { deniedCommands: ["rm -rf *"] },
+            fs_write: { deniedPaths: [".env"] },
+          },
+        }),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(checkH5(repo).length, 1);
+        assert.equal(f?.severity, "info");
+        assert.match(f?.title ?? "", /^denyルールが定義されている（2 箇所）/);
+        assert.match(f?.title ?? "", CAVEAT);
+        assert.deepEqual(
+          f?.evidence.map((e) => e.value),
+          [
+            "toolsSettings.shell.deniedCommands",
+            "toolsSettings.fs_write.deniedPaths",
+          ],
+        );
+        for (const e of f?.evidence ?? [])
+          assert.match(
+            e.note ?? "",
+            /legacy toolsSettings の中（CLI V3 では無視される。permissions\.rules の effect: deny に写るまで V3 に届かない）/,
+          );
+        const d = f?.detail ?? "";
+        assert.match(d, /「CLI V3 では無視される」CLI 2\.x のフィールド/);
+        assert.match(d, /deny ルール 2 箇所はすべて legacy toolsSettings の中/);
+        assert.match(
+          d,
+          /permissions\.rules の effect: deny に写っていなければ V3 では効かず、警告なしに外れる（fail-open）/,
+        );
+        assert.match(d, /H2 が兆候として報告する/);
+        assert.doesNotMatch(d, /Markdown の front matter の toolsSettings/);
+      },
+    );
+  });
+
+  test("Markdown: the caveat says there is no documented route to V3 and does not assert fail-open", () => {
+    withRepo(
+      {
+        ".kiro/agents/m.md": fm(
+          'toolsSettings:\n  shell:\n    deniedCommands: ["rm -rf *"]',
+        ),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(f?.severity, "info");
+        assert.match(f?.title ?? "", CAVEAT);
+        assert.match(
+          f?.evidence[0]?.note ?? "",
+          /front matter の legacy toolsSettings の中（V3 に届く経路が公式文書に無い/,
+        );
+        const d = f?.detail ?? "";
+        assert.match(
+          d,
+          /Markdown の front matter の toolsSettings の deny ルールが V3 に届く経路は公式文書に無く、permissions\.rules（effect: deny）に書き直す必要がある/,
+        );
+        assert.doesNotMatch(d, /fail-open/);
+      },
+    );
+  });
+
+  test("deny rules in permissions.rules are unaffected: same title, no note, no toolsSettings caveat", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({
+          permissions: {
+            rules: [
+              { capability: "shell", match: ["rm -rf *"], effect: "deny" },
+            ],
+          },
+        }),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(f?.severity, "info");
+        assert.equal(f?.title, "denyルールが定義されている（1 箇所）");
+        assert.deepEqual(f?.evidence, [
+          {
+            file: ".kiro/agents/a.json",
+            value: 'permissions.rules[0].effect = "deny"',
+          },
+        ]);
+        assert.doesNotMatch(f?.detail ?? "", /toolsSettings の中/);
+      },
+    );
+  });
+
+  test("mixed: permissions.rules plus toolsSettings keeps the plain title; only the toolsSettings hit carries the note", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({
+          toolsSettings: { shell: { deniedCommands: ["rm -rf *"] } },
+          permissions: { rules: [{ capability: "shell", effect: "deny" }] },
+        }),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(f?.severity, "info");
+        assert.equal(f?.title, "denyルールが定義されている（2 箇所）");
+        const ts = f?.evidence.find(
+          (e) => e.value === "toolsSettings.shell.deniedCommands",
+        );
+        const v3 = f?.evidence.find(
+          (e) => e.value === 'permissions.rules[0].effect = "deny"',
+        );
+        assert.match(ts?.note ?? "", /legacy toolsSettings の中/);
+        assert.equal(v3?.note, undefined);
+        assert.match(
+          f?.detail ?? "",
+          /deny ルール 2 箇所のうち 1 箇所は legacy toolsSettings の中/,
+        );
+      },
+    );
+  });
+
+  test("no deny rules at all still gives the existing no-deny sign", () => {
+    withRepo(
+      {
+        ".kiro/agents/a.json": json({
+          toolsSettings: { shell: { allowedCommands: ["ls"] } },
+        }),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(f?.severity, "sign");
+        assert.equal(f?.title, "denyルールがどこにも定義されていない");
+        assert.doesNotMatch(f?.detail ?? "", /toolsSettings の中/);
+      },
+    );
+  });
+
+  test("a toolsSettings key in a .kiro/settings JSON is not treated as an agent's legacy field", () => {
+    withRepo(
+      {
+        ".kiro/settings/x.json": json({
+          toolsSettings: { shell: { deniedCommands: ["rm -rf *"] } },
+        }),
+      },
+      (repo) => {
+        const [f] = checkH5(repo);
+        assert.equal(f?.title, "denyルールが定義されている（1 箇所）");
+        assert.equal(f?.evidence[0]?.note, undefined);
+      },
+    );
+  });
+});
+
 // ---------------------------------------------------------- inventory
 
 describe("inventory of the new populations", () => {
