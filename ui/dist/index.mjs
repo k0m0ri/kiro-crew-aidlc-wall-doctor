@@ -964,7 +964,7 @@ var f = [
 		id: "third-party-dataset-a",
 		measurement: {
 			generatedAt: "2026-12-03",
-			engineCommit: "d5605ac",
+			engineCommit: "eeac475",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset A",
@@ -3625,7 +3625,7 @@ var f = [
 		id: "third-party-dataset-b",
 		measurement: {
 			generatedAt: "2026-12-03",
-			engineCommit: "d5605ac",
+			engineCommit: "eeac475",
 			targetCommit: "recorded commit (kept in the maintainer's local audit records)"
 		},
 		tabLabel: "Third-party dataset B",
