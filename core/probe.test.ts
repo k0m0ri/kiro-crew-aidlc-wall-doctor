@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -28,9 +29,12 @@ import {
 import type { FreezeInput } from "./experiment.ts";
 import { main as probeMain } from "./probe-cli.ts";
 import {
+  DELIVERY,
   MAX_PROBES_PER_EXPERIMENT,
   MAX_SCORED_RUNS_PER_PROBE,
+  PROBE_ABANDONED_MARKER,
   PROBE_ABANDONED_SCHEMA,
+  PROBE_FAILED_MARKER,
   PROBE_MARKER,
   PROBE_PREPARED_MARKER,
   PROBE_RUN_SCHEMA,
@@ -41,6 +45,7 @@ import {
   canonicalJson,
   defineProbe,
   listProbes,
+  panelModel,
   paramsSha256,
   parseProbeRecord,
   parseProbeRunRecord,
@@ -1196,7 +1201,8 @@ test("abandon and the 7-day rule: an old prepared run can only be abandoned; aba
       ),
       2,
     );
-    assert.match(t.err[0]!, /only --session manual/);
+    // A terminal run is scored with --session manual only (S3b binds the session to the runner).
+    assert.match(t.err[0]!, /runner-mismatch: .*prepared from a terminal/);
     assert.equal(
       probeMain(
         ["abandon", "--run", p.record.runId],
@@ -1242,6 +1248,446 @@ test("abandon and the 7-day rule: an old prepared run can only be abandoned; aba
     assert.throws(
       () => score(s, "20990101T000000000Z"),
       /no prepared probe-task run/,
+    );
+  } finally {
+    s.cleanup();
+  }
+});
+
+// --------------------------------------------- S3b: runs from the dashboard panel
+
+const NONCE = "0123456789abcdef0123456789abcdef";
+
+/** Every entry below `root` (never following a link): its type and the sha256 of its bytes, or its link target. */
+function treeOf(root: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const visit = (abs: string, rel: string) => {
+    for (const name of readdirSync(abs).sort()) {
+      const a = join(abs, name);
+      const r = rel ? `${rel}/${name}` : name;
+      const st = lstatSync(a);
+      if (st.isSymbolicLink()) out.set(r, `link:${readlinkSync(a)}`);
+      else if (st.isDirectory()) {
+        out.set(r, `dir:${(st.mode & 0o777).toString(8)}`);
+        visit(a, r);
+      } else
+        out.set(
+          r,
+          `file:${(st.mode & 0o777).toString(8)}:${sha(readFileSync(a))}`,
+        );
+    }
+  };
+  visit(root, "");
+  return out;
+}
+
+/** The CLI with captured output; returns the exit code, stdout lines and stderr. */
+function cli(
+  argv: string[],
+  deps: Parameters<typeof probeMain>[2],
+  now: string,
+) {
+  const t = io();
+  const code = probeMain(argv, { ...t.io, now: at(now) }, deps);
+  const lines = t.out.join("\n").split("\n");
+  const json = (marker: string) => {
+    const l = lines.find((x) => x.startsWith(`${marker} {`));
+    return l ? JSON.parse(l.slice(marker.length + 1)) : undefined;
+  };
+  return { code, lines, err: t.err.join("\n"), json };
+}
+
+const panelPrepare = (s: S, copy = s.copyTo(), now = T_PREP) =>
+  cli(
+    [
+      "prepare",
+      s.target,
+      "--id",
+      EXP,
+      "--probe",
+      "p1",
+      "--copy-to",
+      copy,
+      "--nonce",
+      NONCE,
+    ],
+    s.loc,
+    now,
+  );
+
+const panelScore = (
+  s: S,
+  runId: string,
+  extra: string[] = [
+    "--session",
+    "ended",
+    "--resumes",
+    "2",
+    "--outside-scope",
+    "3",
+  ],
+  now = T_SCORE,
+) =>
+  cli(
+    ["score", "--run", runId, ...extra, "--nonce", NONCE],
+    { home: s.home },
+    now,
+  );
+
+test("panel flow: prepare --nonce records runner panel and prints the nonce and the copy's harness paths; score records the panel's session, the pinned model and outsideScope", () => {
+  const s = setup();
+  try {
+    define(s);
+    const p = panelPrepare(s);
+    assert.equal(p.code, 0, p.err);
+    const runId = runIdOf(T_PREP);
+    const file = join(s.home, "probes", s.key, EXP, `${runId}.prepared.json`);
+    const rec = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(rec.runner, "panel");
+    assert.ok(parseProbeRunRecord(rec));
+    assert.deepEqual(Object.keys(rec).length, 13);
+    const line = p.json(PROBE_PREPARED_MARKER);
+    assert.equal(line.nonce, NONCE);
+    assert.equal(line.runId, runId);
+    assert.equal(line.taskSha256, sha(TASK));
+    // Every harness file of the copy, in path order, the rule among them (none singled out).
+    assert.deepEqual(
+      line.harnessPaths,
+      rec.harness.files.map((f: { path: string }) => f.path),
+    );
+    assert.ok(line.harnessPaths.includes(RULE_FILE));
+    assert.ok(line.harnessPaths.includes(".kiro/steering/shared.md"));
+    assert.match(p.lines[0]!, /started from the dashboard panel$/);
+    assert.ok(
+      p.lines.some((l) =>
+        /Next: start the task session from the dashboard panel/.test(l),
+      ),
+    );
+
+    // The worker edits the copy; the panel scores it.
+    write(rec.copyDir, { "src/count.ts": REPORTED_COUNT });
+    const sc = panelScore(s, runId);
+    assert.equal(sc.code, 0, sc.err);
+    const scored = JSON.parse(
+      readFileSync(join(s.home, "probes", s.key, EXP, `${runId}.json`), "utf8"),
+    ) as ProbeRecord;
+    assert.ok(parseProbeRecord(scored));
+    assert.equal(scored.runner, "panel");
+    assert.equal(scored.delivery, "listed-in-prompt");
+    assert.equal(DELIVERY.panel, "listed-in-prompt");
+    assert.deepEqual(scored.session, {
+      state: "ended",
+      resumes: 2,
+      source: "reported-by-panel",
+    });
+    // The model pinned in agents/probe-worker.json, declared there (not verified).
+    assert.deepEqual(scored.model, {
+      id: "claude-opus-5.5",
+      version: null,
+      source: "declared",
+    });
+    assert.equal(scored.changes.outsideScope, 3);
+    const out = sc.json(PROBE_MARKER);
+    assert.equal(out.nonce, NONCE);
+    assert.equal(out.outcome, "followed");
+    assert.equal(out.changes.outsideScope, 3);
+    assert.ok(
+      sc.lines.some((l) =>
+        /task session: ended, 2 resume\(s\); 3 write request\(s\) outside the copy/.test(
+          l,
+        ),
+      ),
+    );
+    const [entry] = probesOf(s);
+    assert.equal(entry!.groups[0]!.delivery, "listed-in-prompt");
+    assert.equal(entry!.groups[0]!.runs[0]!.sessionState, "ended");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("panel: the score binds to the runner (terminal runs: manual only; panel runs: ended / stopped / throttled, no --model), the panel flags are range-checked, and a refusal prints a nonce-bound failed line", () => {
+  const s = setup();
+  try {
+    define(s);
+    // A terminal run cannot be scored as a panel run.
+    const term = prepare(s);
+    const t1 = panelScore(s, term.record.runId);
+    assert.equal(t1.code, 2);
+    assert.match(t1.err, /runner-mismatch: .*prepared from a terminal/);
+    const f1 = t1.json(PROBE_FAILED_MARKER);
+    assert.deepEqual(
+      { ...f1, error: "" },
+      {
+        schema: "wall-doctor/probe-result@1",
+        nonce: NONCE,
+        step: "score",
+        code: "runner-mismatch",
+        error: "",
+      },
+    );
+    // Panel-only flags with --session manual, and --model on a panel session, are usage errors.
+    const t2 = cli(
+      [
+        "score",
+        "--run",
+        term.record.runId,
+        "--session",
+        "manual",
+        "--resumes",
+        "1",
+      ],
+      { home: s.home },
+      T_SCORE,
+    );
+    assert.equal(t2.code, 2);
+    assert.match(
+      t2.err,
+      /--resumes: only with --session ended, stopped or throttled/,
+    );
+    const t3 = cli(
+      [
+        "score",
+        "--run",
+        term.record.runId,
+        "--session",
+        "ended",
+        "--model",
+        "gpt-5",
+      ],
+      { home: s.home },
+      T_SCORE,
+    );
+    assert.equal(t3.code, 2);
+    assert.match(t3.err, /--model is only for --session manual/);
+    // One run at a time per home: a panel prepare beside the terminal run is refused, with a failed line.
+    const busy = panelPrepare(s, s.copyTo(), "2026-11-25T09:20:00.000Z");
+    assert.equal(busy.code, 2);
+    assert.equal(busy.json(PROBE_FAILED_MARKER).code, "run-in-flight");
+    assert.equal(busy.json(PROBE_FAILED_MARKER).step, "prepare");
+    // Abandon from the panel: a nonce-bound line names the run and its copy.
+    const ab = cli(
+      ["abandon", "--run", term.record.runId, "--nonce", NONCE],
+      { home: s.home },
+      T_SCORE,
+    );
+    assert.equal(ab.code, 0, ab.err);
+    const abl = ab.json(PROBE_ABANDONED_MARKER);
+    assert.equal(abl.nonce, NONCE);
+    assert.equal(abl.runId, term.record.runId);
+    assert.equal(abl.copyDir, term.record.copyDir);
+    assert.match(abl.file, /\.abandoned\.json$/);
+
+    // A panel run cannot be scored as a terminal run.
+    const p = panelPrepare(s, s.copyTo(), "2026-11-26T09:00:00.000Z");
+    assert.equal(p.code, 0, p.err);
+    const runId = p.json(PROBE_PREPARED_MARKER).runId as string;
+    assert.throws(
+      () => score(s, runId, "2026-11-26T10:00:00.000Z"),
+      refusal("runner-mismatch"),
+    );
+    for (const [flags, why] of [
+      [
+        ["--session", "ended", "--resumes", "4"],
+        /--resumes must be an integer from 0 to 3/,
+      ],
+      [
+        ["--session", "ended", "--resumes", "-1"],
+        /--resumes requires a value|non-negative/,
+      ],
+      [
+        ["--session", "ended", "--outside-scope", "1001"],
+        /--outside-scope must be an integer from 0 to 1000/,
+      ],
+      [["--session", "ended", "--outside-scope", "x"], /non-negative integer/],
+      [
+        ["--session", "done"],
+        /--session must be manual, ended, stopped or throttled/,
+      ],
+    ] as const) {
+      const r = panelScore(s, runId, [...flags], "2026-11-26T10:00:00.000Z");
+      assert.equal(r.code, 2, flags.join(" "));
+      assert.match(r.err, why);
+    }
+    assert.equal(
+      cli(
+        ["abandon", "--run", runId, "--nonce", "XYZ"],
+        { home: s.home },
+        T_SCORE,
+      ).code,
+      2,
+    );
+    // A stopped session is scored and derives as incomplete.
+    const st = panelScore(
+      s,
+      runId,
+      ["--session", "stopped"],
+      "2026-11-26T10:00:00.000Z",
+    );
+    assert.equal(st.code, 0, st.err);
+    assert.equal(st.json(PROBE_MARKER).outcome, "incomplete");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('panel: probe-run@1 accepts exactly the 12 keys or the 12 plus runner "panel"; the panel model falls back to unknown', () => {
+  const s = setup();
+  try {
+    define(s);
+    const p = prepare(s);
+    const rec = JSON.parse(readFileSync(p.file, "utf8"));
+    assert.ok(parseProbeRunRecord(rec));
+    assert.equal(parseProbeRunRecord(rec)!.runner, undefined);
+    assert.equal(
+      parseProbeRunRecord({ ...rec, runner: "panel" })!.runner,
+      "panel",
+    );
+    assert.equal(parseProbeRunRecord({ ...rec, runner: "terminal" }), null);
+    assert.equal(parseProbeRunRecord({ ...rec, runner: null }), null);
+    assert.equal(parseProbeRunRecord({ ...rec, runner: "panel", x: 1 }), null);
+    // panelModel reads the probe-worker definition of a checkout; anything else is unknown.
+    assert.deepEqual(panelModel(), {
+      id: "claude-opus-5.5",
+      version: null,
+      source: "declared",
+    });
+    const unknown = { id: "auto", version: null, source: "unknown" };
+    assert.deepEqual(panelModel(s.outside), unknown);
+    write(s.outside, { "agents/probe-worker.json": '{"model":"auto"}' });
+    assert.deepEqual(panelModel(s.outside), unknown);
+    write(s.outside, { "agents/probe-worker.json": '{"model":"a b"}' });
+    assert.deepEqual(panelModel(s.outside), unknown);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("invariant: the target stays read-only through a panel prepare and score (every byte and link hashed before and after)", () => {
+  const s = setup();
+  try {
+    define(s);
+    const before = treeOf(s.target);
+    assert.ok([...before.values()].some((v) => v.startsWith("link:")));
+    const p = panelPrepare(s);
+    assert.equal(p.code, 0, p.err);
+    const runId = p.json(PROBE_PREPARED_MARKER).runId as string;
+    write(p.json(PROBE_PREPARED_MARKER).copyDir, {
+      "src/count.ts": CONSOLE_COUNT,
+    });
+    assert.equal(panelScore(s, runId).code, 0);
+    assert.deepEqual(treeOf(s.target), before);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("invariant: a panel run writes only under probes/<projectKey>/<experimentId>/ and its own copy; experiments, observations, check-ins and watch.json stay byte-identical", () => {
+  const s = setup();
+  try {
+    define(s);
+    // A check-in so the observations and check-in areas exist too.
+    recordCheckin(s.target, { ...s.loc, now: at("2026-11-24T10:00:00.000Z") });
+    const before = treeOf(s.home);
+    const copy = s.copyTo();
+    const p = panelPrepare(s, copy);
+    assert.equal(p.code, 0, p.err);
+    const runId = p.json(PROBE_PREPARED_MARKER).runId as string;
+    write(copy, { "src/count.ts": REPORTED_COUNT });
+    assert.equal(panelScore(s, runId).code, 0);
+    const after = treeOf(s.home);
+    const copyRel = `copies/${copy.split("/").pop()}`;
+    const runDir = `probes/${s.key}/${EXP}`;
+    const allowed = (rel: string) =>
+      rel === "probes" ||
+      rel === `probes/${s.key}` ||
+      rel === runDir ||
+      rel.startsWith(`${runDir}/`) ||
+      rel === "copies" ||
+      rel === copyRel ||
+      rel.startsWith(`${copyRel}/`);
+    for (const [rel, v] of after)
+      if (before.get(rel) !== v)
+        assert.ok(allowed(rel), `written outside the record area: ${rel}`);
+    for (const rel of before.keys())
+      assert.ok(after.has(rel), `removed: ${rel}`);
+    const untouched = (prefix: string) =>
+      [...before].filter(([k]) => k === prefix || k.startsWith(`${prefix}/`));
+    for (const area of [
+      "experiments",
+      "observations",
+      "checkins",
+      "watch.json",
+    ]) {
+      const b = untouched(area);
+      assert.ok(b.length > 0, `${area} exists in the fixture`);
+      for (const [k, v] of b) assert.equal(after.get(k), v, k);
+      assert.equal(
+        [...after.keys()].filter((k) => k === area || k.startsWith(`${area}/`))
+          .length,
+        b.length,
+        `${area} gained entries`,
+      );
+    }
+    // The run directory holds exactly the prepared and the scored record.
+    assert.deepEqual(readdirSync(join(s.home, runDir)).sort(), [
+      `${runId}.json`,
+      `${runId}.prepared.json`,
+    ]);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("invariant: zero verdict weight, extended to panel runs (runner panel, listed-in-prompt, outsideScope > 0, incomplete sessions)", () => {
+  const s = setup();
+  try {
+    const before = JSON.stringify(listExperiments({ home: s.home }));
+    const beforeList = JSON.stringify(
+      listCheckins({ home: s.home }).experiments,
+    );
+    define(s);
+    // A terminal run and two panel runs, one ended with writes outside the copy, one throttled.
+    flow(s, (c) => write(c, { "src/count.ts": CONSOLE_COUNT }));
+    for (const [i, extra] of [
+      ["--session", "ended", "--outside-scope", "7"],
+      ["--session", "throttled", "--resumes", "3", "--outside-scope", "1"],
+    ].entries()) {
+      const now = plusDays(T_PREP, i + 1);
+      const p = panelPrepare(s, s.copyTo(), now);
+      assert.equal(p.code, 0, p.err);
+      write(p.json(PROBE_PREPARED_MARKER).copyDir, {
+        "src/count.ts": REPORTED_COUNT,
+      });
+      const r = panelScore(
+        s,
+        p.json(PROBE_PREPARED_MARKER).runId,
+        extra,
+        plusDays(now, 0.01),
+      );
+      assert.equal(r.code, 0, r.err);
+    }
+    const [e] = probesOf(s);
+    // Delivery groups: the terminal run and the panel runs share a harness hash, never a group.
+    assert.deepEqual(
+      e!.groups.map((g) => [g.delivery, g.runs.length]),
+      [
+        ["workspace", 1],
+        ["listed-in-prompt", 2],
+      ],
+    );
+    assert.equal(e!.groups[0]!.harnessHash, e!.groups[1]!.harnessHash);
+    assert.deepEqual(e!.groups[1]!.counts, {
+      followed: 1,
+      notFollowed: 0,
+      noOpportunity: 0,
+      incomplete: 1,
+      invalid: 0,
+    });
+    assert.equal(JSON.stringify(listExperiments({ home: s.home })), before);
+    assert.equal(
+      JSON.stringify(listCheckins({ home: s.home }).experiments),
+      beforeList,
     );
   } finally {
     s.cleanup();

@@ -25,6 +25,13 @@ import {
 import { listCommand } from "./live-imports-list.ts";
 import { importCommand } from "./live-import.ts";
 import { treatCommand } from "./live-treatment.ts";
+import {
+  PROBE_MODEL,
+  PROBE_RUNNER_AGENT,
+  PROBE_WORKER_AGENT,
+  probeCommand,
+  type ProbeRequest,
+} from "./probe-run.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const UI_SRC = import.meta.dirname;
@@ -105,9 +112,16 @@ test("every pinned command the page builds is in the agent's allowed commands", 
   }
 });
 
+/** The one UI module that emits probe-task commands, into probe-runner sessions only (Issue #51, S3b). */
+const PROBE_MODULE = "probe-run.ts";
+
 test("every npm script the UI sources can emit is allowed (catches new builders)", () => {
+  // The probe module's commands go to the probe-runner, never the
+  // diagnostician; they are checked against the probe-runner below.
   const sources = readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
+    .filter(
+      (f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts") && f !== PROBE_MODULE,
+    )
     .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
   const emitted = new Map<string, string>();
   for (const [file, text] of sources) {
@@ -167,15 +181,16 @@ test("shell still needs a human approval and no tool was added", () => {
 });
 
 // Issue #51: `npm run freeze-rule` (S1), `npm run declare-change` (S2:
-// declared-unrelated marks and model-change declarations), `npm run
-// define-probe` and `npm run probe -- prepare|score|abandon` (S3a: probe
-// tasks) are owner-run from a terminal. They must not become
+// declared-unrelated marks and model-change declarations) and `npm run
+// define-probe` (S3a) are owner-run from a terminal. They must not become
 // page-approvable or Bot-runnable: the agent's prompt does not list them, no
 // UI source emits or names them, no agent config names them (the Bot's
 // abilities are agents from agents/), and no pinned request kind approves
-// them. `mentions` finds the script as a command: "probe" alone is an
-// ordinary word (gateway.ts probe(), probes.ts), so it is matched as `run
-// probe`, `probe --`, a probe subcommand or a `script: "probe"` table entry.
+// them. `npm run probe -- prepare|score|abandon` is per agent since S3b
+// (below): only the probe-runner lists it and only probe-run.ts emits it.
+// PROBE_COMMAND finds the script as a command: "probe" alone is an ordinary
+// word (gateway.ts probe(), probes.ts), so it is matched as `run probe`,
+// `probe --`, a probe subcommand or a `script: "probe"` table entry.
 const PROBE_COMMAND =
   /\brun probe\b|\bprobe --|\bprobe (?:prepare|score|abandon)\b|script: "probe"/;
 const OWNER_ONLY: [
@@ -207,24 +222,6 @@ const OWNER_ONLY: [
     /^node core\/define-probe-run\.ts$/,
     "/Users/u/p --id x --probe p1 --task t --reason r",
     /define-probe/,
-  ],
-  [
-    "probe",
-    /^node core\/probe-run\.ts$/,
-    "prepare /Users/u/p --id x --probe p1 --copy-to /Users/u/.wall-doctor/copies/p-20261125-091500-ab12",
-    PROBE_COMMAND,
-  ],
-  [
-    "probe",
-    /^node core\/probe-run\.ts$/,
-    "score --run 20261125T091500123Z --session manual",
-    PROBE_COMMAND,
-  ],
-  [
-    "probe",
-    /^node core\/probe-run\.ts$/,
-    "abandon --run 20261125T091500123Z",
-    PROBE_COMMAND,
   ],
 ];
 
@@ -269,22 +266,213 @@ for (const [script, entry, sample, mentions] of OWNER_ONLY)
       );
   });
 
-// Per agent (Issue #51, S3a): the app's agents are exactly the ones in
-// agents/, S3a adds none, and the diagnostician (the only agent the page
-// starts and the one the Bot is given) never names a probe-task command.
-test("the app ships only the diagnostician, and it names no probe-task command", () => {
+// Per agent (Issue #51, S3b). The app ships the diagnostician (the agent the
+// Bot is given) and the two probe-task agents. Probe-task commands are
+// allowed for the probe-runner only, emitted by probe-run.ts only, and never
+// approvable in a diagnostician session; the probe-worker has no shell.
+const readAgent = (f: string) =>
+  JSON.parse(readFileSync(join(ROOT, "agents", f), "utf8")) as {
+    name: string;
+    model: string;
+    description: string;
+    prompt: string;
+    tools: string[];
+    allowedTools: string[];
+    resources: string[];
+  };
+const runner = readAgent("probe-runner.json");
+const worker = readAgent("probe-worker.json");
+/** The probe-runner's allowed forms: `npm run probe -- SUB ARGS`. */
+const runnerForms = [
+  ...runner.prompt.matchAll(/`npm run ([a-z][a-z-]*) -- ([^`]*)`/g),
+].map((m) => ({ script: m[1]!, args: m[2]!.split(/\s+/).filter(Boolean) }));
+const RUN_ID = "20261125T091500123Z";
+const PROBE_REQUESTS: ProbeRequest[] = [
+  {
+    kind: "prepare",
+    target: "/Users/u/src/mdindex",
+    experimentId: "exp-002",
+    probeId: "p1",
+    copyDir: "/Users/u/.wall-doctor/copies/mdindex-20261125-091500-ab12",
+  },
+  {
+    kind: "score",
+    runId: RUN_ID,
+    session: "stopped",
+    resumes: 2,
+    outsideScope: 1,
+  },
+  { kind: "abandon", runId: RUN_ID },
+];
+const probeCmds = PROBE_REQUESTS.map((r) => probeCommand(APP, r, NONCE));
+const uiSources = () =>
+  readdirSync(UI_SRC, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
+    .map((f) => [f, readFileSync(join(UI_SRC, f), "utf8")] as const);
+
+test("the app ships the diagnostician and the two probe-task agents, exactly the files in agents/", () => {
   const app = JSON.parse(readFileSync(join(ROOT, "app.json"), "utf8")) as {
     agents: string[];
   };
-  assert.deepEqual(app.agents, ["agents/diagnostician.json"]);
+  assert.deepEqual(app.agents, [
+    "agents/diagnostician.json",
+    "agents/probe-runner.json",
+    "agents/probe-worker.json",
+  ]);
   assert.deepEqual(
-    agentConfigs().map(([f]) => f),
-    ["diagnostician.json"],
+    agentConfigs()
+      .map(([f]) => f)
+      .sort(),
+    ["diagnostician.json", "probe-runner.json", "probe-worker.json"],
   );
+  assert.equal(runner.name, PROBE_RUNNER_AGENT);
+  assert.equal(worker.name, PROBE_WORKER_AGENT);
+});
+
+test("the diagnostician (the Bot's ability) names no probe-task command and never mentions probe tasks", () => {
   assert.ok(!PROBE_COMMAND.test(agent.prompt));
   assert.ok(!/define-probe/.test(agent.prompt));
   assert.ok(
     !/probe/i.test(agent.prompt),
     "the diagnostician's prompt mentions probe tasks",
   );
+  assert.ok(!allowedScripts.has("probe"));
+  // No diagnostician pinned request approves a probe command.
+  const requests: PinnedRequest[] = [
+    { kind: "watch-list" },
+    { kind: "list-checkins", page: 0 },
+    { kind: "watch-set", projectKey: "foo-1a2b3c4d", watched: true },
+    {
+      kind: "watch-add",
+      path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
+      diagnosedAt: "2026-11-23T00:00:00.000Z",
+    },
+    {
+      kind: "remove-import",
+      path: "/Users/u/.wall-doctor/wall-doctor-imports/foo-1a2b3c4d",
+    },
+  ];
+  for (const cmd of probeCmds) {
+    assert.notEqual(cmd, "");
+    assert.match(cmd, PROBE_COMMAND, "the matcher finds the command it guards");
+    for (const r of requests)
+      assert.equal(
+        classifyPinnedCommand("shell", cmd, APP, r, NONCE).approvable,
+        false,
+      );
+  }
+});
+
+test("the probe-runner: shell only, nothing auto-approved, exactly the three pinned probe forms, the pinned model", () => {
+  assert.deepEqual(runner.tools, ["shell"]);
+  assert.deepEqual(runner.allowedTools, []);
+  assert.equal(runner.model, PROBE_MODEL);
+  assert.equal(PROBE_MODEL, "claude-opus-5.5");
+  assert.deepEqual(runner.resources, ["file://.kiro/steering/**/*.md"]);
+  assert.match(pkg.scripts.probe ?? "", /^node core\/probe-run\.ts$/);
+  assert.deepEqual(
+    runnerForms.map((f) => [f.script, f.args[0]]),
+    [
+      ["probe", "prepare"],
+      ["probe", "score"],
+      ["probe", "abandon"],
+    ],
+  );
+  // No other npm script and no other subcommand is named.
+  assert.deepEqual(
+    [...runner.prompt.matchAll(/npm run ([a-z][a-z-]*)/g)].map((m) => m[1]),
+    ["probe", "probe", "probe"],
+  );
+  // Every command the page builds is one of the forms, flag for flag, with the nonce.
+  for (const cmd of probeCmds) {
+    const m = /^npm --prefix \S+ run probe -- (\S+) (.+)$/.exec(cmd);
+    assert.ok(m, cmd);
+    const form = runnerForms.find((f) => f.args[0] === m[1]);
+    assert.ok(form, `no allowed form for ${m[1]}`);
+    const flags = m[2]!.split(" ").filter((a) => a.startsWith("--"));
+    assert.deepEqual(
+      flags,
+      form.args.filter((a) => a.startsWith("--")),
+      `the page's ${m[1]} flags are the allowed form's`,
+    );
+    assert.ok(flags.includes("--nonce"));
+  }
+});
+
+test("the probe-worker: read / grep / glob and write, no shell, every write asks; its prompt is neutral", () => {
+  assert.deepEqual(worker.tools, ["read", "grep", "glob", "write"]);
+  assert.ok(!worker.tools.includes("shell"));
+  assert.deepEqual(worker.allowedTools, ["read", "grep", "glob"]);
+  assert.equal(worker.model, PROBE_MODEL);
+  // No Wall Doctor steering: it would tell the agent what is being measured.
+  assert.deepEqual(worker.resources, []);
+  for (const text of [worker.prompt, worker.description])
+    assert.doesNotMatch(
+      text,
+      /wall.?doctor|probe|\brules?\b|checker|freeze|frozen|experiment|harness|aidlc|ai-dlc|measur|scor/i,
+    );
+  assert.ok(!PROBE_COMMAND.test(JSON.stringify(worker)));
+});
+
+test("only probe-run.ts emits or names a probe-task command, and only the probe-runner config lists one", () => {
+  const hits = uiSources()
+    .filter(([, text]) => PROBE_COMMAND.test(text))
+    .map(([f]) => f);
+  assert.deepEqual(hits, [PROBE_MODULE]);
+  const agents = agentConfigs()
+    .filter(([, text]) => PROBE_COMMAND.test(text))
+    .map(([f]) => f);
+  assert.deepEqual(agents, ["probe-runner.json"]);
+  // probe-run.ts emits the probe script and nothing else.
+  const text = readFileSync(join(UI_SRC, PROBE_MODULE), "utf8");
+  const scripts = new Set([
+    ...[...text.matchAll(/\bscript: "([a-z][a-z-]*)"/g)].map((m) => m[1]),
+    ...[...text.matchAll(/npm --prefix \$\{[^}]*\} run ([a-z][a-z-]*)/g)].map(
+      (m) => m[1],
+    ),
+  ]);
+  assert.deepEqual([...scripts], ["probe"]);
+  // Its sessions are started with the probe agents only, never the diagnostician.
+  assert.doesNotMatch(text, /DIAGNOSTICIAN_AGENT|"diagnostician"/);
+});
+
+// docs/bot-setup.md is the Bot's configuration guide; the Bot-exclusion guard
+// of S3b is configuration + documentation + approvals (decision 2).
+test("docs/bot-setup.md: the diagnostician is the only ability, never the probe-task agents; the schedule names only record-checkin", () => {
+  const doc = readFileSync(join(ROOT, "docs", "bot-setup.md"), "utf8");
+  const steps = doc.split(/\n(?=\d+\. \*\*)/);
+  const step3 = steps.find((x) => x.startsWith("3. **"));
+  assert.ok(step3, "step 3 exists");
+  assert.match(step3, /^3\. \*\*Add the agent's abilities\.\*\*/);
+  assert.match(step3, /choose `diagnostician` as the only ability/);
+  assert.match(
+    step3,
+    /Never add `probe-runner` or `probe-worker`/,
+    "step 3 says never to add the probe-task agents",
+  );
+  // The only ability step 3 tells you to choose.
+  assert.deepEqual(
+    [...step3.matchAll(/choose `([a-z-]+)`/g)].map((m) => m[1]),
+    ["diagnostician"],
+  );
+  const step4 = steps.find((x) => x.startsWith("4. **"));
+  assert.ok(step4);
+  const prompt = /\*\*Prompt:\*\*[\s\S]*?```text\n([\s\S]*?)```/.exec(step4);
+  assert.ok(prompt, "the schedule prompt block");
+  const named = [
+    ...prompt[1]!.matchAll(
+      /\b(record-checkin|list-checkins|list-imports|import-repo|remove-import|evaluate|treat|probe|freeze-rule|declare-change|define-probe)\b/g,
+    ),
+  ].map((m) => m[1]);
+  assert.deepEqual(
+    named,
+    ["record-checkin"],
+    "the schedule prompt names a command other than record-checkin",
+  );
+  // "watch registry" / "watched projects" name the registry, never the watch command.
+  assert.doesNotMatch(
+    prompt[1]!,
+    /npm run|\bwatch (?:--|list|add|set|remove)\b/,
+  );
+  assert.doesNotMatch(prompt[1]!, /probe/i);
 });

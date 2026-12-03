@@ -88,7 +88,23 @@ import {
   storageExperimentsStore,
   type ExperimentRow,
 } from "./experiments";
-import { probeBlocks, storageProbesStore, type ProbeBlock } from "./probes";
+import {
+  probeBlocks,
+  storageProbesStore,
+  type PanelRunRef,
+  type ProbeBlock,
+  type ProbeEntry,
+} from "./probes";
+import {
+  createProbeRun,
+  probeRunOffer,
+  probeRunView,
+  startConfirmation,
+  storageProbeRunStore,
+  type ProbeAction,
+  type ProbeRun,
+  type ProbeRunState,
+} from "./probe-run";
 import {
   afterRemoval,
   createBotWatch,
@@ -1388,6 +1404,57 @@ function useLiveTreatment(after?: { reattach(): void }): {
   return { live, state };
 }
 
+/**
+ * The panel's probe-task run (Issue 51, S3b). Creating it and mounting the
+ * page start nothing: reattach() only reads the saved run, and the poll and
+ * the events only read the current session's history. Every session start
+ * and every message is a button's onClick.
+ */
+function useProbeRun(): { run: ProbeRun; state: ProbeRunState } {
+  const api = useApiOrNull();
+  const [run] = useState(() =>
+    createProbeRun({
+      gateway: api ? createGateway(api) : null,
+      store: storageProbeRunStore(storageOrNull()),
+    }),
+  );
+  const state = useSyncExternalStore(run.subscribe, run.getState, run.getState);
+  const refresh = useCallback(() => {
+    void run.refresh();
+  }, [run]);
+  useEffect(() => {
+    run.reattach();
+    void run.refresh();
+  }, [run]);
+  useAppEvents("approval", refresh);
+  useAppEvents("slots", refresh);
+  const following =
+    state.phase === "preparing" ||
+    state.phase === "task" ||
+    state.phase === "scoring" ||
+    state.phase === "abandoning";
+  useEffect(() => {
+    if (!following) return;
+    const t = setInterval(refresh, 2000);
+    return () => clearInterval(t);
+  }, [following, refresh]);
+  return { run, state };
+}
+
+/** What the probe-task rows and the run panel need (Issue 51, S3b). */
+interface ProbeRunProps {
+  run: ProbeRun;
+  state: ProbeRunState;
+  bot: BotProps;
+  connected: boolean;
+  /** The imports area the last listing or import reported (where the home is read from). */
+  area: string | undefined;
+}
+
+/** The saved run as the probe-task rows name it ("started from this panel"). */
+const panelRunRef = (s: ProbeRunState): PanelRunRef | null =>
+  s.saved ? { runId: s.saved.runId, copyDir: s.saved.copyDir } : null;
+
 interface ImportProps {
   live: LiveImport;
   state: ImportState;
@@ -2414,10 +2481,13 @@ function RegisterOffer({
 function LiveHarnessObservation({
   rows,
   probes,
+  probeRun,
 }: {
   rows: ExperimentRow[];
   /** The "Probe tasks (not real work)" sub-block per experiment row key (Issue 51, S3a). */
   probes: Record<string, ProbeBlock>;
+  /** The panel's probe-task run (S3b), for each row's Run offer. */
+  probeRun?: ProbeRunProps;
 }) {
   const line = { margin: 0 } as const;
   return (
@@ -2492,9 +2562,19 @@ function LiveHarnessObservation({
             {r.confoundsNote && <Muted>{r.confoundsNote}</Muted>}
           </div>
           {r.ignored && <Muted>{r.ignored}</Muted>}
-          {probes[r.key] && <ProbeTasks block={probes[r.key]!} />}
+          {probes[r.key] && (
+            <ProbeTasks block={probes[r.key]!} probeRun={probeRun} />
+          )}
         </div>
       ))}
+      {/* "Load watch state" on a probe-task row (S3b): its one approval card, once per block. */}
+      {probeRun && Object.keys(probes).length > 0 && (
+        <PinnedRunCards
+          run={probeRun.bot.bot.runs.watch}
+          s={probeRun.bot.state.watchRun}
+          title="Bot watch state (read-only)"
+        />
+      )}
       <Muted>
         Measured at each weekly Bot check-in against the baseline taken when the
         rule was frozen; a trend with evidence, not proof of cause. A harness
@@ -2523,7 +2603,14 @@ function LiveHarnessObservation({
  * list, never inside a segment row. Counts only, with their numbers; no
  * rate, no chart. Every line is formatted from core's fields (probes.ts).
  */
-function ProbeTasks({ block }: { block: ProbeBlock }) {
+function ProbeTasks({
+  block,
+  probeRun,
+}: {
+  block: ProbeBlock;
+  /** The panel's probe-task run (S3b); without it the rows are read-only. */
+  probeRun?: ProbeRunProps;
+}) {
   const line = { margin: 0 } as const;
   return (
     <div
@@ -2562,10 +2649,309 @@ function ProbeTasks({ block }: { block: ProbeBlock }) {
             </p>
           )}
           {r.ignored && <Muted>{r.ignored}</Muted>}
+          {probeRun && <RunProbeControl entry={r.entry} p={probeRun} />}
         </div>
       ))}
       <Muted>{block.closing}</Muted>
     </div>
+  );
+}
+
+/**
+ * "Run probe task…" on one probe-task row (S3b): offered only when the
+ * probe task can run now; otherwise the reason and, where the page has one,
+ * the action that removes it. The confirmation names the task, the scratch
+ * copy and the cost; only its Start button starts a session.
+ */
+function RunProbeControl({
+  entry,
+  p,
+}: {
+  entry: ProbeEntry;
+  p: ProbeRunProps;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [stamp, setStamp] = useState(() => runStamp(new Date()));
+  const bw = p.bot.state;
+  const watch = bw.watch;
+  const reg = watch.loaded
+    ? (watch.registry?.projects.find(
+        (x) => x.projectKey === entry.projectKey,
+      ) ?? null)
+    : null;
+  const exp = bw.experiments.find(
+    (x) =>
+      x.projectKey === entry.projectKey &&
+      x.experimentId === entry.experimentId,
+  );
+  const home = deriveHome(p.area, p.bot.appDir);
+  const copy = reg
+    ? generatedCopyDir(reg.path, home, stamp)
+    : ({ ok: false, reason: "" } as const);
+  const offer = probeRunOffer(entry, {
+    connected: p.connected,
+    appDir: p.bot.appDir,
+    registry: watch.loaded
+      ? {
+          loaded: true,
+          entry: reg ? { source: reg.source, path: reg.path } : null,
+        }
+      : { loaded: false },
+    superseded: exp?.superseded != null,
+    copy: copy.ok
+      ? { ok: true, path: copy.path }
+      : { ok: false, reason: copy.reason },
+    saved: p.state.saved,
+  });
+  const watchBusy = isRunning(bw.watchRun);
+  if (!offer.ok)
+    return (
+      <div
+        data-testid="probe-task-run-offer"
+        style={{
+          display: "flex",
+          gap: 8,
+          alignItems: "center",
+          flexWrap: "wrap",
+          marginTop: 4,
+        }}
+      >
+        <Muted style={{ margin: 0 }}>Run probe task: {offer.reason}</Muted>
+        {offer.fix === "load-watch" && (
+          <Btn
+            onClick={() => void p.bot.bot.loadWatch(p.bot.appDir)}
+            disabled={!p.connected || !p.bot.appDir || watchBusy}
+          >
+            Load watch state
+          </Btn>
+        )}
+      </div>
+    );
+  if (!asking)
+    return (
+      <div data-testid="probe-task-run-offer" style={{ marginTop: 4 }}>
+        <Btn
+          onClick={() => {
+            setStamp(runStamp(new Date()));
+            setAsking(true);
+          }}
+        >
+          Run probe task…
+        </Btn>{" "}
+        <Muted style={{ display: "inline", margin: 0 }}>
+          Runs this probe task from the panel in a scratch copy; you confirm
+          first.
+        </Muted>
+      </div>
+    );
+  return (
+    <Panel style={{ padding: 14, marginTop: 6 }}>
+      <div
+        role="group"
+        aria-label={`Confirm probe task run of ${entry.probeId}`}
+      >
+        {startConfirmation(entry, offer.target, offer.copyDir).map((l) => (
+          <p
+            key={l}
+            style={{ margin: "0 0 6px", fontSize: 13, lineHeight: 1.5 }}
+          >
+            {l}
+          </p>
+        ))}
+        <div
+          style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}
+        >
+          <Btn
+            onClick={() => {
+              setAsking(false);
+              void p.run.start({
+                appDir: p.bot.appDir,
+                target: offer.target,
+                copyDir: offer.copyDir,
+                entry,
+              });
+            }}
+            disabled={p.state.busy}
+          >
+            Start: prepare the copy
+          </Btn>
+          <Btn onClick={() => setAsking(false)}>Cancel</Btn>
+        </div>
+        <Muted>
+          Start begins step 1 of 3: the prepare command, which still waits for
+          your approval in the run panel at the top of the page.
+        </Muted>
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * The probe task run panel (S3b), at the top of the page while the panel
+ * holds a run: which of the three steps it is on, what it waits for, the
+ * approval cards of the current session and the next actions, each with
+ * what it does.
+ */
+function ProbeRunPanel({ p }: { p: ProbeRunProps }) {
+  const s = p.state;
+  const probes = p.bot.state.probes;
+  const listed = new Set(
+    probes.flatMap((e) => e.groups.flatMap((g) => g.runs.map((r) => r.runId))),
+  );
+  const mine = s.saved
+    ? probes.find(
+        (e) =>
+          e.projectKey === s.saved!.projectKey &&
+          e.experimentId === s.saved!.experimentId &&
+          e.probeId === s.saved!.probeId,
+      )
+    : undefined;
+  const v = probeRunView(s, {
+    now: new Date(),
+    listedRunIds: listed,
+    foundPending: mine?.pending ?? null,
+  });
+  if (!v) return null;
+  const act = (a: ProbeAction) => {
+    if (a.id === "start-task") void p.run.startTask();
+    else if (a.id === "continue") void p.run.continueTask();
+    else if (a.id === "score") void p.run.score();
+    else if (a.id === "abandon") void p.run.abandon();
+    else if (a.id === "abandon-found" && mine?.pending)
+      void p.run.abandon({ runId: mine.pending.runId });
+    else if (a.id === "close") p.run.close();
+  };
+  return (
+    <Panel style={{ marginBottom: 16 }}>
+      <div data-testid="probe-run-panel">
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <Pill tone={v.pill.tone}>{v.pill.label}</Pill>
+          <Label>{v.title}</Label>
+        </div>
+        <p style={{ margin: "6px 0", fontSize: 13, fontWeight: 600 }}>
+          {v.step}
+        </p>
+        {v.lines.map((l) => (
+          <p
+            key={l}
+            style={{ margin: "0 0 4px", fontSize: 13, lineHeight: 1.5 }}
+          >
+            {l}
+          </p>
+        ))}
+        {v.waiting && <Muted>{v.waiting}</Muted>}
+        {s.cards.map((c) => (
+          <Panel
+            key={c.key}
+            style={{
+              padding: 14,
+              marginTop: 10,
+              borderColor: TONES.yellow.border,
+            }}
+          >
+            <Pill tone="yellow">{v.cardsLabel}: waiting for approval</Pill>
+            {c.path ? (
+              <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+                Write to{" "}
+                <code
+                  style={{
+                    fontFamily: MONO,
+                    fontSize: 12,
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {c.path}
+                </code>
+              </p>
+            ) : (
+              <code
+                style={{
+                  display: "block",
+                  marginTop: 8,
+                  fontFamily: MONO,
+                  fontSize: 12,
+                  wordBreak: "break-all",
+                }}
+              >
+                {c.approval.input || c.approval.title || "(no input shown)"}
+              </code>
+            )}
+            {!c.approval.decidable ? (
+              <Note tone="yellow">
+                This approval carries no delivery id this page can decide with.
+                Decide it in the Crew chat.
+              </Note>
+            ) : (
+              !c.approvable && (
+                <Note tone="red">
+                  Approve is not offered here: {c.reason}.
+                  {c.outside
+                    ? " Rejecting it is counted as a write outside the copy (recorded, not scored)."
+                    : ""}
+                </Note>
+              )
+            )}
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <Btn
+                onClick={() => void p.run.approve(c.key)}
+                disabled={
+                  s.deciding !== undefined ||
+                  !c.approvable ||
+                  !c.approval.decidable
+                }
+              >
+                Approve
+              </Btn>
+              <Btn
+                onClick={() => void p.run.reject(c.key)}
+                disabled={s.deciding !== undefined || !c.approval.decidable}
+              >
+                Reject
+              </Btn>
+            </div>
+          </Panel>
+        ))}
+        {v.error && <Note tone="red">{v.error}</Note>}
+        {v.actions.length > 0 && (
+          <div style={{ display: "grid", gap: 6, marginTop: 10 }}>
+            {v.actions.map((a) => (
+              <div
+                key={a.id}
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <Btn onClick={() => act(a)} disabled={a.disabled !== undefined}>
+                  {a.primary ? <strong>{a.label}</strong> : a.label}
+                </Btn>
+                <span style={{ fontSize: 12.5, color: MUTED }}>
+                  {a.disabled ? `${a.disabled} ` : ""}
+                  {a.hint}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {s.saved && Object.values(s.saved.slots).length > 0 && (
+          <Muted style={{ fontFamily: MONO, fontSize: 12 }}>
+            Sessions: {Object.values(s.saved.slots).join(", ")}
+            {s.stats
+              ? ` · last read: ${s.stats.rows} rows, ${s.stats.permissionRows} approval rows (${s.stats.pendingRows} open)`
+              : ""}
+          </Muted>
+        )}
+      </div>
+    </Panel>
   );
 }
 
@@ -2579,6 +2965,7 @@ function CheckinHistory({
   rules,
   live,
   probes,
+  probeRun,
   currentId,
   onSelect,
 }: {
@@ -2588,6 +2975,8 @@ function CheckinHistory({
   live: ExperimentRow[] | null;
   /** The probe-task sub-blocks of the project's experiments (Issue 51, S3a). */
   probes: Record<string, ProbeBlock>;
+  /** The panel's probe-task run (S3b). */
+  probeRun?: ProbeRunProps;
   currentId?: string;
   onSelect: (id: string) => void;
 }) {
@@ -2604,7 +2993,11 @@ function CheckinHistory({
         </p>
       )}
       {live ? (
-        <LiveHarnessObservation rows={live} probes={probes} />
+        <LiveHarnessObservation
+          rows={live}
+          probes={probes}
+          probeRun={probeRun}
+        />
       ) : (
         <Muted testId="harness-observation-none" style={{ margin: "0 0 8px" }}>
           {NO_FREEZE_LINE}
@@ -4417,6 +4810,7 @@ function CheckinView({
   rules,
   live,
   probes,
+  probeRun,
   lt,
   onSelect,
 }: {
@@ -4425,6 +4819,8 @@ function CheckinView({
   rules?: RulesObservation;
   live: ExperimentRow[] | null;
   probes: Record<string, ProbeBlock>;
+  /** The panel's probe-task run (S3b): the Run offer on each probe-task row. */
+  probeRun?: ProbeRunProps;
   lt: LiveProps;
   onSelect: (id: string) => void;
 }) {
@@ -4448,6 +4844,7 @@ function CheckinView({
         rules={rules}
         live={live}
         probes={probes}
+        probeRun={probeRun}
         currentId={entry.id}
         onSelect={onSelect}
       />
@@ -4553,6 +4950,15 @@ export default function WallDoctor() {
     appDir: botAppDir(lt.state, draft.load(), checkout),
     live: lt.state,
   };
+  // The probe-task run (Issue 51, S3b): reattached from its saved record on
+  // mount; every session it starts is a click in its panel or a probe row.
+  const pr = useProbeRun();
+  const probeRun: ProbeRunProps = {
+    ...pr,
+    bot,
+    connected: lt.state.connection === "connected",
+    area: imp.pickerState.list?.area ?? imp.state.imported?.area,
+  };
   // A Delete whose result line was adopted: drop the project from the import
   // list and, when the live entry is that project, its recorded import entry.
   // (Its check-in entries left the ledger when the line was adopted.)
@@ -4649,6 +5055,7 @@ export default function WallDoctor() {
           bp={bot}
           connected={lt.state.connection === "connected"}
         />
+        <ProbeRunPanel p={probeRun} />
         {/* A Delete started on the recorded import view drops that view when
             its result lands (the page falls back to a built-in dataset), so
             its outcome is confirmed here, where no Bot watch and Delete
@@ -4683,7 +5090,9 @@ export default function WallDoctor() {
               bw.state.probes,
               bw.state.experiments,
               sel.entry.projectKey,
+              panelRunRef(pr.state),
             )}
+            probeRun={probeRun}
             lt={lt}
             onSelect={setId}
           />

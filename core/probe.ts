@@ -10,8 +10,9 @@
  * confounds or its thresholds (deriveExperiment does not read anything
  * here), and the listing carries it in its own top-level `probes` array.
  *
- * Records (all owner-run from a terminal; never on the page, in an agent
- * config or a Bot command):
+ * Records (define-probe is owner-run from a terminal only; prepare, score
+ * and abandon also run as pinned commands from the dashboard panel, S3b,
+ * under the probe-runner agent, never the diagnostician or the Bot):
  *
  *   experiments/<projectKey>/<experimentId>.probes/<probeId>.json
  *                                   wall-doctor/probe-task@1  (npm run define-probe)
@@ -23,9 +24,12 @@
  *                                   wall-doctor/probe-abandoned@1 (npm run probe -- abandon)
  *   copies/<patient>-<YYYYMMDD-HHMMSS>-<4 hex>/   the scratch copy, kept after scoring
  *
- * Between prepare and score the owner does the task by hand, in any Kiro
- * session whose workspace is the copy (delivery "workspace"). S3a ships no
- * automation for that step.
+ * Between prepare and score the task is done in the copy. A terminal run
+ * (S3a): the owner does it by hand in any Kiro session whose workspace is
+ * the copy (delivery "workspace"). A panel run (S3b, prepare --nonce, the
+ * record carries runner "panel"): the panel starts a probe-worker session
+ * whose prompt lists the copy and its harness files (delivery
+ * "listed-in-prompt") and the owner approves each write it asks for.
  *
  * Safety follows core/experiment.ts and core/wall-doctor-home.ts: the
  * target is only read (located through describeProject, its harness through
@@ -97,6 +101,7 @@ import {
   ensureHome,
   exists,
   isIsoTimestamp,
+  oneLine,
   readCapped,
   verifyPrivateDir,
   wallDoctorHome,
@@ -217,11 +222,37 @@ export interface ProbeRunRecord {
   pre: { perFile: FileCount[]; complete: boolean; omitted: number };
   /** Every copied file with the sha256 of its bytes, sorted by path. */
   files: { count: number; entries: { path: string; sha256: string }[] };
+  /**
+   * Who started the run (S3b): "panel" when prepare ran with --nonce (a
+   * pinned command from the dashboard panel). Absent for a terminal run, so
+   * every S3a record stays valid. Score binds to it: a terminal run is
+   * scored with --session manual only, a panel run with ended / stopped /
+   * throttled only.
+   */
+  runner?: "panel";
 }
 
 export type SessionState = "manual" | "ended" | "stopped" | "throttled";
 export type Runner = "terminal" | "panel";
 export type Delivery = "workspace" | "listed-in-prompt";
+/** How a panel task session ended (score --session on a panel run). */
+export type PanelSessionState = Exclude<SessionState, "manual">;
+
+/**
+ * How the harness reaches the agent, fixed in core per runner (never passed
+ * by the page). A terminal run is done in a Kiro session opened on the copy
+ * (the workspace loads its steering). A panel session cannot be given a
+ * working directory (S3b-0 spike, Crew 0.14.1), so the panel lists the
+ * copy's harness files in the task prompt instead.
+ */
+export const DELIVERY: Record<Runner, Delivery> = {
+  terminal: "workspace",
+  panel: "listed-in-prompt",
+};
+/** The most worker write requests outside the copy a panel run records. */
+export const MAX_OUTSIDE_SCOPE = 1000;
+/** The agent definition whose pinned model a panel run records (the task session's agent). */
+export const PANEL_WORKER_AGENT_FILE = "agents/probe-worker.json";
 
 export interface ProbeFileCounts {
   path: string;
@@ -325,6 +356,8 @@ export type HarnessMatch = "freeze" | `segment-${number}` | "unseen";
 
 export interface ProbeGroup {
   harnessHash: string;
+  /** Runs with another delivery are another group (S3b): never pooled, like harness hashes. */
+  delivery: Delivery;
   matches: HarnessMatch;
   counts: {
     followed: number;
@@ -353,7 +386,7 @@ export interface ProbeEntry {
   reusedFrom: string[];
   /** The unscored prepared run, if any. */
   pending: { runId: string; preparedAt: string; copyDir: string } | null;
-  /** One group per harness hash (the copy's at prepare), never pooled. */
+  /** One group per harness hash (the copy's at prepare) and delivery, never pooled. */
   groups: ProbeGroup[];
   /** Record files left out: symlinked, oversized, not strictly valid, or over a cap. */
   ignored: number;
@@ -596,11 +629,18 @@ const isCopyDir = (v: unknown): v is string =>
   basename(dirname(v)) === COPIES_AREA_NAME &&
   COPY_NAME.test(basename(v));
 
-/** A prepared run rebuilt from its fields, or null unless it matches wall-doctor/probe-run@1 exactly. */
+/**
+ * A prepared run rebuilt from its fields, or null unless it matches
+ * wall-doctor/probe-run@1 exactly: the 12 keys, or the 12 plus `runner:
+ * "panel"` (S3b, the pattern #138 used for `harness`).
+ */
 export function parseProbeRunRecord(v: unknown): ProbeRunRecord | null {
   if (
     !isObj(v) ||
-    !sameKeys(v, RUN_KEYS) ||
+    !(
+      sameKeys(v, RUN_KEYS) ||
+      (sameKeys(v, [...RUN_KEYS, "runner"]) && v.runner === "panel")
+    ) ||
     v.schema !== PROBE_RUN_SCHEMA ||
     typeof v.runId !== "string" ||
     !RUN_ID.test(v.runId) ||
@@ -669,8 +709,12 @@ export function parseProbeRunRecord(v: unknown): ProbeRunRecord | null {
     checker: { id: PATTERN_COUNT_ID, version: c.version },
     pre: { perFile, complete: p.complete, omitted: p.omitted },
     files: { count: entries.length, entries },
+    ...(v.runner === "panel" ? { runner: "panel" as const } : {}),
   };
 }
+
+/** Who started a prepared run. */
+export const runnerOf = (r: ProbeRunRecord): Runner => r.runner ?? "terminal";
 
 const PROBE_KEYS = [
   "schema",
@@ -1530,6 +1574,8 @@ export interface PrepareInput {
   experimentId: string;
   probeId: string;
   copyTo: string;
+  /** "panel" for a pinned command from the dashboard panel (prepare --nonce); default "terminal". */
+  runner?: Runner;
 }
 
 export interface Prepared {
@@ -1538,6 +1584,10 @@ export interface Prepared {
   /** The copy's harness hash equals the freeze's. */
   harnessMatches: boolean;
 }
+
+/** The copy's harness files, in path order: what a listed-in-prompt task prompt lists, without singling out the rule. */
+export const harnessPathsOf = (r: ProbeRunRecord): string[] =>
+  r.harness.files.map((f) => f.path);
 
 /**
  * Prepare one probe-task run (`npm run probe -- prepare`, owner-run from a
@@ -1559,6 +1609,8 @@ export function prepareProbe(
     throw bad(`--id is not an experiment id: ${input.experimentId}`);
   if (!PROBE_ID.test(input.probeId))
     throw bad(`--probe is not a probe id: ${input.probeId}`);
+  if (input.runner !== undefined && !Object.hasOwn(DELIVERY, input.runner))
+    throw bad(`not a runner: ${String(input.runner)}`);
   const { info, home } = locateManual(targetInput, opts);
   const { projectDir, freeze } = requireFreeze(
     home,
@@ -1771,6 +1823,7 @@ export function prepareProbe(
         omitted: run.unmeasured.length + run.omitted,
       },
       files: { count: listing.files.length, entries: listing.files },
+      ...(input.runner === "panel" ? { runner: "panel" as const } : {}),
     };
     if (!parseProbeRunRecord(record))
       throw new Error("the prepared record does not match its schema");
@@ -1816,10 +1869,22 @@ export function prepareProbe(
 
 export interface ScoreInput {
   runId: string;
-  /** S3a: "manual" only (the terminal path). */
+  /**
+   * "manual" for a terminal run; "ended", "stopped" or "throttled" for a
+   * panel run (how the panel's task session ended). The prepared record's
+   * runner decides which are allowed.
+   */
   session: SessionState;
-  /** A declared model, or null for "unknown" (recorded as "auto"). */
+  /**
+   * A declared model, or null for "unknown" (recorded as "auto"). Terminal
+   * runs only: a panel run records the model pinned in the probe-worker
+   * agent definition.
+   */
   model: { id: string; version: string | null } | null;
+  /** Panel runs only: how often the owner clicked Continue (0-3; default 0). */
+  resumes?: number;
+  /** Panel runs only: worker write requests rejected for being outside the copy (default 0). */
+  outsideScope?: number;
 }
 
 export interface Scored {
@@ -1846,6 +1911,98 @@ function modelOf(m: ScoreInput["model"]): ModelDeclaration {
       `--model-version is not a plain version: ${m.version}`,
     );
   return { id: m.id, version: m.version, source: "declared" };
+}
+
+/**
+ * The model a panel run records: the one pinned in the probe-worker agent
+ * definition of this checkout (`"model"`), declared there and not verified
+ * (the session list and header only ever say "auto", S3b-0 spike). A
+ * missing, unreadable or "auto" model records "unknown".
+ */
+export function panelModel(checkoutDir: string = CHECKOUT): ModelDeclaration {
+  const unknown: ModelDeclaration = {
+    id: "auto",
+    version: null,
+    source: "unknown",
+  };
+  try {
+    const r = readCapped(
+      join(checkoutDir, ...PANEL_WORKER_AGENT_FILE.split("/")),
+      64 * 1024,
+    );
+    if (!r.ok) return unknown;
+    const v = JSON.parse(r.text) as unknown;
+    const m = isObj(v) ? v.model : undefined;
+    return typeof m === "string" && m !== "auto" && DECLARED.test(m)
+      ? { id: m, version: null, source: "declared" }
+      : unknown;
+  } catch {
+    return unknown;
+  }
+}
+
+const PANEL_STATES = new Set<string>(["ended", "stopped", "throttled"]);
+
+/** The session, model and change counts a score records for its run's runner, or a refusal. */
+function sessionFor(
+  run: ProbeRunRecord,
+  input: ScoreInput,
+  checkoutDir: string | undefined,
+): {
+  runner: Runner;
+  session: ProbeRecord["session"];
+  model: ModelDeclaration;
+  outsideScope: number;
+} {
+  const runner = runnerOf(run);
+  if (runner === "terminal") {
+    if (input.session !== "manual")
+      throw new ProbeRefusal(
+        "runner-mismatch",
+        `the run ${run.runId} was prepared from a terminal; score it with --session manual (ended / stopped / throttled are for runs started on the dashboard panel)`,
+      );
+    if (input.resumes !== undefined || input.outsideScope !== undefined)
+      throw new ProbeRefusal(
+        "runner-mismatch",
+        "--resumes and --outside-scope are for runs started on the dashboard panel",
+      );
+    return {
+      runner,
+      session: { state: "manual", resumes: 0, source: "declared-by-owner" },
+      model: modelOf(input.model),
+      outsideScope: 0,
+    };
+  }
+  if (!PANEL_STATES.has(input.session))
+    throw new ProbeRefusal(
+      "runner-mismatch",
+      `the run ${run.runId} was started on the dashboard panel; it is scored from the panel with --session ended, stopped or throttled`,
+    );
+  if (input.model !== null)
+    throw new ProbeRefusal(
+      "runner-mismatch",
+      `--model is for terminal runs; a panel run records the model pinned in ${PANEL_WORKER_AGENT_FILE}`,
+    );
+  const resumes = input.resumes ?? 0;
+  const outsideScope = input.outsideScope ?? 0;
+  if (!inRange(resumes, 0, MAX_RESUMES))
+    throw new WatchInputError(
+      `--resumes must be an integer from 0 to ${MAX_RESUMES}`,
+    );
+  if (!inRange(outsideScope, 0, MAX_OUTSIDE_SCOPE))
+    throw new WatchInputError(
+      `--outside-scope must be an integer from 0 to ${MAX_OUTSIDE_SCOPE}`,
+    );
+  return {
+    runner,
+    session: {
+      state: input.session,
+      resumes,
+      source: "reported-by-panel",
+    },
+    model: panelModel(checkoutDir),
+    outsideScope,
+  };
 }
 
 /** The copy directory of a run, verified: a private real directory directly in the copies area. */
@@ -1876,11 +2033,10 @@ function verifiedCopy(homeReal: string, copyDir: string): string {
  * (measurements only; the outcome is derived when listed). The copy is kept.
  */
 export function scoreProbe(input: ScoreInput, opts: ProbeOptions = {}): Scored {
-  if (input.session !== "manual")
+  if (!STATES.has(input.session))
     throw new WatchInputError(
-      "only --session manual is available: the terminal path (the panel path, with ended / stopped / throttled, is S3b)",
+      `--session must be manual (a terminal run) or ended, stopped or throttled (a panel run): ${String(input.session)}`,
     );
-  const model = modelOf(input.model);
   const home = opts.home ?? wallDoctorHome();
   if (!exists(home))
     throw new WatchInputError(`no prepared probe-task run ${input.runId}`);
@@ -1890,6 +2046,11 @@ export function scoreProbe(input: ScoreInput, opts: ProbeOptions = {}): Scored {
     throw new WatchInputError(`the run ${run.runId} is already scored`);
   if (rf.abandoned)
     throw new WatchInputError(`the run ${run.runId} was abandoned`);
+  const { runner, session, model, outsideScope } = sessionFor(
+    run,
+    input,
+    opts.checkoutDir,
+  );
   const now = (opts.now ?? (() => new Date()))();
   if (now.getTime() - Date.parse(run.preparedAt) > PREPARED_MAX_AGE_MS)
     throw new ProbeRefusal(
@@ -1990,16 +2151,16 @@ export function scoreProbe(input: ScoreInput, opts: ProbeOptions = {}): Scored {
       harness: { hash: run.harness.hash },
       harnessAtScore: { hash: harnessAtScore.hash },
       checker: { id: PATTERN_COUNT_ID, version },
-      runner: "terminal",
-      delivery: "workspace",
-      session: { state: "manual", resumes: 0, source: "declared-by-owner" },
+      runner,
+      delivery: DELIVERY[runner],
+      session,
       model,
       changes: {
         added,
         changed,
         deleted,
         linksAdded: listing.links,
-        outsideScope: 0,
+        outsideScope,
       },
       files: perFile,
       complete: omitted === 0,
@@ -2085,6 +2246,12 @@ const matchRank = (m: HarnessMatch) =>
     : m === "unseen"
       ? Number.MAX_SAFE_INTEGER
       : Number(m.slice(8));
+
+/** Group order within one harness hash: the workspace delivery first. */
+const DELIVERY_RANK: Record<Delivery, number> = {
+  workspace: 0,
+  "listed-in-prompt": 1,
+};
 
 const COUNT_KEY: Record<Outcome, keyof ProbeGroup["counts"]> = {
   followed: "followed",
@@ -2241,10 +2408,14 @@ export function listProbes(opts: {
       const groups = new Map<string, ProbeGroup>();
       for (const r of runs.slice(0, MAX_SCORED_RUNS_PER_PROBE)) {
         const s = scoreProbeRun(r, p);
-        let g = groups.get(r.harness.hash);
+        // One group per (harness hash, delivery): a harness listed in the
+        // prompt is another delivery path than one loaded by the workspace.
+        const gk = `${r.harness.hash}\0${r.delivery}`;
+        let g = groups.get(gk);
         if (!g) {
           g = {
             harnessHash: r.harness.hash,
+            delivery: r.delivery,
             matches: harnessMatchOf(r.harness.hash, freeze.harness.hash, x),
             counts: {
               followed: 0,
@@ -2255,7 +2426,7 @@ export function listProbes(opts: {
             },
             runs: [],
           };
-          groups.set(r.harness.hash, g);
+          groups.set(gk, g);
         }
         g.counts[COUNT_KEY[s.outcome]]++;
         if (g.runs.length < MAX_RUNS_LISTED_PER_GROUP)
@@ -2303,9 +2474,11 @@ export function listProbes(opts: {
         groups: [...groups.values()].sort((a, b) =>
           matchRank(a.matches) !== matchRank(b.matches)
             ? matchRank(a.matches) - matchRank(b.matches)
-            : a.harnessHash < b.harnessHash
-              ? -1
-              : 1,
+            : a.harnessHash !== b.harnessHash
+              ? a.harnessHash < b.harnessHash
+                ? -1
+                : 1
+              : DELIVERY_RANK[a.delivery] - DELIVERY_RANK[b.delivery],
         ),
         ignored: own.get(p.probeId)! + shared + over,
       });
@@ -2316,13 +2489,23 @@ export function listProbes(opts: {
 
 // ------------------------------------------------------------ result lines
 
-const line = (marker: string, body: Record<string, unknown>) =>
-  `${marker} ${JSON.stringify({ schema: PROBE_RESULT_SCHEMA, nonce: "", ...body })}`;
+/** The marker of an abandoned run's line and of a failed prepare / score / abandon (S3b, printed for the panel). */
+export const PROBE_ABANDONED_MARKER = "WALL_DOCTOR_PROBE_ABANDONED";
+export const PROBE_FAILED_MARKER = "WALL_DOCTOR_PROBE_FAILED";
 
-/** `WALL_DOCTOR_PROBE_PREPARED {json}` on a single line. */
-export function probePreparedLine(p: Prepared): string {
+// `nonce` carries the value of --nonce ("" from a terminal, so its output stays as it was).
+const line = (marker: string, nonce: string, body: Record<string, unknown>) =>
+  `${marker} ${JSON.stringify({ schema: PROBE_RESULT_SCHEMA, nonce, ...body })}`;
+
+/**
+ * `WALL_DOCTOR_PROBE_PREPARED {json}` on a single line. A panel run's line
+ * also carries `harnessPaths`, the copy's harness files in path order, so the
+ * task prompt can list them all (delivery listed-in-prompt) without singling
+ * out the rule.
+ */
+export function probePreparedLine(p: Prepared, nonce = ""): string {
   const r = p.record;
-  return line(PROBE_PREPARED_MARKER, {
+  return line(PROBE_PREPARED_MARKER, nonce, {
     runId: r.runId,
     projectKey: r.projectKey,
     experimentId: r.experimentId,
@@ -2332,13 +2515,42 @@ export function probePreparedLine(p: Prepared): string {
     harnessHash: r.harness.hash,
     harnessMatches: p.harnessMatches,
     file: p.file,
+    ...(runnerOf(r) === "panel" ? { harnessPaths: harnessPathsOf(r) } : {}),
+  });
+}
+
+/** `WALL_DOCTOR_PROBE_ABANDONED {json}` on a single line. */
+export function probeAbandonedLine(
+  a: { record: ProbeAbandonedRecord; file: string; copyDir: string },
+  nonce = "",
+): string {
+  return line(PROBE_ABANDONED_MARKER, nonce, {
+    runId: a.record.runId,
+    projectKey: a.record.projectKey,
+    experimentId: a.record.experimentId,
+    probeId: a.record.probeId,
+    copyDir: a.copyDir,
+    file: a.file,
+  });
+}
+
+/** `WALL_DOCTOR_PROBE_FAILED {json}` on a single line: the step, the refusal code ("" for none) and the message. */
+export function probeFailedLine(
+  step: "prepare" | "score" | "abandon",
+  e: unknown,
+  nonce = "",
+): string {
+  return line(PROBE_FAILED_MARKER, nonce, {
+    step,
+    code: e instanceof ProbeRefusal ? e.code : "",
+    error: oneLine(msg(e)),
   });
 }
 
 /** `WALL_DOCTOR_PROBE {json}` on a single line (the outcome derived as the listing derives it). */
-export function probeLine(s: Scored): string {
+export function probeLine(s: Scored, nonce = ""): string {
   const r = s.record;
-  return line(PROBE_MARKER, {
+  return line(PROBE_MARKER, nonce, {
     runId: r.runId,
     projectKey: r.projectKey,
     experimentId: r.experimentId,

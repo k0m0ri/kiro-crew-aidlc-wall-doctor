@@ -84,6 +84,8 @@ const groupOf = (runs: ProbeRun[], o: Partial<ProbeGroup> = {}): ProbeGroup => {
   for (const r of runs) counts[key[r.outcome]]++;
   return {
     harnessHash: HASH,
+    // A group holds one delivery (S3b): its runs'.
+    delivery: runs[0]?.delivery ?? "workspace",
     matches: "freeze",
     counts,
     runs: [...runs].sort((a, b) => (a.runId < b.runId ? 1 : -1)),
@@ -236,6 +238,30 @@ test("parseProbe accepts what the fixtures build and rejects any stray key or in
       }),
     ),
   );
+  // S3b: one group per (harness hash, delivery). The same hash with the other
+  // delivery is another group; a run never sits in a group of another delivery.
+  const listed = groupOf([
+    runOf({
+      at: "2026-11-29T09:00:00.000Z",
+      delivery: "listed-in-prompt",
+      sessionState: "ended",
+    }),
+  ]);
+  assert.equal(listed.delivery, "listed-in-prompt");
+  assert.ok(parseProbe(entry({ groups: [g, listed] })));
+  assert.equal(
+    parseProbe(entry({ groups: [g, listed, { ...listed }] })),
+    null,
+    "two groups with the same hash and delivery",
+  );
+  assert.equal(
+    parseProbe(entry({ groups: [{ ...listed, delivery: "workspace" }] })),
+    null,
+    "a listed-in-prompt run in a workspace group",
+  );
+  const noDelivery: Partial<ProbeGroup> = { ...g };
+  delete noDelivery.delivery;
+  assert.equal(parseProbe(entry({ groups: [noDelivery as ProbeGroup] })), null);
   // Task text bounds and characters (line feeds allowed).
   assert.equal(
     parseProbe(entry({ task: { text: "short", sha256: "a".repeat(64) } })),
@@ -403,11 +429,11 @@ test("core's listing parses on the page unchanged: a scored run, a pending one, 
     );
     assert.match(
       g[1]!,
-      /checker output-via-report v1\. Model: claude-opus-5\.5 \(declared, not verified\)\. Harness delivered through the workspace\.$/,
+      /checker output-via-report v1\. Model: claude-opus-5\.5 \(declared, not verified\)\. Harness delivered through the workspace\. Listed runs: 1 by hand\.$/,
     );
     assert.match(
       b.rows[1]!.notes[0]!,
-      /^A run prepared on 2026-11-25 is waiting to be scored \(copy: .*mdindex-20261125-120000-cd34\)\.$/,
+      /^A run prepared on 2026-11-25 is waiting to be scored \(copy: .*mdindex-20261125-120000-cd34\)\. It was started elsewhere \(terminal\): score or abandon it there\./,
     );
     assert.equal(
       b.rows[1]!.none,
@@ -429,7 +455,7 @@ test("wording: the design's example group reads as counts with their numbers", (
   );
   assert.equal(
     how,
-    "Counts are net per file in a scratch copy, scored by checker output-via-report v1. Model: auto (concrete model not recorded). Harness delivered through the workspace.",
+    "Counts are net per file in a scratch copy, scored by checker output-via-report v1. Model: auto (concrete model not recorded). Harness delivered through the workspace. Listed runs: 1 on the panel, 3 by hand.",
   );
   const noOpp = groupOf([
     runOf({
@@ -531,12 +557,23 @@ function allText(): string[] {
       }),
       runOf({
         at: "2026-11-25T14:00:00.000Z",
-        delivery: "listed-in-prompt",
         model: {
           id: "claude-opus-5.5",
           version: "2026-11",
           source: "declared",
         },
+      }),
+    ],
+    { harnessHash: H2, matches: "segment-2" },
+  );
+  // A panel run (S3b): listed in the prompt, its model pinned in the worker's definition.
+  const panel = groupOf(
+    [
+      runOf({
+        at: "2026-11-25T15:00:00.000Z",
+        delivery: "listed-in-prompt",
+        sessionState: "ended",
+        model: { id: "claude-opus-5.5", version: null, source: "declared" },
       }),
     ],
     { harnessHash: H2, matches: "segment-2" },
@@ -553,6 +590,7 @@ function allText(): string[] {
       groups: [
         designGroup(),
         many,
+        panel,
         groupOf([runOf({ at: "2026-11-25T09:00:00.000Z" })], {
           harnessHash: H3,
           matches: "unseen",
@@ -562,9 +600,18 @@ function allText(): string[] {
     }),
     entry({ probeId: "p2", ignored: 1 }),
   ];
-  const blocks = probeBlocks(entries, [e], KEY);
+  const blocks = [
+    ...Object.values(probeBlocks(entries, [e], KEY)),
+    // The same pending run, started from this panel (S3b).
+    ...Object.values(
+      probeBlocks(entries, [e], KEY, {
+        runId: "20261126T090000000Z",
+        copyDir: COPY,
+      }),
+    ),
+  ];
   const out: string[] = [];
-  for (const b of Object.values(blocks)) {
+  for (const b of blocks) {
     out.push(b.title, b.closing);
     for (const r of b.rows) {
       out.push(
@@ -605,7 +652,20 @@ test("wording pins: never the bare word for a probe task, no rate or percentage,
   assert.match(all, /^Stale: /m);
   assert.match(
     all,
-    /Harness files listed in the task prompt, not loaded through the workspace\./,
+    /Harness files listed in the task prompt, not loaded through the workspace; kept apart from workspace runs\./,
+  );
+  assert.match(
+    all,
+    /claude-opus-5\.5 \(pinned in the task agent's definition, not verified\)/,
+  );
+  assert.match(all, /Listed runs: 1 on the panel\./);
+  assert.match(
+    all,
+    /It was started from this panel: follow it in the probe task run panel at the top of the page\./,
+  );
+  assert.match(
+    all,
+    /It was started elsewhere \(terminal\): score or abandon it there\./,
   );
   assert.match(all, /claude-opus-5\.5 2026-11 \(declared, not verified\)/);
   assert.match(all, /9 existing violations were removed in the listed runs\./);
@@ -753,8 +813,8 @@ test("the sub-block sits inside the Harness observation (live) block after the c
 
 // ------------------------------------------------------------------ cache
 
-test("the cache: v1 under its own key, re-validated on load, malformed is empty", () => {
-  assert.equal(PROBES_STORE_KEY, "kiro-crew-aidlc-wall-doctor.probes.v1");
+test("the cache: v2 under its own key (groups keyed by harness hash and delivery), re-validated on load, malformed is empty", () => {
+  assert.equal(PROBES_STORE_KEY, "kiro-crew-aidlc-wall-doctor.probes.v2");
   const mem = new Map<string, string>();
   const storage = {
     getItem: (k: string) => mem.get(k) ?? null,
@@ -769,9 +829,13 @@ test("the cache: v1 under its own key, re-validated on load, malformed is empty"
   s.clear();
   assert.deepEqual(s.load(), []);
   assert.deepEqual(parseProbesCache("{"), []);
-  assert.deepEqual(parseProbesCache(JSON.stringify({ v: 2, probes: [e] })), []);
+  assert.deepEqual(parseProbesCache(JSON.stringify({ v: 2, probes: [e] })), [
+    e,
+  ]);
+  // A v1 cache (groups without a delivery) is never read.
+  assert.deepEqual(parseProbesCache(JSON.stringify({ v: 1, probes: [e] })), []);
   assert.deepEqual(
-    parseProbesCache(JSON.stringify({ v: 1, probes: [{ ...e, x: 1 }] })),
+    parseProbesCache(JSON.stringify({ v: 2, probes: [{ ...e, x: 1 }] })),
     [],
   );
   const m = memoryProbesStore();

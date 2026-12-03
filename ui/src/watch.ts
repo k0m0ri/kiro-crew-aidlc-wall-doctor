@@ -143,8 +143,22 @@ export function classifyPinnedCommand(
   request: PinnedRequest,
   nonce: string,
 ): { approvable: boolean; reason: string } {
+  return classifyExactNpm(tool, command, appDir, pinnedArgs(request, nonce));
+}
+
+/**
+ * The matcher behind every pinned command: approvable only for `[cd APP &&]
+ * npm [--prefix APP] run SCRIPT -- ARGS` with exactly `want`'s script and
+ * arguments and the configured checkout (at least one of the two directories
+ * given). `want` null (the request is not valid) is never approvable.
+ */
+export function classifyExactNpm(
+  tool: string,
+  command: string,
+  appDir: string,
+  want: { script: string; args: string[] } | null,
+): { approvable: boolean; reason: string } {
   const no = (reason: string) => ({ approvable: false, reason });
-  const want = pinnedArgs(request, nonce);
   if (!want) return no("The requested command is not valid");
   if (!SHELL_TOOLS.has(tool.trim().toLowerCase()))
     return no(`Tool "${tool}" is not the ${want.script} command`);

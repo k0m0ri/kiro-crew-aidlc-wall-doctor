@@ -6,7 +6,11 @@
   "author": "k0m0ri",
   "license": "MIT",
   "tags": ["aidlc", "diagnosis", "steering", "kiroween"],
-  "agents": ["agents/diagnostician.json"],
+  "agents": [
+    "agents/diagnostician.json",
+    "agents/probe-runner.json",
+    "agents/probe-worker.json"
+  ],
   "skills": ["skills/diagnosis"],
   "ui": {
     "entry": "dist/index.mjs",
