@@ -270,7 +270,7 @@ Every page-side command (`list-checkins`, `watch list`, `watch set`, `watch add`
 
 ### Bot-side approval (owner decision, 2026-11-23)
 
-The Bot's `npm run record-checkin -- <target>` is approved manually in the Bot thread at each weekly check-in, one approval per watched project. The Bot has no auto-approvals. Page-side commands each show one approval card on the dashboard, as above.
+A check-in the owner starts in the Bot thread has each `npm run record-checkin -- <target>` approved by hand, one approval per watched project. The weekly scheduled check-in runs under the owner-created schedule, whose Approval is Auto-approve, so it records without per-command approval (changed after the device check of 2026-12-05, Issue #157; see [Bot setup](bot-setup.md) step 4). The Bot's own auto-approvals stay off (0/39). Page-side commands each show one approval card on the dashboard, as above.
 
 ### Check-in freshness (Issue #157)
 
@@ -392,5 +392,5 @@ The observation, one per project in the listing's `rules` field (never the manif
 ## Still open
 
 - **Owner decision 3:** responsibilities scope (all three, or a subset). There is no per-project `responsibilities` field; a subset would come as `watch@2`.
-- **Bot charter:** the Bot's Goal text in `docs/bot-setup.md` (and its heartbeat and schedules) waits for decision 3. The agent's allowed commands are no longer open ([Issue #118](#agent-allowed-commands-issue-118)). (Decision 2, the approval cost, is settled: one page-side card per command, and manual Bot-thread approval of `record-checkin`, above.)
+- **Bot charter:** the responsibilities wording of the Bot's Goal text in `docs/bot-setup.md` waits for decision 3. The Bot's heartbeat and schedule are no longer open: Heartbeat stays off, and the only scheduled trigger is one owner-created 7-day interval schedule with Auto-approve, verified to complete unattended on a device on 2026-12-05 ([Bot setup](bot-setup.md) step 4). The Bot's own auto-approvals stay off. The agent's allowed commands are no longer open ([Issue #118](#agent-allowed-commands-issue-118)). (Decision 2, the approval cost, is settled: one page-side card per command, manual Bot-thread approval of `record-checkin` for check-ins started in the thread, and Auto-approve for the scheduled run, above.)
 - **Device tests:** the Bot reads `watch.json`; a worker runs `record-checkin` and the file lands; the page lists and adopts it; whether Bot worker slots are visible to the app token; whether every page of the listing comes through the history read, one page per run (Issue #160); the page-side watch and delete runs on a real Gateway.
