@@ -102,7 +102,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 
 全 PR で CI が走ります: lint、format チェック、typecheck（UI と core）、テスト、build、オフラインのスナップショット検証（`npm run verify:snapshot`: 絶対パスなし、生成データの整合、エンジンの鮮度）、コミット済み `ui/dist` と新規ビルドの照合、ワークフローに対する zizmor。GitHub Actions はコミット SHA で固定しています。PR では Claude Code による自動レビューも走ります。その指摘は手がかりとして扱い、対応する前に生差分と照合して確かめます。
 
-テスト（`npm test`）: 997 tests (995 pass, 2 skipped) at `9da8365`。
+テスト（`npm test`）: 1028 tests (1026 pass, 2 skipped) at `381ba3d`。
 
 `verify:snapshot` が確かめるのは内部の整合性（絶対パスなし、生成データの一致、エンジンの鮮度）で、再計測ではありません。第三者データセットは名前とコミットを伏せているため、再計測はメンテナの手元のコピーからしかできません。
 

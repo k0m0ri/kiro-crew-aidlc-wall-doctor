@@ -104,7 +104,7 @@ This project is developed entirely from a phone: Kiro Web sessions produce the c
 
 CI runs on every PR: lint, format check, typecheck (UI and core), tests, build, offline snapshot verification (`npm run verify:snapshot`: no absolute paths, generated data consistent, engine freshness), a check that the committed `ui/dist` matches a fresh build, and zizmor on the workflows. GitHub Actions are pinned by commit SHA. An automatic Claude Code review also runs on PRs; its findings are treated as leads and are verified against the raw diff before anyone acts on them.
 
-Tests (`npm test`): 997 tests (995 pass, 2 skipped) at `9da8365`.
+Tests (`npm test`): 1028 tests (1026 pass, 2 skipped) at `381ba3d`.
 
 `verify:snapshot` checks internal consistency (no absolute paths, generated data matches, engine freshness); it is not a re-measurement. Re-measuring the third-party datasets is possible only from the maintainer's local copies, because their names and commits are withheld.
 
