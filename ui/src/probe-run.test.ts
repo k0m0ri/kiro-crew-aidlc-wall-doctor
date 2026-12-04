@@ -18,6 +18,7 @@ import {
   classifyWorkerRequest,
   continuePrompt,
   createProbeRun,
+  editChangeText,
   isHarnessSetPath,
   memoryProbeRunStore,
   parseProbeLine,
@@ -29,6 +30,7 @@ import {
   probeRunView,
   storageProbeRunStore,
   throttleSeen,
+  workerCardWords,
   workerProgress,
   type ProbeOfferContext,
   type ProbeRequest,
@@ -227,6 +229,21 @@ function harness() {
     });
     return id;
   };
+  /** A str_replace edit request, its tool_input given as is (an object or its JSON string). */
+  const editReq = (slot: string, input: unknown, tool = "str_replace") => {
+    const id = `e${++n}`;
+    history.get(slot)!.push({
+      role: "permission",
+      content: "Edit file",
+      meta: {
+        request_id: id,
+        mid: `m-${id}`,
+        tool_name: tool,
+        tool_input: input,
+      },
+    });
+    return id;
+  };
   const tool = (slot: string, content: string) =>
     history.get(slot)!.push({ role: "tool", content, meta: {} });
   const reply = (slot: string, content: string) =>
@@ -240,6 +257,7 @@ function harness() {
     agents,
     shell,
     writeReq,
+    editReq,
     tool,
     reply,
     starts,
@@ -446,6 +464,7 @@ test("worker writes: approvable only for the write tool on a plain absolute path
     reason: "",
     path: `${COPY}/src/count.ts`,
     outside: false,
+    kind: "write",
   });
   assert.equal(ok("fs_write", `${COPY}/src/count.ts`).approvable, true);
   // The target, another copy, the home, /etc: outside the copy (counted when rejected).
@@ -514,6 +533,155 @@ test("worker writes: approvable only for the write tool on a plain absolute path
       .approvable,
     true,
   );
+});
+
+test("worker edits (Issue #174): a str_replace request is approvable under the same path rules as a write, its path read from the raw input only", () => {
+  const edit = (path: unknown, extra: Record<string, unknown> = {}) =>
+    classifyWorkerRequest(
+      "str_replace",
+      JSON.stringify({ path, old_str: "a", new_str: "b", ...extra }),
+      COPY,
+      HARNESS,
+    );
+  const ok = (path: string) =>
+    classifyWorkerRequest(
+      "write",
+      JSON.stringify({ command: "create", path }),
+      COPY,
+      HARNESS,
+    );
+  // Inside the copy: approvable, named as an edit.
+  assert.deepEqual(edit(`${COPY}/src/index.ts`), {
+    approvable: true,
+    reason: "",
+    path: `${COPY}/src/index.ts`,
+    outside: false,
+    kind: "edit",
+  });
+  // The tool identity is compared as the write tool's is (trimmed, any case).
+  assert.equal(
+    classifyWorkerRequest(
+      " STR_REPLACE ",
+      { path: `${COPY}/src/index.ts`, old_str: "a", new_str: "b" },
+      COPY,
+      HARNESS,
+    ).approvable,
+    true,
+  );
+  // `file_path` names the path the same way; both, when they differ, name none.
+  assert.equal(
+    classifyWorkerRequest(
+      "str_replace",
+      { file_path: `${COPY}/src/index.ts` },
+      COPY,
+      HARNESS,
+    ).approvable,
+    true,
+  );
+  // Outside the copy: reject only, counted into outsideScope when rejected.
+  for (const p of [
+    `${TARGET}/src/index.ts`,
+    `${COPY}-evil/src/index.ts`,
+    "/etc/passwd",
+    `${COPY}/../mdindex-20261125-091500-ffff/src/index.ts`,
+  ]) {
+    const c = edit(p);
+    assert.equal(c.approvable, false, p);
+    assert.equal(c.outside, true, p);
+    assert.equal(c.kind, "edit", p);
+    assert.match(c.reason, /outside the copy/, p);
+  }
+  // Relative, dot segments, odd characters: reject, not counted.
+  for (const p of [
+    "src/index.ts",
+    `${COPY}/./src/index.ts`,
+    `${COPY}/src/a b.ts`,
+    `${COPY}//index.ts`,
+  ]) {
+    const c = edit(p);
+    assert.equal(c.approvable, false, p);
+    assert.equal(c.outside, false, p);
+  }
+  // The copy directory itself: reject, as a write there is.
+  assert.equal(edit(COPY).approvable, false);
+  assert.equal(edit(COPY).outside, ok(COPY).outside);
+  // Harness-set paths, listed or new, in any letter case: reject only.
+  for (const rel of [
+    ".kiro/steering/tech.md",
+    ".KIRO/Steering/new.MD",
+    "CLAUDE.md",
+    "agents.md",
+    "aidlc/spaces/default/memory/project.md",
+    ".kiro/agents/dev.json",
+    ".kiro/hooks/lint.json",
+    ".kiro/settings/mcp.json",
+  ]) {
+    const c = edit(`${COPY}/${rel}`);
+    assert.equal(c.approvable, false, rel);
+    assert.equal(c.outside, false, rel);
+    assert.match(c.reason, /harness file.*an edit there can only be rejected/);
+  }
+  // No path that can be established: reject. A diff that names the copy path
+  // in its header is display text, never a path source.
+  const diff = `--- ${COPY}/src/index.ts\n+++ ${COPY}/src/index.ts\n@@ -1 +1 @@\n-a\n+b`;
+  for (const raw of [
+    diff,
+    JSON.stringify({ old_str: "a", new_str: "b" }),
+    { path: `${COPY}/a.ts`, file_path: `${COPY}/b.ts` },
+    { path: 7 },
+    "{not json",
+    undefined,
+  ]) {
+    const c = classifyWorkerRequest("str_replace", raw, COPY, HARNESS);
+    assert.equal(c.approvable, false, String(raw));
+    assert.equal(c.path, null, String(raw));
+    assert.equal(c.outside, false, String(raw));
+    assert.match(c.reason, /str_replace edit request does not name/);
+  }
+  // Other edit-like or file tools stay reject-only: the widening is str_replace alone.
+  for (const t of [
+    "insert",
+    "edit",
+    "delete",
+    "move",
+    "shell",
+    "execute_bash",
+  ]) {
+    const c = classifyWorkerRequest(
+      t,
+      { path: `${COPY}/src/index.ts`, old_str: "a", new_str: "b" },
+      COPY,
+      HARNESS,
+    );
+    assert.equal(c.approvable, false, t);
+    assert.equal(c.kind, null, t);
+    assert.match(c.reason, /Only a file write or str_replace edit/, t);
+  }
+});
+
+test("worker cards name their kind; an edit card carries the change from the raw input, else the Gateway's display text", () => {
+  assert.deepEqual(workerCardWords("Task", "edit"), {
+    label: "Task: file edit (str_replace)",
+    pathLead: "Edit of",
+  });
+  assert.deepEqual(workerCardWords("Task", "write"), {
+    label: "Task: file write",
+    pathLead: "Write to",
+  });
+  assert.equal(workerCardWords("Prepare", null).label, "Prepare");
+  assert.equal(
+    editChangeText(
+      JSON.stringify({ path: "/x", old_str: "old()", new_str: "new()" }),
+      "",
+    ),
+    "Replace:\nold()\n\nWith:\nnew()",
+  );
+  assert.equal(
+    editChangeText({ old_string: "", new_string: "added" }, ""),
+    "Replace:\n\n\nWith:\nadded",
+  );
+  assert.equal(editChangeText("--- a\n+++ b", "--- a\n+++ b"), "--- a\n+++ b");
+  assert.equal(editChangeText({ path: "/x" }, "shown"), "shown");
 });
 
 test("the task prompt is neutral: no dashboard, probe, rule or checker words; every harness file listed, none singled out", () => {
@@ -950,6 +1118,106 @@ test("score as it stands: open write requests are rejected first (outside ones c
       p.path === GATEWAY_PATHS.approve(task) && p.body.action === "rejected",
   );
   assert.equal(rejected.length, 2);
+});
+
+test("Issue #174 end to end: a str_replace edit of an existing file in the copy is approved from the panel; unsafe edits stay reject-only; writes work as before", async () => {
+  const r = rig();
+  await toPrepared(r);
+  await r.run.startTask();
+  const task = r.run.getState().saved!.slots.task!;
+  const approvedIds = () =>
+    r.h.posts
+      .filter(
+        (p) =>
+          p.path === GATEWAY_PATHS.approve(task) &&
+          p.body.action === "approved",
+      )
+      .map((p) => p.body.request_id);
+
+  // The create (a write) and the edit of the existing entry file (str_replace).
+  const w = r.h.writeReq(task, `${COPY}/src/version.ts`);
+  const e = r.h.editReq(
+    task,
+    JSON.stringify({
+      command: "str_replace",
+      path: `${COPY}/src/index.ts`,
+      old_str: "run(argv);",
+      new_str: 'if (argv.includes("--version")) print(VERSION);\nrun(argv);',
+    }),
+  );
+  // Unsafe edits: outside the copy, on a harness file, and one whose path is
+  // only in a diff (display text), as an object tool_input.
+  const eOut = r.h.editReq(task, {
+    path: `${TARGET}/src/index.ts`,
+    old_str: "a",
+    new_str: "b",
+  });
+  const eHarness = r.h.editReq(task, {
+    path: `${COPY}/.kiro/steering/tech.md`,
+    old_str: "a",
+    new_str: "b",
+  });
+  const eNoPath = r.h.editReq(
+    task,
+    `--- ${COPY}/src/index.ts\n+++ ${COPY}/src/index.ts\n-a\n+b`,
+  );
+  await r.run.refresh();
+  const cards = r.run.getState().cards;
+  const card = (id: string) => cards.find((c) => c.approval.id === id)!;
+  assert.deepEqual(
+    [w, e, eOut, eHarness, eNoPath].map((id) => [
+      card(id).kind,
+      card(id).approvable,
+      card(id).outside,
+    ]),
+    [
+      ["write", true, false],
+      ["edit", true, false],
+      ["edit", false, true],
+      ["edit", false, false],
+      ["edit", false, false],
+    ],
+  );
+  assert.equal(card(e).path, `${COPY}/src/index.ts`);
+  assert.equal(
+    card(e).change,
+    'Replace:\nrun(argv);\n\nWith:\nif (argv.includes("--version")) print(VERSION);\nrun(argv);',
+  );
+  assert.equal(card(w).change, undefined);
+  const v = probeRunView(r.run.getState(), {
+    now: new Date(T0),
+    listedRunIds: new Set(),
+  })!;
+  assert.equal(v.cardsLabel, "Task");
+  assert.match(v.waiting ?? "", /write or edit request/);
+
+  // Approving the unsafe edits is refused and sends nothing.
+  for (const id of [eOut, eHarness, eNoPath]) {
+    await r.run.approve(card(id).key);
+    assert.match(r.run.getState().error ?? "", /Not approvable/);
+  }
+  assert.deepEqual(approvedIds(), []);
+
+  // The write and the edit inside the copy go through the slot approve route.
+  await r.run.approve(card(w).key);
+  await r.run.approve(card(e).key);
+  assert.deepEqual(approvedIds(), [w, e]);
+  assert.equal(r.run.getState().error, undefined);
+
+  // Rejecting the unsafe ones: only the outside edit counts into outsideScope.
+  for (const c of r.run.getState().cards) await r.run.reject(c.key);
+  assert.deepEqual(r.run.getState().saved!.outsideRejected, [
+    `${eOut}#m-${eOut}`,
+  ]);
+  assert.equal(r.run.getState().cards.length, 0);
+
+  // After the time limit an edit, like a write, can only be rejected.
+  r.h.editReq(task, { path: `${COPY}/src/a.ts`, old_str: "a", new_str: "b" });
+  r.advance(31 * 60_000);
+  await r.run.refresh();
+  const late = r.run.getState().cards[0]!;
+  assert.equal(late.approvable, false);
+  assert.match(late.reason, /ran out; an edit can only be rejected now/);
 });
 
 test("the saved run: round trip through Web Storage; a tampered record is ignored and never widens what is approvable", async () => {
