@@ -101,6 +101,7 @@ import {
   probeRunView,
   startConfirmation,
   storageProbeRunStore,
+  workerCardWords,
   type ProbeAction,
   type ProbeRun,
   type ProbeRunState,
@@ -2856,20 +2857,41 @@ function ProbeRunPanel({ p }: { p: ProbeRunProps }) {
               borderColor: TONES.yellow.border,
             }}
           >
-            <Pill tone="yellow">{v.cardsLabel}: waiting for approval</Pill>
+            <Pill tone="yellow">
+              {workerCardWords(v.cardsLabel, c.kind).label}: waiting for
+              approval
+            </Pill>
             {c.path ? (
-              <p style={{ margin: "8px 0 0", fontSize: 13 }}>
-                Write to{" "}
-                <code
-                  style={{
-                    fontFamily: MONO,
-                    fontSize: 12,
-                    wordBreak: "break-all",
-                  }}
-                >
-                  {c.path}
-                </code>
-              </p>
+              <>
+                <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+                  {workerCardWords(v.cardsLabel, c.kind).pathLead}{" "}
+                  <code
+                    style={{
+                      fontFamily: MONO,
+                      fontSize: 12,
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    {c.path}
+                  </code>
+                </p>
+                {c.kind === "edit" && (
+                  <pre
+                    style={{
+                      marginTop: 8,
+                      marginBottom: 0,
+                      maxHeight: 240,
+                      overflow: "auto",
+                      fontFamily: MONO,
+                      fontSize: 12,
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    {c.change || "(no change text shown)"}
+                  </pre>
+                )}
+              </>
             ) : (
               <code
                 style={{

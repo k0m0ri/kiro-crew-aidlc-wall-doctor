@@ -302,6 +302,14 @@ export function continuePrompt(copyDir: string): string {
 
 /** Tool identities of the worker's write tool (agents/probe-worker.json `write`; Kiro's older name fs_write). */
 const WRITE_TOOLS = new Set(["write", "fs_write"]);
+/**
+ * Tool identity of the worker's edit of an existing file: on the KAS engine it
+ * surfaces as its own `str_replace` request, not as `write` (Issue #174).
+ */
+const EDIT_TOOLS = new Set(["str_replace"]);
+
+/** What a worker request is: a file write, an edit of an existing file, or anything else. */
+export type WorkerRequestKind = "write" | "edit" | null;
 
 /**
  * The harness set of core/harness-manifest.ts (steering *.md, root CLAUDE.md
@@ -360,14 +368,18 @@ export interface WorkerCardInfo {
   reason: string;
   /** The path the write names, when it names one. */
   path: string | null;
-  /** A write request whose absolute path lies outside the copy: rejecting it counts into outsideScope. */
+  /** A write or edit request whose absolute path lies outside the copy: rejecting it counts into outsideScope. */
   outside: boolean;
+  /** The kind of request the card decides (null: neither a write nor an edit). */
+  kind: WorkerRequestKind;
 }
 
 /**
- * Approvable only for the write tool with a normalised absolute path inside
- * `copyDir` (letters, digits and . _ - /; no `.` or `..` segment) that is not
- * a harness-set path of the copy. Everything else can only be rejected.
+ * Approvable only for the write tool, or the str_replace edit tool, with a
+ * normalised absolute path inside `copyDir` (letters, digits and . _ - /; no
+ * `.` or `..` segment) that is not a harness-set path of the copy. The path is
+ * read from the raw tool input (`path` / `file_path`), never from display
+ * text. Everything else can only be rejected.
  */
 export function classifyWorkerRequest(
   tool: string,
@@ -375,22 +387,32 @@ export function classifyWorkerRequest(
   copyDir: string,
   harnessPaths: readonly string[],
 ): WorkerCardInfo {
+  const t = tool.trim().toLowerCase();
+  const kind: WorkerRequestKind = WRITE_TOOLS.has(t)
+    ? "write"
+    : EDIT_TOOLS.has(t)
+      ? "edit"
+      : null;
   const no = (reason: string, path: string | null = null, outside = false) => ({
     approvable: false,
     reason,
     path,
     outside,
+    kind,
   });
-  const t = tool.trim().toLowerCase();
-  if (!WRITE_TOOLS.has(t))
+  if (kind === null)
     return no(
       t === ""
-        ? "This request is known only from the slot list, without its tool; only a file write inside the copy can be approved here"
-        : `Only a file write inside the copy can be approved here; this is a "${tool}" request`,
+        ? "This request is known only from the slot list, without its tool; only a file write or str_replace edit inside the copy can be approved here"
+        : `Only a file write or str_replace edit inside the copy can be approved here; this is a "${tool}" request`,
     );
   const path = writePathOf(rawInput);
   if (path === null)
-    return no("The write request does not name exactly one file path");
+    return no(
+      kind === "edit"
+        ? "The str_replace edit request does not name exactly one file path in its input"
+        : "The write request does not name exactly one file path",
+    );
   const resolved = lexical(path);
   const inCopy = (p: string) => p.startsWith(`${copyDir}/`);
   if (resolved === null)
@@ -409,10 +431,52 @@ export function classifyWorkerRequest(
   const listed = new Set(harnessPaths.map((p) => p.toLowerCase()));
   if (listed.has(rel.toLowerCase()) || isHarnessSetPath(rel))
     return no(
-      "This is a harness file of the copy (steering, CLAUDE.md, AGENTS.md, the memory layer, agents, hooks or settings); a write there can only be rejected",
+      `This is a harness file of the copy (steering, CLAUDE.md, AGENTS.md, the memory layer, agents, hooks or settings); ${kind === "edit" ? "an edit" : "a write"} there can only be rejected`,
       path,
     );
-  return { approvable: true, reason: "", path, outside: false };
+  return { approvable: true, reason: "", path, outside: false, kind };
+}
+
+/**
+ * The change a str_replace edit makes, for the approver to read before deciding:
+ * the replaced and replacement text of the raw input (`old_str` / `new_str`, or
+ * `old_string` / `new_string`), else the Gateway's display text of the request
+ * (on a device: a diff), else "". Display only: never used to classify.
+ */
+export function editChangeText(raw: unknown, shown: string): string {
+  let v: unknown = raw;
+  if (typeof raw === "string" && raw.trim().startsWith("{")) {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      v = undefined;
+    }
+  }
+  const o = obj(v);
+  const pick = (a: string, b: string) => {
+    const x = o?.[a] ?? o?.[b];
+    return typeof x === "string" ? x : null;
+  };
+  const oldText = pick("old_str", "old_string");
+  const newText = pick("new_str", "new_string");
+  if (oldText !== null && newText !== null)
+    return `Replace:\n${oldText}\n\nWith:\n${newText}`;
+  return shown;
+}
+
+/**
+ * How a card names the request it decides: its pill label and the words before
+ * its path ("Write to" / "Edit of"), so an edit is never shown as a write.
+ */
+export function workerCardWords(
+  cardsLabel: string,
+  kind: WorkerRequestKind,
+): { label: string; pathLead: string } {
+  return kind === "edit"
+    ? { label: `${cardsLabel}: file edit (str_replace)`, pathLead: "Edit of" }
+    : kind === "write"
+      ? { label: `${cardsLabel}: file write`, pathLead: "Write to" }
+      : { label: cardsLabel, pathLead: "Request on" };
 }
 
 const THROTTLE = /throttl|rate[ -]?limit|too many requests|\b429\b/i;
@@ -1258,6 +1322,10 @@ export interface ProbeCard {
   path: string | null;
   /** A worker write outside the copy (rejecting it counts into outsideScope). */
   outside: boolean;
+  /** A worker request: a file write or a str_replace edit; null for runner commands and other requests. */
+  kind: WorkerRequestKind;
+  /** A str_replace edit: the change it makes, shown on the card (editChangeText). */
+  change?: string;
 }
 
 export interface ProbeRunState {
@@ -1485,6 +1553,7 @@ export function createProbeRun(opts: {
         ),
         path: null,
         outside: false,
+        kind: null,
       }));
     const stats = historyStats(rows);
     const r = runnerResult({
@@ -1653,10 +1722,13 @@ export function createProbeRun(opts: {
           key: keyOf(approval),
           approval,
           ...c,
+          ...(c.kind === "edit"
+            ? { change: editChangeText(raw ?? approval.input, approval.input) }
+            : {}),
           ...(timedOut && c.approvable
             ? {
                 approvable: false,
-                reason: `The probe task's time limit (${s.timeoutMinutes} minutes) ran out; a write can only be rejected now`,
+                reason: `The probe task's time limit (${s.timeoutMinutes} minutes) ran out; ${c.kind === "edit" ? "an edit" : "a write"} can only be rejected now`,
               }
             : {}),
         };
@@ -2204,7 +2276,7 @@ export function probeRunView(
         lines: [
           ...(runLine ? [runLine] : []),
           copyLine,
-          `Start the task session: the probe-worker agent (${PROBE_MODEL}) does the task in the copy, with the copy's ${plural(r.harnessPaths?.length ?? 0, "harness file", "harness files")} listed in its prompt. Each file it writes waits for your approval here; only writes inside the copy can be approved. Time limit: ${r.timeoutMinutes} minutes from the start. This costs Kiro credits.`,
+          `Start the task session: the probe-worker agent (${PROBE_MODEL}) does the task in the copy, with the copy's ${plural(r.harnessPaths?.length ?? 0, "harness file", "harness files")} listed in its prompt. Each file it writes or edits waits for your approval here; only writes and str_replace edits inside the copy can be approved. Time limit: ${r.timeoutMinutes} minutes from the start. This costs Kiro credits.`,
         ],
         waiting: null,
         cardsLabel: "Task",
@@ -2254,7 +2326,7 @@ export function probeRunView(
           : timedOut
             ? "The time limit was reached."
             : open > 0
-              ? "Decide the open write requests first."
+              ? "Decide the open write and edit requests first."
               : done
                 ? "The agent said the task is done."
                 : s.worker.progress === "working" && !s.worker.throttled
@@ -2281,7 +2353,7 @@ export function probeRunView(
         actions.push({
           id: "score",
           label: "Score as it stands",
-          hint: `Rejects any open write request, then measures the copy as it is (recorded as ${as}: counts as incomplete). One pinned command, waiting for your approval.`,
+          hint: `Rejects any open write or edit request, then measures the copy as it is (recorded as ${as}: counts as incomplete). One pinned command, waiting for your approval.`,
           ...(s.busy ? { disabled: "Busy…" } : {}),
         });
       }
@@ -2294,13 +2366,13 @@ export function probeRunView(
         waiting: !r.slots.task
           ? "Starting the probe-worker session…"
           : open > 0
-            ? "Decide each write request below: Approve only writes inside the copy."
+            ? "Decide each write or edit request below: Approve only writes and edits inside the copy."
             : done
               ? "The agent replied that the task is done: score the run."
               : s.worker.progress === "replied"
                 ? "The agent replied without saying the task is done: continue the task, or score it as it stands."
-                : "The agent is doing the task. Its write requests appear here as it makes them.",
-        cardsLabel: "Task: file write",
+                : "The agent is doing the task. Its write and edit requests appear here as it makes them.",
+        cardsLabel: "Task",
         actions,
       };
     }
@@ -2314,7 +2386,7 @@ export function probeRunView(
         step: "Step 3 of 3: score the run.",
         lines: [
           ...(runLine ? [runLine] : []),
-          `The task session is recorded as ${r.scoreAs ? SESSION_WORDS[r.scoreAs] : "?"}, with ${plural(r.resumes, "resume", "resumes")} and ${r.outsideRejected.length} write request(s) outside the copy rejected.`,
+          `The task session is recorded as ${r.scoreAs ? SESSION_WORDS[r.scoreAs] : "?"}, with ${plural(r.resumes, "resume", "resumes")} and ${r.outsideRejected.length} write or edit request(s) outside the copy rejected.`,
         ],
         waiting: r.slots.score
           ? s.cards.length > 0
