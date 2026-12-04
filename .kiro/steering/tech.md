@@ -26,3 +26,5 @@ Custom agents do **not** load steering automatically. Every agent definition in 
 ```json
 "resources": ["file://.kiro/steering/**/*.md"]
 ```
+
+One exception: `agents/probe-worker.json` has `"resources": []`. It does a probe task as ordinary work, and this repository's steering would tell it what is being measured (Issue #51, S3b).

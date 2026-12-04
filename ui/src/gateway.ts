@@ -8,6 +8,8 @@
 //   GET  /api/chat/slots                  listSlots(): array of slot rows
 //   POST /api/chat/slots                  createSlot(name, agent): a slot row with `key`
 //   POST /api/chat?ws=1                   sendMessage(slot, message): a JSON receipt
+//                                         (the first message, and a later one
+//                                         into the same slot: Continue, S3b)
 //   GET  /api/chat/slots/{slot}?limit=N   getSlotHistory(slot): `{messages, total}`
 // The bare `POST /api/chat` answers with an SSE stream that ends only when the
 // turn ends (dashboard/chat_api/chat_send.py api_chat), and the scoped client's
@@ -115,6 +117,12 @@ export interface Gateway {
     /** Returning `false` abandons the session: the prompt is not sent. */
     onCreated?: (slot: string) => boolean | void,
   ): Promise<string>;
+  /**
+   * sendMessage(slot, message) into a slot this page already started, with
+   * the slot's agent (the probe-task run's "Continue the task", Issue #51
+   * S3b). Same JSON-receipt route as the first message.
+   */
+  sendMessage(slot: string, agent: string, message: string): Promise<void>;
   /** The slot rows `GET /api/chat/slots` returns (for an app: its own slots). */
   listSlots(): Promise<Record<string, unknown>[]>;
   readHistory(slot: string): Promise<HistoryRow[]>;
@@ -395,6 +403,9 @@ export function createGateway(api: ApiClient): Gateway {
         throw new SendError(slot, e);
       }
       return slot;
+    },
+    async sendMessage(slot, agent, message) {
+      await api.post(GATEWAY_PATHS.send, { slot, message, agent });
     },
     async listSlots() {
       return slotRows(await api.get(GATEWAY_PATHS.slots));

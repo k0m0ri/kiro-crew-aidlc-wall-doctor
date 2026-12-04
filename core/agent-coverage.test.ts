@@ -1366,8 +1366,9 @@ describe("self-diagnosis of this repository (Issue #152 acceptance)", () => {
 
   test("the new coverage adds one agent asset and the H5 sign, and nothing else moves the adoption verdict", () => {
     // Before #152: 18 assets, harness 100, adoptable (no barrier). The fixtures
-    // directory must not add units of its own (it would shift A2).
-    assert.equal(r.adoption.inventory.filter((x) => !x.outOfScope).length, 19);
+    // directory must not add units of its own (it would shift A2). Issue #51
+    // S3b adds the two probe-task agents (probe-runner, probe-worker): 21.
+    assert.equal(r.adoption.inventory.filter((x) => !x.outOfScope).length, 21);
     assert.equal(r.axes.find((a) => a.key === "harness")?.score, 85);
     assert.equal(r.adoption.verdict.key, "adoptable");
     assert.equal(r.adoption.counts.total, 0);
@@ -1393,6 +1394,7 @@ describe("self-diagnosis of this repository (Issue #152 acceptance)", () => {
     };
     assert.equal(bot.mcpServers, undefined);
     const h4 = harness.find((f) => f.id === "H4");
-    assert.match(h4?.detail ?? "", /Crew app 1/);
+    // The diagnostician and the two probe-task agents (Issue #51 S3b).
+    assert.match(h4?.detail ?? "", /Crew app 3/);
   });
 });

@@ -1271,6 +1271,7 @@ const probe = (projectKey: string, followed: number) => ({
   groups: [
     {
       harnessHash: "a".repeat(64),
+      delivery: "workspace",
       matches: "freeze",
       counts: {
         followed,

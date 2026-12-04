@@ -1,17 +1,20 @@
-// Probe tasks on the page (Issue #51, slice S3a): read-only.
+// Probe tasks on the page (Issue #51, slices S3a and S3b): the listing.
 //
-// The owner defines a probe task of a frozen rule, prepares a run in a
-// scratch copy, does the task by hand in a Kiro session opened on the copy
-// and scores it, all from a terminal (the page never pins, emits or names
-// those commands, and the Bot never runs them). The check-in listing
+// The owner defines a probe task of a frozen rule from a terminal (the page
+// never names that command). A run of it is prepared in a scratch copy, the
+// task is done there and the run is scored: either all from a terminal (S3a,
+// the task done by hand in a Kiro session opened on the copy), or from the
+// dashboard panel (S3b, probe-run.ts: pinned commands under the probe-runner
+// agent, the task done by the probe-worker agent). The check-in listing
 // (`list-checkins`) carries one entry per probe task in its own top-level
 // `probes` array, with each run's outcome derived in core and the runs
-// grouped by the copy's harness hash (never pooled).
+// grouped by the copy's harness hash and the delivery (never pooled).
 //
 // This module holds:
 // - the strict validator for the listing's `probes` field;
-// - the cache, `kiro-crew-aidlc-wall-doctor.probes.v1`, replaced wholesale
-//   on each adopted listing and cleared per project by Delete;
+// - the cache, `kiro-crew-aidlc-wall-doctor.probes.v2` (v2 since groups are
+//   keyed by harness hash and delivery), replaced wholesale on each adopted
+//   listing and cleared per project by Delete;
 // - the wording of the "Probe tasks (not real work)" sub-block, shown inside
 //   the Harness observation (live) block after the confound list. It
 //   formats only: every count and outcome comes from core. Probe tasks never
@@ -34,8 +37,12 @@ export const MAX_GROUPS = 20;
 export const MAX_RUNS_PER_GROUP = 10;
 export const MAX_SCORED_RUNS = 20;
 
-/** localStorage key of the adopted probe tasks (a cache; the host records are the source of truth). */
-export const PROBES_STORE_KEY = "kiro-crew-aidlc-wall-doctor.probes.v1";
+/**
+ * localStorage key of the adopted probe tasks (a cache; the host records are
+ * the source of truth). v2: groups are keyed by (harnessHash, delivery); a v1
+ * cache is never read.
+ */
+export const PROBES_STORE_KEY = "kiro-crew-aidlc-wall-doctor.probes.v2";
 
 export type Outcome =
   "invalid" | "incomplete" | "no-opportunity" | "not-followed" | "followed";
@@ -83,6 +90,8 @@ export interface ProbeCounts {
 /** Must match core/probe.ts ProbeGroup. */
 export interface ProbeGroup {
   harnessHash: string;
+  /** Every run of the group has this delivery. */
+  delivery: Delivery;
   /** "freeze", "segment-<n>" or "unseen". */
   matches: string;
   counts: ProbeCounts;
@@ -277,8 +286,9 @@ function group(v: unknown): ProbeGroup | null {
   const g = obj(v);
   if (
     !g ||
-    !sameKeys(g, ["harnessHash", "matches", "counts", "runs"]) ||
+    !sameKeys(g, ["harnessHash", "delivery", "matches", "counts", "runs"]) ||
     !isHash(g.harnessHash) ||
+    (g.delivery !== "workspace" && g.delivery !== "listed-in-prompt") ||
     typeof g.matches !== "string" ||
     !MATCH.test(g.matches) ||
     !Array.isArray(g.runs) ||
@@ -312,7 +322,7 @@ function group(v: unknown): ProbeGroup | null {
   };
   for (const raw of g.runs as unknown[]) {
     const r = run(raw);
-    if (!r) return null;
+    if (!r || r.delivery !== g.delivery) return null;
     const prev = runs.at(-1);
     if (prev && !(prev.runId > r.runId)) return null;
     listed[COUNT_OF[r.outcome]]++;
@@ -327,6 +337,7 @@ function group(v: unknown): ProbeGroup | null {
     return null;
   return {
     harnessHash: g.harnessHash,
+    delivery: g.delivery as Delivery,
     matches: g.matches,
     counts: { ...counts },
     runs,
@@ -421,12 +432,13 @@ export function parseProbe(v: unknown): ProbeEntry | null {
   }
   if (!Array.isArray(o.groups) || o.groups.length > MAX_GROUPS) return null;
   const groups: ProbeGroup[] = [];
-  const hashes = new Set<string>();
+  const keys = new Set<string>();
   let total = 0;
   for (const raw of o.groups as unknown[]) {
     const g = group(raw);
-    if (!g || hashes.has(g.harnessHash)) return null;
-    hashes.add(g.harnessHash);
+    const k = g ? `${g.harnessHash}#${g.delivery}` : "";
+    if (!g || keys.has(k)) return null;
+    keys.add(k);
     total += Object.values(g.counts).reduce((n, x) => n + x, 0);
     groups.push(g);
   }
@@ -592,20 +604,32 @@ export function groupLines(
   const checker = e
     ? `checker ${e.checker.preset ?? e.checker.id} v${e.checker.version}`
     : `checker ${PATTERN_COUNT_ID}`;
-  const models = [...new Set(g.runs.map((r) => modelName(r.model)))];
-  const delivery = [
-    ...new Set(
-      g.runs.map((r) =>
-        r.delivery === "workspace"
-          ? "Harness delivered through the workspace."
-          : "Harness files listed in the task prompt, not loaded through the workspace.",
-      ),
-    ),
-  ];
+  const models = [...new Set(g.runs.map((r) => runModelName(r)))];
+  const delivery =
+    g.delivery === "workspace"
+      ? "Harness delivered through the workspace."
+      : "Harness files listed in the task prompt, not loaded through the workspace; kept apart from workspace runs.";
+  const panel = g.runs.filter((r) => runnerOfRun(r) === "panel").length;
+  const hand = g.runs.length - panel;
+  const runners = `Listed runs: ${[
+    ...(panel > 0 ? [`${panel} on the panel`] : []),
+    ...(hand > 0 ? [`${hand} by hand`] : []),
+  ].join(", ")}.`;
   return [
     parts.join(" "),
-    `Counts are net per file in a scratch copy, scored by ${checker}. Model: ${models.join("; ")}. ${delivery.join(" ")}`,
+    `Counts are net per file in a scratch copy, scored by ${checker}. Model: ${models.join("; ")}. ${delivery} ${runners}`,
   ];
+}
+
+/** Who ran a listed run: the panel reports how its session ended; a terminal run is "manual". */
+export const runnerOfRun = (r: Pick<ProbeRun, "sessionState">) =>
+  r.sessionState === "manual" ? "terminal" : "panel";
+
+/** The model of a listed run in words: a panel run's model is the one pinned in its agent definition. */
+function runModelName(r: ProbeRun): string {
+  if (runnerOfRun(r) === "panel" && r.model.source === "declared")
+    return `${r.model.id}${r.model.version ? ` ${r.model.version}` : ""} (pinned in the task agent's definition, not verified)`;
+  return modelName(r.model);
 }
 
 /** Does the group's harness belong to segment `s` (its opening hash, or a change merged into it)? */
@@ -642,6 +666,8 @@ export interface ProbeGroupRow {
 }
 
 export interface ProbeRow {
+  /** The listing entry the row was formatted from (the panel's Run offer reads it, S3b). */
+  entry: ProbeEntry;
   /** `<projectKey>/<experimentId>/<probeId>`. */
   key: string;
   head: string;
@@ -661,10 +687,31 @@ export interface ProbeBlock {
   closing: string;
 }
 
+/**
+ * Whose a pending run is, for the pending line (S3b): the panel run this page
+ * saved (its run id, or its copy directory before the prepare result was
+ * read), or none.
+ */
+export interface PanelRunRef {
+  runId: string | null;
+  copyDir: string;
+}
+
+/** Was the pending run started from this panel (the saved run)? */
+export const pendingIsMine = (
+  pending: NonNullable<ProbeEntry["pending"]>,
+  mine: PanelRunRef | null | undefined,
+) =>
+  !!mine &&
+  (mine.runId !== null
+    ? pending.runId === mine.runId
+    : pending.copyDir === mine.copyDir);
+
 /** One probe task's row, every line formatted from core's fields. */
 export function probeRow(
   p: ProbeEntry,
   e: ExperimentObservation | undefined,
+  mine: PanelRunRef | null = null,
 ): ProbeRow {
   const notes: string[] = [];
   if (p.stale)
@@ -677,15 +724,20 @@ export function probeRow(
     );
   if (p.pending)
     notes.push(
-      `A run prepared on ${day(p.pending.preparedAt)} is waiting to be scored (copy: ${p.pending.copyDir}).`,
+      `A run prepared on ${day(p.pending.preparedAt)} is waiting to be scored (copy: ${p.pending.copyDir}). ${
+        pendingIsMine(p.pending, mine)
+          ? "It was started from this panel: follow it in the probe task run panel at the top of the page."
+          : "It was started elsewhere (terminal): score or abandon it there. Until then no other probe task run can start, here or in a terminal (one run at a time)."
+      }`,
     );
   return {
+    entry: p,
     key: `${p.projectKey}/${p.experimentId}/${p.probeId}`,
     head: `Probe task ${p.probeId} (defined ${day(p.definedAt)}), not real work: "${p.task.text.trim().replace(/\s*\n\s*/g, " ")}"`,
     reason: `Why: "${p.reason}"`,
     notes,
     groups: p.groups.map((g) => ({
-      key: `${p.projectKey}/${p.experimentId}/${p.probeId}#${g.harnessHash}`,
+      key: `${p.projectKey}/${p.experimentId}/${p.probeId}#${g.harnessHash}#${g.delivery}`,
       lines: groupLines(p, g, e),
     })),
     none:
@@ -709,6 +761,8 @@ export function probeBlocks(
   probes: readonly ProbeEntry[],
   experiments: readonly ExperimentObservation[],
   projectKey: string | undefined,
+  /** The panel run this page saved, so its pending run reads "started from this panel" (S3b). */
+  mine: PanelRunRef | null = null,
 ): Record<string, ProbeBlock> {
   const out: Record<string, ProbeBlock> = {};
   if (projectKey === undefined) return out;
@@ -723,7 +777,7 @@ export function probeBlocks(
       rows: [],
       closing: PROBE_CLOSING_LINE,
     });
-    block.rows.push(probeRow(p, e));
+    block.rows.push(probeRow(p, e, mine));
   }
   return out;
 }
@@ -741,7 +795,7 @@ export function parseProbesCache(raw: unknown): ProbeEntry[] {
   if (typeof raw !== "string") return [];
   try {
     const o = obj(JSON.parse(raw));
-    if (!o || o.v !== 1) return [];
+    if (!o || o.v !== 2) return [];
     return parseProbes(o.probes) ?? [];
   } catch {
     return [];
@@ -749,7 +803,7 @@ export function parseProbesCache(raw: unknown): ProbeEntry[] {
 }
 
 const serialize = (probes: readonly ProbeEntry[]) =>
-  JSON.stringify({ v: 1, probes });
+  JSON.stringify({ v: 2, probes });
 
 /** A store over a Web Storage object; every failure degrades to "nothing kept". */
 export function storageProbesStore(
