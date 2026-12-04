@@ -81,7 +81,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 
 実機で確認済み（Kiro Crew 0.13.0、2026-11-21）: 自動承認 0/39 で Bot を作成し、`dead-memo-cli` の読み取り専用の診断を完了し、その判定はダッシュボードの判定と一致しました。
 
-**Bot の見守りとチェックイン受け箱。** Bot は見守り登録簿（Crew ホスト上の `~/.wall-doctor/watch.json`）に対する週次のチェックインも行います。登録簿はダッシュボードが固定コマンド（Register for Bot watch、オプトアウト / オプトイン、Delete）で書き、Bot は読むだけです。見守り対象のプロジェクトごとに Bot は `npm run record-checkin` を実行し、プロジェクトを読み取り専用で評価して、チェックイン受け箱（`~/.wall-doctor/checkins/`）に 1 件の記録を書きます。このコマンドは Bot のスレッドで手で承認し、見守り対象 1 件につき 1 回の承認です。Bot に自動承認はありません。Bot の役割（charter）は読み取り専用です。対象を変更せず、治療をせず、結果をどこにも送りません。セットアップ手順では Heartbeat はオフのままです。本番スケジュールの 7 日間隔への切り替えは 2026-11-29 に決定済みで、実機テスト（Issue #157）待ちです。治療はダッシュボードの Live session パネルからだけ、人間が承認した後に、コピーの中でだけ実行されます。ダッシュボードでは **Check for Bot results** が受け箱を一覧し（承認カード 1 枚）、記録をダッシュボードの台帳に加え、記録は **Bot check-ins** の下に表示されます。オプトアウトしたプロジェクトは見守りをオフにして登録簿に残ります。Delete は見守り登録も削除します。設計と制限: [docs/bot-watch-notes.md](./docs/bot-watch-notes.md)。
+**Bot の見守りとチェックイン受け箱。** Bot は見守り登録簿（Crew ホスト上の `~/.wall-doctor/watch.json`）に対する週次のチェックインも行います。登録簿はダッシュボードが固定コマンド（Register for Bot watch、オプトアウト / オプトイン、Delete）で書き、Bot は読むだけです。見守り対象のプロジェクトごとに Bot は `npm run record-checkin` を実行し、プロジェクトを読み取り専用で評価して、チェックイン受け箱（`~/.wall-doctor/checkins/`）に 1 件の記録を書きます。チェックインの実行経路は 2 つあります。Bot のスレッドで自分で始めた場合、各 `record-checkin` は手で承認し、見守り対象 1 件につき 1 回の承認です。オーナーが作成した週次スケジュールで実行される場合、そのスケジュールの Approval は Auto-approve に設定されているため、コマンドは承認待ちなしで実行され、記録は受け箱に入ります。記録がダッシュボードに入るのは Check for Bot results を実行したときだけです。Bot 自体の自動承認はオフ（0/39）のままです。Bot の役割（charter）は読み取り専用です。対象を変更せず、治療をせず、結果をどこにも送りません。スケジュールの設定（Auto-approve 付きの 7 日間隔スケジュール 1 件。Heartbeat はオフのまま）は [docs/bot-setup.md](./docs/bot-setup.md) の手順 4 を参照してください。治療はダッシュボードの Live session パネルからだけ、人間が承認した後に、コピーの中でだけ実行されます。ダッシュボードでは **Check for Bot results** が受け箱を一覧し（承認カード 1 枚）、記録をダッシュボードの台帳に加え、記録は **Bot check-ins** の下に表示されます。オプトアウトしたプロジェクトは見守りをオフにして登録簿に残ります。Delete は見守り登録も削除します。設計と制限: [docs/bot-watch-notes.md](./docs/bot-watch-notes.md)。
 
 実機で確認済み（2026-11-23）: Bot のチェックイン結果のダッシュボードへの取り込みと、プロジェクトの Bot 見守りへの登録。実機で未確認: エージェントの許可コマンドを直した後の、Delete の連鎖削除（クローン、チェックイン記録、見守り登録）の再テスト。
 
@@ -93,7 +93,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 - **Steering:** `.kiro/steering/` の `product.md`、`tech.md`、`structure.md`、`development-rules.md`。
 - **Hook:** `.kiro/hooks/lint.json`（`PostToolUse` で `npm run lint`）。
 - **Kiro Crew App Kit:** `app.json` の agents（`diagnostician`）と skills（`diagnosis`）、Gateway の `sessionApproval`、ダッシュボード UI。
-- **Kiro Crew Bot:** `wall-doctor`。読み取り専用の週次チェックインで、自動承認はありません（[Crew アプリと Bot](#crew-アプリと-bot) 参照）。
+- **Kiro Crew Bot:** `wall-doctor`。読み取り専用の週次チェックインを行います。Bot 自体の自動承認はオフのままで、Auto-approve に設定するのはオーナーが作成した週次スケジュールだけです（[Crew アプリと Bot](#crew-アプリと-bot) 参照）。
 - **Kiro Web:** 変更はスマートフォンから Kiro Web セッションで作り、PR でレビューします（[開発方法](#開発方法) 参照）。
 
 ## 開発方法
@@ -118,7 +118,7 @@ After の数値の作り方は [docs/treatment-loop-notes.md](./docs/treatment-l
 - 導入可否の判定は暫定（基準 AI-DLC 2.11.4、導入先ハーネス kiro）です。評価は静的解析のみで、未知のリポジトリのコードは実行しません。
 - 治療は決定的な 2 種のみです。意味的な修正（例: spec にあるのにコードにない検索仕様の実装）は対象外です。
 - LLM による意味診断と spec の自動再生成は存在しません。MVP から切り落としました。
-- Bot の見守りは読み取り専用の週次チェックインで、手を下す巡回ではありません。診断を記録するだけで、治療はしません。スケジュールはまだ設定されておらず、Delete の連鎖削除は実機での再テストが残っています（[Crew アプリと Bot](#crew-アプリと-bot) 参照）。
+- Bot の見守りは読み取り専用の週次チェックインで、手を下す巡回ではありません。診断を記録するだけで、治療はしません。スケジュールは Auto-approve 付きの 7 日間隔スケジュール 1 件として設定済みで、2026-12-05 に実機で無人完了を確認しました（スリープ後のキャッチアップは実機テスト未実施）。これとは別に、Delete の連鎖削除は実機での再テストが残っています（[Crew アプリと Bot](#crew-アプリと-bot) 参照）。
 - パネルから承認できるのは [できること](#できること) に挙げた固定の Wall Doctor コマンドだけで、この制限はこのダッシュボードの UI が行っています。Gateway の権限そのもの（`permissions.sessionApproval`、オーナーが有効化）は、アプリ自身のセッション全体に及びます。ページ上の「live」の意味と、結び付け・再発見の設計は [docs/live-session-notes.md](./docs/live-session-notes.md) にまとめています。
 - 重大度の閾値は初期値で、試した対象と異なるリポジトリでは誤検知・見逃しが起こりえます。これまでの検証は上記のフィクスチャとサンプルプロジェクトに限られます。
 - 本リポジトリ自身の spec に対して、自己診断で R2（最重大度）が発火します。タスクのチェックボックスを付けるまでは R4（兆候）も発火していました。どちらも導入障壁ではなく所見として報告されるため、自己診断の判定は障壁 0 件で導入可能です。これらの所見は隠さずに報告しています。
